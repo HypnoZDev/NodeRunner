@@ -107,6 +107,81 @@ public class ResourceCommitTests : IDisposable
         Assert.False(File.Exists(Path.Combine(_resource, "stream", "c.ytyp")));
     }
 
+    [Fact]
+    public void Commit_WhoseRestoreAlsoFails_KeepsTheOriginalsUntilTheNextExportPutsThemBack()
+    {
+        // The new a.ymap is read-only: once placed it cannot be removed again, so a.ymap cannot be put back.
+        string newA = Path.Combine(_staging, "stream", "a.ymap");
+        File.SetAttributes(newA, FileAttributes.ReadOnly);
+        string work = Path.Combine(_resource, ResourceExporter.WorkFolderName);
+        string run = Path.Combine(work, "run1");
+        string? error;
+        using (File.Open(Path.Combine(_staging, "stream", "c.ytyp"), FileMode.Open, FileAccess.Read, FileShare.None))
+            error = ResourceExporter.Commit(_staging, _resource, run, out bool keepWork, out _);
+
+        Assert.NotNull(error);
+        Assert.Contains("a.ymap", error);
+        Assert.Equal("old a", File.ReadAllText(Path.Combine(run, "old", "stream", "a.ymap")));
+        Assert.Equal("old manifest", Read("fxmanifest.lua")); // The others are back already.
+        Assert.Equal("old b", Read("stream/b.ymap"));
+        Assert.Equal(ResourceExporter.TargetState.Ours, ResourceExporter.Inspect(_resource));
+
+        // The next export first finishes the job, then may start: the originals were not thrown away.
+        string placedA = Path.Combine(_resource, "stream", "a.ymap");
+        Assert.NotNull(ResourceExporter.RecoverPending(_resource, work)); // Still read-only.
+        Assert.True(File.Exists(Path.Combine(run, "old", "stream", "a.ymap")));
+        File.SetAttributes(placedA, FileAttributes.Normal);
+        Assert.Null(ResourceExporter.RecoverPending(_resource, work));
+
+        AssertPreviousExport();
+        Assert.False(Directory.Exists(run));
+        Assert.Equal("user model", Read("stream/custom_sign.ydr"));
+        Assert.Contains("stream\\b.ymap", File.ReadAllLines(Path.Combine(_resource, ResourceExporter.InventoryFileName)));
+    }
+
+    [Fact]
+    public void Commit_ThatCannotWriteTheInventory_LeavesThePreviousOne()
+    {
+        string previous = Read(ResourceExporter.InventoryFileName);
+        string staged = Path.Combine(_staging, ResourceExporter.InventoryFileName);
+        File.WriteAllText(staged, "");
+        using (File.Open(staged, FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.NotNull(ResourceExporter.Commit(_staging, _resource, _backup, out _, out _));
+
+        Assert.Equal(previous, Read(ResourceExporter.InventoryFileName));
+        AssertPreviousExport();
+    }
+
+    [Fact]
+    public void RecoverPending_PutsBackTheBackupLeftByAnOlderVersion()
+    {
+        string work = Path.Combine(_resource, ResourceExporter.WorkFolderName);
+        File.Move(Path.Combine(_resource, "stream", "a.ymap"), Path.Combine(Directory.CreateDirectory(Path.Combine(work, "old", "stream")).FullName, "a.ymap"));
+        Write(_resource, "fxmanifest.lua", "half placed");
+        File.Move(Path.Combine(_resource, "fxmanifest.lua"), Path.Combine(work, "old", "fxmanifest.lua"));
+        Write(_resource, "fxmanifest.lua", "new manifest");
+        Write(work, "new/my_map/stream/a.ymap", "new a");
+
+        Assert.Null(ResourceExporter.RecoverPending(_resource, work));
+
+        Assert.Equal("old a", Read("stream/a.ymap"));
+        Assert.Equal("half placed", Read("fxmanifest.lua"));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(work));
+    }
+
+    [Fact]
+    public void Lock_RefusesASecondExportOfTheSameResource()
+    {
+        string work = Directory.CreateDirectory(Path.Combine(_resource, ResourceExporter.WorkFolderName)).FullName;
+        using (var first = ResourceExporter.Lock(work))
+        {
+            Assert.NotNull(first);
+            Assert.Null(ResourceExporter.Lock(work));
+        }
+        using var again = ResourceExporter.Lock(work);
+        Assert.NotNull(again);
+    }
+
     private void AssertPreviousExport()
     {
         Assert.Equal("old manifest", Read("fxmanifest.lua"));

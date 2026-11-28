@@ -17,6 +17,9 @@ internal static class ResourceExporter
     {
         if (!Directory.Exists(resourceFolder) || !Directory.EnumerateFileSystemEntries(resourceFolder).Any())
             return TargetState.New;
+        // An export that failed mid-way may have left only its work folder: still ours, the next export puts it back.
+        if (Directory.Exists(Path.Combine(resourceFolder, WorkFolderName)))
+            return TargetState.Ours;
         string manifest = Path.Combine(resourceFolder, FiveMResource.ManifestFileName);
         try
         {
@@ -60,14 +63,20 @@ internal static class ResourceExporter
         // export stays untouched until the new one is complete. The staged folder keeps the resource's name, used in file names.
         bool created = !Directory.Exists(resourceFolder);
         string work = Path.Combine(resourceFolder, WorkFolderName);
-        string staging = Path.Combine(work, "new", Path.GetFileName(Path.TrimEndingDirectorySeparator(resourceFolder)));
+        string run = Path.Combine(work, Guid.NewGuid().ToString("N"));
+        string staging = Path.Combine(run, "new", Path.GetFileName(Path.TrimEndingDirectorySeparator(resourceFolder)));
         bool keepWork = false;
+        FileStream? exportLock = null;
         try
         {
             try
             {
-                if (Directory.Exists(work))
-                    Directory.Delete(work, recursive: true);
+                Directory.CreateDirectory(work);
+                exportLock = Lock(work);
+                if (exportLock is null)
+                    return new MapFileSaver.Report([], [L("un autre export de cette ressource est en cours")]);
+                if (RecoverPending(resourceFolder, work) is { } pending)
+                    return new MapFileSaver.Report([], [pending]);
                 Directory.CreateDirectory(staging);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -92,7 +101,7 @@ internal static class ResourceExporter
                     report.Errors.Add(L("l'export précédent n'a pas été modifié"));
                 return report;
             }
-            string? error = Commit(staging, resourceFolder, Path.Combine(work, "old"), out keepWork, out var kept);
+            string? error = Commit(staging, resourceFolder, run, out keepWork, out var kept);
             if (error is not null)
                 report.Errors.Add(error);
             report.Kept.AddRange(kept);
@@ -102,8 +111,17 @@ internal static class ResourceExporter
         {
             try
             {
-                if (!keepWork && Directory.Exists(work))
-                    Directory.Delete(work, recursive: true);
+                if (!keepWork && Directory.Exists(run))
+                    Directory.Delete(run, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+            exportLock?.Dispose();
+            try
+            {
+                if (Directory.Exists(work) && !Directory.EnumerateFileSystemEntries(work).Any())
+                    Directory.Delete(work);
                 if (created && Directory.Exists(resourceFolder) && !Directory.EnumerateFileSystemEntries(resourceFolder).Any())
                     Directory.Delete(resourceFolder);
             }
@@ -113,21 +131,94 @@ internal static class ResourceExporter
         }
     }
 
-    private const string WorkFolderName = ".noderunner-export";
+    internal const string WorkFolderName = ".noderunner-export";
 
     // Files written by the last export, so that the next one removes only those (relative paths, one per line).
     internal const string InventoryFileName = ".noderunner-files";
 
+    // Written before a commit touches the resource, removed once it is complete: while it exists, the files it lists can
+    // be put back from the run's "old" folder. Lines: "-" + an original set aside, "+" + a new file placed.
+    private const string JournalFileName = "journal";
+    private const string LockFileName = "lock";
+
+    // Held for the whole export, so that two exports (two windows, Ctrl+S sending to the game...) never mix their files.
+    internal static FileStream? Lock(string work)
+    {
+        try
+        {
+            return new FileStream(Path.Combine(work, LockFileName), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None,
+                1, FileOptions.DeleteOnClose);
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    // Finishes putting back the originals of an earlier export that failed or was stopped mid-way. Returns the error
+    // when some could not be: the new export must not start, the originals stay where they are.
+    internal static string? RecoverPending(string resourceFolder, string work)
+    {
+        foreach (var run in Directory.EnumerateDirectories(work))
+        {
+            if (Path.GetFileName(run).Equals(BackupFolderName, StringComparison.OrdinalIgnoreCase))
+            {
+                // Left by an older version when it could not put the originals back: they sit directly in it.
+                var left = RestoreOlderBackup(resourceFolder, run, out string? why);
+                if (left.Count > 0)
+                    return L($"un export précédent n'a pas pu être remis en place ({why}) : fichiers d'origine à remettre à la main depuis {run} : {string.Join(", ", left)}");
+                continue;
+            }
+            if (!File.Exists(Path.Combine(run, JournalFileName)))
+            {
+                // A finished or never started run: nothing in it is needed any more.
+                try
+                {
+                    Directory.Delete(run, recursive: true);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                }
+                continue;
+            }
+            var failed = Restore(resourceFolder, run, out string? reason);
+            if (failed.Count > 0)
+                return L($"un export précédent n'a pas pu être remis en place ({reason}) : fichiers d'origine à remettre à la main depuis {Path.Combine(run, BackupFolderName)} : {string.Join(", ", failed)}");
+            try
+            {
+                Directory.Delete(run, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+        return null;
+    }
+
+    private const string BackupFolderName = "old";
+
     // Puts the staged files in place of the previous export's (a file no longer exported does not stay in it). Only the
     // files listed by the previous export's inventory are removed: those the user added are kept. An export made before
-    // the inventory existed has none: its streamed files no longer written are kept and listed in kept. On failure, the
-    // previous files are put back. Returns the error, if any; keepWork when the previous files could not all be put back.
-    internal static string? Commit(string staging, string resourceFolder, string backup, out bool keepWork, out List<string> kept)
+    // the inventory existed has none: its streamed files no longer written are kept and listed in kept. The new inventory
+    // is placed with the other files. On failure, the previous files are put back. Returns the error, if any; keepWork
+    // when the previous files could not all be put back (they stay in run, and the next export finishes the job).
+    internal static string? Commit(string staging, string resourceFolder, string run, out bool keepWork, out List<string> kept)
     {
         keepWork = false;
         kept = [];
         var added = Directory.EnumerateFiles(staging, "*", SearchOption.AllDirectories)
-            .Select(f => Path.GetRelativePath(staging, f)).ToList();
+            .Select(f => Path.GetRelativePath(staging, f))
+            .Where(f => !f.Equals(InventoryFileName, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        try
+        {
+            File.WriteAllLines(Path.Combine(staging, InventoryFileName), added);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return L($"impossible de remplacer l'export précédent, il est conservé : {ex.Message}");
+        }
+        added.Add(InventoryFileName);
         var addedSet = added.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var removed = new List<string>();
         if (ReadInventory(resourceFolder) is { } previous)
@@ -146,45 +237,157 @@ internal static class ResourceExporter
         removed.AddRange(added.Where(r => File.Exists(Path.Combine(resourceFolder, r))));
         removed = removed.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
-        var movedAway = new List<string>();
-        var placed = new List<string>();
+        // The journal is complete on disk before the first move (written aside, then renamed).
+        string journal = Path.Combine(run, JournalFileName);
+        try
+        {
+            Directory.CreateDirectory(run);
+            string partial = journal + ".tmp";
+            File.WriteAllLines(partial, removed.Select(f => "-" + f).Concat(added.Select(f => "+" + f)));
+            File.Move(partial, journal, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return L($"impossible de remplacer l'export précédent, il est conservé : {ex.Message}");
+        }
+
+        string backup = Path.Combine(run, BackupFolderName);
         try
         {
             foreach (var file in removed)
-            {
                 MoveFile(Path.Combine(resourceFolder, file), Path.Combine(backup, file));
-                movedAway.Add(file);
-            }
             foreach (var file in added)
-            {
                 MoveFile(Path.Combine(staging, file), Path.Combine(resourceFolder, file));
-                placed.Add(file);
-            }
-            try
-            {
-                File.WriteAllLines(Path.Combine(resourceFolder, InventoryFileName), added);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // Without it, the next export keeps the files it does not write: nothing is lost.
-            }
+            File.Delete(journal); // The new export is now the one in place.
             return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            try
-            {
-                foreach (var file in placed)
-                    File.Delete(Path.Combine(resourceFolder, file));
-                foreach (var file in movedAway)
-                    MoveFile(Path.Combine(backup, file), Path.Combine(resourceFolder, file));
-            }
-            catch (Exception restore) when (restore is IOException or UnauthorizedAccessException)
+            var failed = Restore(resourceFolder, run, out string? reason);
+            if (failed.Count > 0)
             {
                 keepWork = true;
-                return L($"impossible de remplacer l'export précédent ({ex.Message}) ni de le remettre en place ({restore.Message}) : ses fichiers sont dans {backup}");
+                return L($"impossible de remplacer l'export précédent ({ex.Message}) ni de le remettre en place ({reason}) : fichiers d'origine dans {backup}, remis en place au prochain export : {string.Join(", ", failed)}");
             }
             return L($"impossible de remplacer l'export précédent, il est conservé : {ex.Message}");
+        }
+    }
+
+    // Puts back the originals a commit set aside and removes the new files it placed where nothing was. Every file is
+    // tried, so that a single locked one does not stop the others; those still to do are returned (none: the journal is
+    // removed). Can be run again on what is left.
+    internal static List<string> Restore(string resourceFolder, string run, out string? reason)
+    {
+        reason = null;
+        var failed = new List<string>();
+        string journal = Path.Combine(run, JournalFileName);
+        List<string> removed = [], added = [];
+        try
+        {
+            string root = Path.GetFullPath(resourceFolder) + Path.DirectorySeparatorChar;
+            foreach (var line in File.ReadAllLines(journal))
+            {
+                if (line.Length < 2 || !Inside(root, line[1..]))
+                    continue;
+                (line[0] == '-' ? removed : added).Add(line[1..]);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            reason = ex.Message;
+            return [JournalFileName];
+        }
+        string backup = Path.Combine(run, BackupFolderName);
+        var hadOriginal = removed.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in added.Where(f => !hadOriginal.Contains(f)))
+        {
+            try
+            {
+                string path = Path.Combine(resourceFolder, file);
+                if (File.Exists(path))
+                    File.Delete(path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                reason ??= ex.Message;
+                failed.Add(file);
+            }
+        }
+        foreach (var file in removed)
+        {
+            string saved = Path.Combine(backup, file);
+            if (!File.Exists(saved))
+                continue; // Never set aside, or already put back.
+            try
+            {
+                string path = Path.Combine(resourceFolder, file);
+                if (File.Exists(path))
+                    File.Delete(path);
+                MoveFile(saved, path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                reason ??= ex.Message;
+                failed.Add(file);
+            }
+        }
+        if (failed.Count == 0)
+        {
+            try
+            {
+                File.Delete(journal);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                reason = ex.Message;
+                failed.Add(JournalFileName);
+            }
+        }
+        return failed;
+    }
+
+    private static List<string> RestoreOlderBackup(string resourceFolder, string backup, out string? reason)
+    {
+        reason = null;
+        var failed = new List<string>();
+        foreach (var saved in Directory.EnumerateFiles(backup, "*", SearchOption.AllDirectories))
+        {
+            string file = Path.GetRelativePath(backup, saved);
+            try
+            {
+                string path = Path.Combine(resourceFolder, file);
+                if (File.Exists(path))
+                    File.Delete(path);
+                MoveFile(saved, path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                reason ??= ex.Message;
+                failed.Add(file);
+            }
+        }
+        if (failed.Count == 0)
+        {
+            try
+            {
+                Directory.Delete(backup, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+        return failed;
+    }
+
+    private static bool Inside(string root, string relative)
+    {
+        try
+        {
+            return Path.GetFullPath(Path.Combine(root, relative)).StartsWith(root, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
         }
     }
 
@@ -198,12 +401,12 @@ internal static class ResourceExporter
                 return null;
             string root = Path.GetFullPath(resourceFolder) + Path.DirectorySeparatorChar;
             return File.ReadAllLines(path).Where(l => l.Length > 0)
-                .Where(l => Path.GetFullPath(Path.Combine(root, l)).StartsWith(root, StringComparison.OrdinalIgnoreCase)
+                .Where(l => Inside(root, l)
                     && !l.Equals(InventoryFileName, StringComparison.OrdinalIgnoreCase)
                     && !l.StartsWith(WorkFolderName, StringComparison.OrdinalIgnoreCase))
                 .ToList();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return null;
         }
