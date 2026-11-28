@@ -115,10 +115,12 @@ public static partial class ResourceExtras
         return Regex.IsMatch(path, regex.Append('$').ToString(), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
-    // Adds lines to the project's kept lines (a later import), without repeating any.
-    public static void AddLines(string projectFolder, IEnumerable<string> lines)
+    public static string LinesPath(string projectFolder) => Path.Combine(projectFolder, FolderName, LinesFileName);
+
+    // The project's kept lines with these added (a later import), without repeating any.
+    public static string LinesText(string projectFolder, IEnumerable<string> lines)
     {
-        string path = Path.Combine(projectFolder, FolderName, LinesFileName);
+        string path = LinesPath(projectFolder);
         var all = File.Exists(path) ? File.ReadAllLines(path).ToList() : [];
         var dataFiles = all.Where(l => l.StartsWith("data_file", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
         var files = new SortedSet<string>(all.Where(l => l.StartsWith("    '", StringComparison.Ordinal)), StringComparer.OrdinalIgnoreCase);
@@ -138,8 +140,7 @@ public static partial class ResourceExtras
         }
         text.AddRange(all.Where(l => l.StartsWith("data_file", StringComparison.Ordinal)));
         text.AddRange(dataFiles.Where(l => !all.Contains(l)));
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllLines(path, text);
+        return string.Concat(text.Select(line => line + Environment.NewLine));
     }
 
     // The kept lines of a project, empty when it has none.

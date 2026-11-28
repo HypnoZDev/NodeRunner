@@ -226,6 +226,68 @@ public class MappingImportTests : IDisposable
         Assert.False(ResourceExtras.Matches("audio/*.awc", "audio/sfx/a.awc"));
     }
 
+    // The project's a.ymap and b.ymap, b.ymap held open by another program while a, b and c are added.
+    [Fact]
+    public void AFileOfTheProjectThatCannotBeReplacedStopsTheAddAndKeepsEveryOriginal()
+    {
+        Touch(@"first\stream\a.ymap");
+        Touch(@"first\stream\b.ymap");
+        var project = MappingImport.Import(Path.Combine(_root, "first"), Path.Combine(_root, "projects"), MapVersion.Multiplayer, null).Project;
+        Touch(@"next\a.ymap");
+        Touch(@"next\b.ymap");
+        Touch(@"next\c.ymap");
+
+        IOException error;
+        using (File.Open(Path.Combine(project.StreamFolder, "b.ymap"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            error = Assert.ThrowsAny<IOException>(() => MappingImport.AddToProject([Path.Combine(_root, "next")], project));
+
+        Assert.Contains("Rien n'a été changé dans le projet.", error.Message);
+        Assert.Equal(@"first\stream\a.ymap", File.ReadAllText(Path.Combine(project.StreamFolder, "a.ymap")));
+        Assert.Equal(@"first\stream\b.ymap", File.ReadAllText(Path.Combine(project.StreamFolder, "b.ymap")));
+        Assert.Equal(["a.ymap", "b.ymap"], Directory.GetFiles(project.StreamFolder).Select(Path.GetFileName).Order());
+        Assert.Equal(["stream"], Directory.GetDirectories(project.Folder).Select(Path.GetFileName));
+
+        var result = MappingImport.AddToProject([Path.Combine(_root, "next")], project);
+        Assert.Equal(3, result.Copied);
+        Assert.Equal(@"next\b.ymap", File.ReadAllText(Path.Combine(project.StreamFolder, "b.ymap")));
+    }
+
+    [Fact]
+    public void ADataFileThatCannotBeReadStopsTheAddBeforeAnyChange()
+    {
+        Touch(@"first\stream\a.ymap");
+        var project = MappingImport.Import(Path.Combine(_root, "first"), Path.Combine(_root, "projects"), MapVersion.Multiplayer, null).Project;
+        Touch(@"mlo\stream\a.ymap");
+        Touch(@"mlo\stream\b.ybn");
+        Touch(@"mlo\audio\mlo_game.dat151.rel");
+        File.WriteAllText(Path.Combine(_root, @"mlo\fxmanifest.lua"), "files { 'audio/*.dat151.rel' }\ndata_file 'AUDIO_GAMEDATA' 'audio/mlo_game.dat'\n");
+
+        using (File.Open(Path.Combine(_root, @"mlo\audio\mlo_game.dat151.rel"), FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.ThrowsAny<IOException>(() => MappingImport.AddToProject([Path.Combine(_root, @"mlo\stream")], project));
+
+        Assert.Equal(@"first\stream\a.ymap", File.ReadAllText(Path.Combine(project.StreamFolder, "a.ymap")));
+        Assert.False(File.Exists(Path.Combine(project.StreamFolder, "b.ybn")));
+        Assert.Equal(["stream"], Directory.GetDirectories(project.Folder).Select(Path.GetFileName));
+        Assert.Empty(ResourceExtras.ReadLines(project.Folder));
+
+        var result = MappingImport.AddToProject([Path.Combine(_root, @"mlo\stream")], project);
+        Assert.Equal(1, result.ResourceFiles);
+        Assert.Contains("data_file 'AUDIO_GAMEDATA' 'audio/mlo_game.dat'", ResourceExtras.ReadLines(project.Folder));
+    }
+
+    [Fact]
+    public void WhatAnImportStoppedByACrashLeftIsRemovedByTheNextOne()
+    {
+        Touch(@"first\stream\a.ymap");
+        var project = MappingImport.Import(Path.Combine(_root, "first"), Path.Combine(_root, "projects"), MapVersion.Multiplayer, null).Project;
+        Directory.CreateDirectory(Path.Combine(project.Folder, @".noderunner-import-0123\stream"));
+        Touch(@"next\b.ymap");
+
+        MappingImport.AddToProject([Path.Combine(_root, "next")], project);
+
+        Assert.Equal(["stream"], Directory.GetDirectories(project.Folder).Select(Path.GetFileName));
+    }
+
     private const string Assembly = """
         <?xml version="1.0" encoding="UTF-8"?>
         <package version="2.0" target="Five">

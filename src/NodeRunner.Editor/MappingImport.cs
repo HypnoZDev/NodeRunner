@@ -279,27 +279,83 @@ public static class MappingImport
 
     private static string TooLarge(string sourceName, long limit) => L($"{sourceName} (trop grand : plus de {limit >> 20} Mo)");
 
-    // Each file is written next to its target first: a failure never leaves half a file in the project.
+    // Folder of the project where an import is prepared, beside the files it will replace (same disk: moved in place).
+    private const string StagingPrefix = ".noderunner-import-";
+
+    // Everything is converted and written into a folder of the project first, with the files left out listed; then the
+    // files of the project are all replaced together (FileBatch): a failure while preparing changes nothing, a failure
+    // while replacing puts back every original.
     private static ImportResult Copy(Plan plan, MapProject project, IReadOnlyDictionary<string, Func<XmlExport, byte[]>>? xmlConverters)
     {
+        RemoveStaging(project.Folder);
+        string staging = Path.Combine(project.Folder, StagingPrefix + Guid.NewGuid().ToString("N"));
         try
         {
-            return CopyFiles(plan, project, xmlConverters);
+            var prepared = Prepare(plan, project, xmlConverters, staging);
+            var batch = new FileBatch();
+            foreach (var (from, to) in prepared.Moves)
+                batch.MoveOver(from, to);
+            if (plan.ExtraLines.Count > 0)
+                batch.WriteText(ResourceExtras.LinesPath(project.Folder), ResourceExtras.LinesText(project.Folder, plan.ExtraLines));
+            try
+            {
+                batch.Commit();
+            }
+            catch (FileBatchException ex) when (ex.NotRestored.Count > 0)
+            {
+                throw new IOException(L($"Import interrompu : {ex.InnerException?.Message}\nCes fichiers du projet n'ont pas pu être remis comme avant (leur ancienne version est à côté, en .nrbak) : {string.Join(", ", ex.NotRestored)}"), ex);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new IOException(L($"{ex.Message}\nRien n'a été changé dans le projet."), ex);
+            }
+            return prepared.Result;
         }
         catch (InvalidDataException ex) when (ReadLimits.IsBudgetSpent(ex))
         {
             throw BudgetSpent(plan, ex);
         }
+        finally
+        {
+            DeleteFolder(staging);
+        }
     }
 
-    private static ImportResult CopyFiles(Plan plan, MapProject project, IReadOnlyDictionary<string, Func<XmlExport, byte[]>>? xmlConverters)
+    // An import stopped by a crash leaves its folder: never used again.
+    private static void RemoveStaging(string projectFolder)
+    {
+        if (!Directory.Exists(projectFolder))
+            return;
+        foreach (var folder in Directory.GetDirectories(projectFolder, StagingPrefix + "*"))
+            DeleteFolder(folder);
+    }
+
+    private static void DeleteFolder(string folder)
+    {
+        try
+        {
+            if (Directory.Exists(folder))
+                Directory.Delete(folder, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Removed by the next import into this project.
+        }
+    }
+
+    private sealed record Prepared(ImportResult Result, List<(string From, string To)> Moves);
+
+    private static Prepared Prepare(Plan plan, MapProject project, IReadOnlyDictionary<string, Func<XmlExport, byte[]>>? xmlConverters, string staging)
     {
         var locked = new List<string>();
+        var moves = new List<(string From, string To)>();
         int copied = 0, converted = 0, replaced = 0;
+        string stagedStream = Path.Combine(staging, "stream");
+        Directory.CreateDirectory(stagedStream);
         foreach (var (file, sourceName, open, readSibling) in plan.Files)
         {
             string target = Path.Combine(project.StreamFolder, file);
-            string temporary = target + ".tmp";
+            string temporary = Path.Combine(stagedStream, file);
             bool existed = File.Exists(target);
             try
             {
@@ -342,7 +398,6 @@ public static class MappingImport
                     using var output = new FileStream(temporary, FileMode.Create, FileAccess.Write);
                     ReadLimits.Copy(input, output, plan.Limits.MapFile, sourceName, plan.Budget, plan.Cancel);
                 }
-                File.Move(temporary, target, overwrite: true);
             }
             catch (InvalidDataException ex) when (ReadLimits.LimitOf(ex) is { } limit)
             {
@@ -351,20 +406,17 @@ public static class MappingImport
                 plan.Ignored.Add(TooLarge(sourceName, limit));
                 continue;
             }
-            catch
-            {
-                DeleteTemporary(temporary);
-                throw;
-            }
+            moves.Add((temporary, target));
             copied++;
             if (existed)
                 replaced++;
-            if (ProtectedFile.IsProtected(target))
+            if (ProtectedFile.IsProtected(temporary))
                 locked.Add(file);
         }
-        int extras = CopyExtras(plan, project);
-        return new ImportResult(project, copied, plan.Duplicates, plan.Ignored, plan.Author)
+        int extras = PrepareExtras(plan, project, Path.Combine(staging, "resource"), moves);
+        var result = new ImportResult(project, copied, plan.Duplicates, plan.Ignored, plan.Author)
             { Protected = locked, Converted = converted, Replaced = replaced, ResourceFiles = extras };
+        return new Prepared(result, moves);
     }
 
     private static void DeleteTemporary(string temporary)
@@ -379,7 +431,7 @@ public static class MappingImport
     }
 
     // The data files of an imported resource go in the project's resource folder, with their manifest lines.
-    private static int CopyExtras(Plan plan, MapProject project)
+    private static int PrepareExtras(Plan plan, MapProject project, string staging, List<(string From, string To)> moves)
     {
         if (plan.ExtraLines.Count == 0)
             return 0;
@@ -387,15 +439,13 @@ public static class MappingImport
         int copied = 0;
         foreach (var (relative, open) in plan.Extras)
         {
-            string target = Path.Combine(folder, relative);
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            string temporary = target + ".tmp";
+            string temporary = Path.Combine(staging, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(temporary)!);
             try
             {
-                using (var input = open())
-                using (var output = new FileStream(temporary, FileMode.Create, FileAccess.Write))
-                    ReadLimits.Copy(input, output, plan.Limits.ResourceFile, relative, plan.Budget, plan.Cancel);
-                File.Move(temporary, target, overwrite: true);
+                using var input = open();
+                using var output = new FileStream(temporary, FileMode.Create, FileAccess.Write);
+                ReadLimits.Copy(input, output, plan.Limits.ResourceFile, relative, plan.Budget, plan.Cancel);
             }
             catch (InvalidDataException ex) when (ReadLimits.LimitOf(ex) is { } limit)
             {
@@ -403,14 +453,9 @@ public static class MappingImport
                 plan.Ignored.Add(TooLarge(relative, limit));
                 continue;
             }
-            catch
-            {
-                DeleteTemporary(temporary);
-                throw;
-            }
+            moves.Add((temporary, Path.Combine(folder, relative)));
             copied++;
         }
-        ResourceExtras.AddLines(project.Folder, plan.ExtraLines);
         return copied;
     }
 

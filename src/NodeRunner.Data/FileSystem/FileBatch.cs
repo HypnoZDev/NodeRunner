@@ -204,7 +204,7 @@ public sealed class FileBatch
             var left = PutBack(done);
             DeleteQuietly(staged);
             if (left.Count > 0)
-                throw new IOException($"{ex.Message} ; {string.Join(", ", left)}", ex);
+                throw new FileBatchException($"{ex.Message} ; {string.Join(", ", left)}", left, ex);
             throw;
         }
         if (keepPrevious is not null)
@@ -267,4 +267,11 @@ public sealed class FileBatch
             }
         }
     }
+}
+
+// A batch that failed and could not put every file back.
+public sealed class FileBatchException(string message, IReadOnlyList<string> notRestored, Exception inner) : IOException(message, inner)
+{
+    // "name -> backup path", or the name alone when there was no previous content.
+    public IReadOnlyList<string> NotRestored { get; } = notRestored;
 }
