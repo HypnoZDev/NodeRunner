@@ -912,6 +912,7 @@ public static partial class English
             "an earlier export could not be put back ({0}): original files to put back by hand from {1}: {2}"),
         ("un autre export de cette ressource est en cours", "another export of this resource is in progress"),
         ("le projet a changé pendant la vérification", "the project changed during the check"),
+        ("occlusion : {0}", "occlusion: {0}"),
         ("La vérification avant export n'est pas à jour : attends qu'elle se termine, puis exporte à nouveau.",
             "The check before export is not up to date: wait for it to finish, then export again."),
         ("impossible de remplacer l'export précédent, il est conservé : {0}", "cannot replace the previous export, it is kept: {0}"),

@@ -203,48 +203,42 @@ internal sealed partial class AppState
             return;
         var edits = OccluderEdits;
         int errors = report.Errors.Count;
+        // Occluder map files and occlusion.json change together or not at all.
+        var batch = new FileBatch();
         // The project's own version of a game's occluder file (from an imported mapping) is kept before being written over.
         foreach (var changed in OccluderMaps.Get(World).Where(f => f.Source is not null && f.HasChanges))
         {
             string current = Path.Combine(stream, changed.FileName);
-            if (OccluderMaps.OriginalPath(stream, changed.FileName) is not { } original || File.Exists(original) || !File.Exists(current))
-                continue;
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(original)!);
-                File.Copy(current, original);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                report.Errors.Add($"{changed.FileName} : {ex.Message}");
-                return;
-            }
+            if (OccluderMaps.OriginalPath(stream, changed.FileName) is { } original && File.Exists(current))
+                batch.CopyIfMissing(current, original);
         }
-        var written = OccluderFileSaver.Save(World, [], OccluderFileName, stream, report);
+        var written = OccluderFileSaver.Plan(World, [], OccluderFileName, stream, report, batch);
         if (report.Errors.Count > errors)
             return;
+        foreach (var old in OccluderMaps.Saved.StreamFileNames.Except(written, StringComparer.OrdinalIgnoreCase))
+        {
+            // No change left: the project's own version comes back, or the game's file is used again.
+            string path = Path.Combine(stream, old);
+            if (OccluderMaps.OriginalPath(stream, old) is { } original && File.Exists(original))
+                batch.MoveOver(original, path);
+            else
+                batch.Delete(path);
+        }
         string file = Path.Combine(project.Folder, OccluderEdits.FileName);
+        if (edits.IsEmpty)
+            batch.Delete(file);
+        else
+            batch.WriteText(file, edits.ToJson());
         try
         {
-            foreach (var old in OccluderMaps.Saved.StreamFileNames.Except(written, StringComparer.OrdinalIgnoreCase))
-            {
-                // No change left: the project's own version comes back, or the game's file is used again.
-                string path = Path.Combine(stream, old);
-                if (OccluderMaps.OriginalPath(stream, old) is { } original && File.Exists(original))
-                    File.Move(original, path, overwrite: true);
-                else if (File.Exists(path))
-                    File.Delete(path);
-            }
-            if (edits.IsEmpty)
-                File.Delete(file);
-            else
-                SafeFile.WriteAllText(file, edits.ToJson());
+            batch.Commit();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             report.Errors.Add($"{OccluderEdits.FileName} : {ex.Message}");
             return;
         }
+        report.Saved.AddRange(written);
         OccluderMaps.MarkSaved(edits);
         World.OccluderFileNames = written.ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
@@ -282,37 +276,60 @@ internal sealed partial class AppState
         if (Project is not { } project)
             return;
         string file = Path.Combine(project.Folder, CollisionEditsFileName);
+        // The .ybn files and collisions.json change together or not at all.
+        var batch = new FileBatch();
         try
         {
             if (File.Exists(file))
             {
                 var before = Data.Collisions.CollisionEdits.FromJson(File.ReadAllText(file));
-                foreach (var path in before.Files.Keys.Where(p => CollisionEdits.For(p) is null))
-                {
-                    // A file of the imported mapping gets its first version back; a game's file is no longer needed.
-                    if (World.ProjectFiles?.StreamFileOf(path) is { } own)
-                    {
-                        string original = World.ProjectFiles.OriginalOf(own);
-                        if (File.Exists(original))
-                            File.Move(original, own, overwrite: true);
-                        continue;
-                    }
-                    string old = Path.Combine(stream, Path.GetFileName(path));
-                    if (File.Exists(old))
-                        File.Delete(old);
-                }
+                var projectFiles = World.ProjectFiles;
+                PlanCollisionRemovals(before.Files.Keys, p => CollisionEdits.For(p) is not null,
+                    p => projectFiles?.StreamFileOf(p), own => projectFiles!.OriginalOf(own), stream, batch);
             }
-            if (CollisionEdits.Files.Count == 0)
-                File.Delete(file);
-            else
-                SafeFile.WriteAllText(file, CollisionEdits.ToJson());
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
         {
             report.Errors.Add($"{CollisionEditsFileName} : {ex.Message}");
             return;
         }
-        CollisionFileSaver.Save(World, CollisionEdits, [], stream, report);
+        int errors = report.Errors.Count;
+        var names = CollisionFileSaver.Plan(World, CollisionEdits, [], stream, report, batch);
+        if (report.Errors.Count > errors)
+            return;
+        if (CollisionEdits.Files.Count == 0)
+            batch.Delete(file);
+        else
+            batch.WriteText(file, CollisionEdits.ToJson());
+        try
+        {
+            batch.Commit();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            report.Errors.Add($"{CollisionEditsFileName} : {ex.Message}");
+            return;
+        }
+        report.Saved.AddRange(names);
+    }
+
+    // The .ybn files saved before whose changes were all undone: a file of the imported mapping gets its first version
+    // back (ownOf: its file in the project, originalOf: where that first version is kept); a game's file is no longer
+    // needed in the stream folder.
+    internal static void PlanCollisionRemovals(IEnumerable<string> savedBefore, Func<string, bool> stillEdited,
+        Func<string, string?> ownOf, Func<string, string> originalOf, string stream, FileBatch batch)
+    {
+        foreach (var path in savedBefore.Where(p => !stillEdited(p)))
+        {
+            if (ownOf(path) is { } own)
+            {
+                string original = originalOf(own);
+                if (File.Exists(original))
+                    batch.MoveOver(original, own);
+                continue;
+            }
+            batch.Delete(Path.Combine(stream, Path.GetFileName(path)));
+        }
     }
 
     // "2 YMAP", "2 YMAP, 1 YND".
@@ -351,9 +368,11 @@ internal sealed partial class AppState
                 var saved = MapFileSaver.Save(World, group, group.Key?.StreamFolder ?? folder);
                 report.Saved.AddRange(saved.Saved);
                 report.Errors.AddRange(saved.Errors);
+                // Matched within its own project: a map of the same name saved in another one says nothing about it.
+                var names = saved.Saved.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (var map in group.Where(m => m.FilePath is { } p && names.Contains(Path.GetFileName(p))))
+                    _savedMaps.Add(map);
             }
-            foreach (var map in maps.Where(m => m.FilePath is { } p && report.Saved.Contains(Path.GetFileName(p))))
-                _savedMaps.Add(map);
             PathFileSaver.Save(World, paths, folder, report);
             ScenarioFileSaver.Save(World, scenarioRegions, folder, report);
             foreach (var group in interiorFiles.GroupBy(ExtraProjectOfFile))

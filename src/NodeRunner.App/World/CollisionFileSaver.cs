@@ -1,4 +1,5 @@
 using NodeRunner.Data.Collisions;
+using NodeRunner.Data.FileSystem;
 using NodeRunner.Data.Native.Collisions;
 using NodeRunner.Data.Native.Resources;
 using NodeRunner.Editor;
@@ -13,6 +14,28 @@ internal static class CollisionFileSaver
     public static void Save(WorldLoader world, CollisionEdits edits, IReadOnlyList<CollisionFileCut> cuts, string folder,
         MapFileSaver.Report report)
     {
+        var batch = new FileBatch();
+        int errors = report.Errors.Count;
+        var names = Plan(world, edits, cuts, folder, report, batch);
+        if (report.Errors.Count > errors)
+            return;
+        try
+        {
+            batch.Commit();
+            report.Saved.AddRange(names);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            report.Errors.Add($".ybn : {ex.Message}");
+        }
+    }
+
+    // Builds and checks every file, and adds its writing to batch (nothing is written yet). Returns the file names; a
+    // file that cannot be built is reported and left out.
+    public static List<string> Plan(WorldLoader world, CollisionEdits edits, IReadOnlyList<CollisionFileCut> cuts, string folder,
+        MapFileSaver.Report report, FileBatch batch)
+    {
+        var names = new List<string>();
         var files = new Dictionary<string, (HashSet<int> Removed, Dictionary<int, byte> Materials, List<CollisionMove> Moves, List<Data.Models.Opening> Openings,
             Dictionary<int, ushort> Flags, List<PlacedTriangle> Added)>(StringComparer.OrdinalIgnoreCase);
         foreach (var (path, edit) in edits.Files)
@@ -24,14 +47,13 @@ internal static class CollisionFileSaver
             file.Removed.UnionWith(cut.Polygons);
         }
         if (files.Count == 0)
-            return;
+            return names;
         if (world.Collisions is not { } catalog)
         {
             report.Errors.Add(L("collisions non chargées : fichiers .ybn non écrits"));
-            return;
+            return names;
         }
 
-        Directory.CreateDirectory(folder);
         foreach (var (path, (removed, materials, moves, openings, flags, added)) in files)
         {
             string name = Path.GetFileName(path);
@@ -50,22 +72,17 @@ internal static class CollisionFileSaver
                 {
                     // The project's own file is replaced in place; its first version is kept to rebuild it next time.
                     target = own;
-                    string original = world.ProjectFiles.OriginalOf(own);
-                    if (!File.Exists(original))
-                    {
-                        Directory.CreateDirectory(Path.GetDirectoryName(original)!);
-                        File.Copy(own, original);
-                    }
+                    batch.CopyIfMissing(own, world.ProjectFiles.OriginalOf(own));
                 }
-                File.WriteAllBytes(target + ".tmp", bytes);
-                File.Move(target + ".tmp", target, overwrite: true);
-                report.Saved.Add(name);
+                batch.Write(target, bytes);
+                names.Add(name);
             }
             catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or NotSupportedException)
             {
                 report.Errors.Add($"{name} : {ex.Message}");
             }
         }
+        return names;
     }
 
     private static bool IsInside(string file, string folder) =>

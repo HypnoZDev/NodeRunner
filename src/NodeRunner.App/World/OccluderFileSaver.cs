@@ -15,6 +15,28 @@ internal static class OccluderFileSaver
     public static List<string> Save(WorldLoader world, IReadOnlyList<OccluderFileCut> cuts, string projectFileName, string folder,
         MapFileSaver.Report report)
     {
+        var batch = new FileBatch();
+        int errors = report.Errors.Count;
+        var written = Plan(world, cuts, projectFileName, folder, report, batch);
+        if (report.Errors.Count > errors)
+            return [];
+        try
+        {
+            batch.Commit();
+            report.Saved.AddRange(written);
+            return written;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            report.Errors.Add(L($"occlusion : {ex.Message}"));
+            return [];
+        }
+    }
+
+    // Builds and checks every file and adds its writing to batch (nothing is written yet): the names of the files.
+    public static List<string> Plan(WorldLoader world, IReadOnlyList<OccluderFileCut> cuts, string projectFileName, string folder,
+        MapFileSaver.Report report, FileBatch batch)
+    {
         var written = new List<string>();
         var files = OccluderMaps.Get(world);
         var toWrite = files.Where(f => f.IsProject ? f.BoxCount > 0 : f.HasChanges || cuts.Any(c => Same(c, f))).ToList();
@@ -26,7 +48,6 @@ internal static class OccluderFileSaver
             return written;
         }
 
-        Directory.CreateDirectory(folder);
         var writer = new OccluderFile();
         foreach (var file in toWrite)
         {
@@ -82,10 +103,7 @@ internal static class OccluderFileSaver
                 if (check.Boxes.Count != boxes.Count || check.Models.Sum(m => m.TriangleCount) != expectedTriangles)
                     throw new InvalidDataException(L("vérification échouée"));
 
-                string target = Path.Combine(folder, name);
-                File.WriteAllBytes(target + ".tmp", bytes);
-                File.Move(target + ".tmp", target, overwrite: true);
-                report.Saved.Add(name);
+                batch.Write(Path.Combine(folder, name), bytes);
                 written.Add(name);
             }
             catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
