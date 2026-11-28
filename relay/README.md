@@ -4,8 +4,11 @@ Cloudflare Worker + Durable Object that links the computers of a NodeRunner Onli
 (`NRS-XXXX`); the relay forwards bytes and never reads them. Free plan is enough (SQLite Durable Objects, WebSocket
 hibernation).
 
+Needs Node.js 22.12 or later (Wrangler 4.162). Install from the lock file, and check it:
+
 ```
-npm install
+npm ci
+npm audit --package-lock-only
 npx wrangler dev      # local: ws://127.0.0.1:8787
 npx wrangler deploy   # online: wss://noderunner-relay.<subdomain>.workers.dev
 ```
