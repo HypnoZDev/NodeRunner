@@ -137,6 +137,8 @@ internal sealed unsafe partial class MainForm : Form
         _surface.Focus();
 
         Application.Idle += OnApplicationIdle;
+        // The window is open: an update just installed has started properly, its previous files can go.
+        BeginInvoke(() => Updater.Confirm(Updater.AppFolder));
     }
 
     // Called by the start-up screen once the map is loaded, before this window is shown: prepares the GPU and loads

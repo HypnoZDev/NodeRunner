@@ -36,10 +36,25 @@ internal static class Program
                 Crash(ex);
         };
 
-        Updater.CleanUp(Updater.AppFolder);
         var paths = AppPaths.Resolve();
         var settings = AppSettings.Load(paths.SettingsFile);
         NodeRunner.Editor.Localization.Loc.Current = settings.InterfaceLanguage;
+        if (Updater.Recover(Updater.AppFolder,
+                ask: text => MessageBox.Show(text, Name, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes,
+                tell: text => MessageBox.Show(text, Name, MessageBoxButtons.OK, MessageBoxIcon.Information)) == Updater.StartAction.Restart)
+        {
+            // The files of this version were put back: the previous version starts instead.
+            try
+            {
+                Updater.Restart(Updater.AppFolder);
+                return;
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+                MessageBox.Show(L("Relance NodeRunner toi-même."), Name, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+        }
         var state = new AppState(paths, settings);
         _state = state;
         state.RedetectGame();
