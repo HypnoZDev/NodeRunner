@@ -34,10 +34,31 @@ internal sealed unsafe partial class MainForm
             return;
         }
 
+        if (_ui.Updates.CloseRequest is { } update)
+        {
+            _ui.Updates.CloseRequest = null;
+            _restartGame = null;
+            _pendingUpdate = update;
+            Close();
+            // Closing cancelled or the save failed: the session stays as it is, the update waits. With the "New
+            // project" window open (it saves, then closes NodeRunner), the update follows that closing.
+            if (!IsDisposed && !_ui.ProjectWindow.IsOpen)
+            {
+                _pendingUpdate = null;
+                _ui.Updates.CloseRefused(update);
+            }
+            return;
+        }
+
         if (_ui.ExitRequested)
         {
             _ui.ExitRequested = false;
             _restartGame = null;
+            if (_pendingUpdate is { } waiting)
+            {
+                _pendingUpdate = null;
+                _ui.Updates.CloseRefused(waiting);
+            }
             Close();
             return;
         }

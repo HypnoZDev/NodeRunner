@@ -36,6 +36,8 @@ internal static class Program
                 Crash(ex);
         };
 
+        // Started by an update: the previous copy has closed before the installation is looked at.
+        Updater.WaitForPrevious(args);
         var paths = AppPaths.Resolve();
         var settings = AppSettings.Load(paths.SettingsFile);
         NodeRunner.Editor.Localization.Loc.Current = settings.InterfaceLanguage;

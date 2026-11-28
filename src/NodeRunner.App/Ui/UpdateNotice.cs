@@ -45,6 +45,25 @@ internal sealed class UpdateNotice
             ImGui.PopTextWrapPos();
             if (_task is { } task)
                 DrawProgress(task);
+            else if (_ready is { } ready)
+            {
+                ImGui.PushTextWrapPos(width - 12f);
+                ImGui.TextColored(UiTheme.Error, L("Fermeture annulée : la nouvelle version est prête et attend."));
+                ImGui.PopTextWrapPos();
+                if (Widgets.Button(L($"{Icons.ArrowDownToLine}  Installer et relancer"),
+                        L("Fermer NodeRunner (les modifications non enregistrées sont demandées), installer la nouvelle version et la lancer")))
+                {
+                    CloseRequest = ready;
+                    _ready = null;
+                }
+                ImGui.SameLine();
+                if (Widgets.Button(L("Plus tard"), L("Abandonner cette mise à jour jusqu'au prochain démarrage")))
+                {
+                    ready.Dispose();
+                    _ready = null;
+                    _closed = true;
+                }
+            }
             else
             {
                 if (_error is { } error)
@@ -55,11 +74,8 @@ internal sealed class UpdateNotice
                 }
                 if (_check.Package is { } package && _canWrite)
                 {
-                    bool unsaved = _state.History.HasUnsavedChanges;
                     if (Widgets.Button(L($"{Icons.ArrowDownToLine}  Mettre à jour"),
-                            unsaved ? L("Enregistre d'abord tes modifications (Ctrl+S)")
-                                : L("Télécharger la nouvelle version, la mettre à la place de celle-ci et relancer NodeRunner (réglages gardés)"),
-                            enabled: !unsaved))
+                            L("Télécharger la nouvelle version, puis fermer NodeRunner (les modifications non enregistrées sont demandées), l'installer et la lancer (réglages gardés)")))
                         Start(package, version);
                     ImGui.SameLine();
                 }
@@ -77,10 +93,17 @@ internal sealed class UpdateNotice
         ImGui.PopStyleVar();
     }
 
-    private Task? _task;
+    private Task<Updater.PreparedUpdate>? _task;
     private volatile float _progress;
     private string? _error;
+    private Updater.PreparedUpdate? _ready;
     private readonly bool _canWrite = Updater.CanWrite(Updater.AppFolder);
+
+    // Downloaded and prepared: NodeRunner is asked to close, and installs it once closed (MainForm.OnFormClosed).
+    public Updater.PreparedUpdate? CloseRequest { get; set; }
+
+    // The closing was refused (cancelled, or the save failed): the session stays open, the update waits.
+    public void CloseRefused(Updater.PreparedUpdate update) => _ready = update;
 
     private void Start((string Url, string Sha256) package, string version)
     {
@@ -92,7 +115,7 @@ internal sealed class UpdateNotice
             string zip = await Updater.DownloadAsync(package.Url, package.Sha256, progress, CancellationToken.None).ConfigureAwait(false);
             try
             {
-                Updater.Install(zip, Updater.AppFolder, version);
+                return Updater.Prepare(zip, Updater.AppFolder, version);
             }
             finally
             {
@@ -107,11 +130,11 @@ internal sealed class UpdateNotice
         });
     }
 
-    private void DrawProgress(Task task)
+    private void DrawProgress(Task<Updater.PreparedUpdate> task)
     {
         if (!task.IsCompleted)
         {
-            ImGui.ProgressBar(_progress, new Vector2(-1f, 0f), _progress > 0.999f ? L("Installation...") : L("Téléchargement..."));
+            ImGui.ProgressBar(_progress, new Vector2(-1f, 0f), _progress > 0.999f ? L("Préparation...") : L("Téléchargement..."));
             return;
         }
         _task = null;
@@ -121,15 +144,7 @@ internal sealed class UpdateNotice
             Diagnostics.ErrorLog.Add(L("Mise à jour"), ex);
             return;
         }
-        try
-        {
-            Updater.Restart(Updater.AppFolder);
-            System.Windows.Forms.Application.Exit();
-        }
-        catch (Exception restart) when (restart is System.ComponentModel.Win32Exception or InvalidOperationException)
-        {
-            _error = L("la nouvelle version est installée : relance NodeRunner toi-même");
-        }
+        CloseRequest = task.Result;
     }
 
     private static void OpenInBrowser(string url)

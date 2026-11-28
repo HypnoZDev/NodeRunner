@@ -177,6 +177,41 @@ public class UpdaterTests : IDisposable
     }
 
     [Fact]
+    public void A_prepared_update_touches_nothing_until_applied_and_a_refused_closing_leaves_it_waiting()
+    {
+        string app = App();
+        using (var update = Updater.Prepare(NewVersion(), app, Program.Version))
+        {
+            AssertPrevious(app);
+            // Another copy starting meanwhile neither removes it nor prepares a second one.
+            Assert.Equal(Updater.StartAction.Continue, Recover(app));
+            Assert.Throws<IOException>(() => Updater.Prepare(NewVersion(), app, Program.Version));
+            Assert.True(File.Exists(Path.Combine(Work(app), "new", "NodeRunner.exe")));
+
+            update.Apply(); // Once NodeRunner has closed.
+            AssertNew(app);
+        }
+
+        string other = Folder("app2", ("NodeRunner.exe", "old exe"));
+        using (Updater.Prepare(NewVersion(), other, Program.Version))
+        {
+        }
+        // Given up: the prepared files go, the installation is as it was.
+        Assert.Equal("old exe", Read(other, "NodeRunner.exe"));
+        Assert.False(Directory.Exists(Path.Combine(Work(other), "new")));
+        Updater.Install(NewVersion(), other, Program.Version);
+        Assert.Equal("new exe", Read(other, "NodeRunner.exe"));
+    }
+
+    [Fact]
+    public void The_restarted_copy_waits_only_for_a_real_previous_process()
+    {
+        Updater.WaitForPrevious([]);
+        Updater.WaitForPrevious([Updater.AfterArgument, "abc"]);
+        Updater.WaitForPrevious([Updater.AfterArgument, int.MaxValue.ToString()]); // Already ended.
+    }
+
+    [Fact]
     public void AnArchiveOfAnotherVersionOrFromElsewhereIsRefused()
     {
         string app = App();

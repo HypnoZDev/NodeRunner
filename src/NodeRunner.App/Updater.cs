@@ -121,64 +121,116 @@ internal static class Updater
         return target.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? name.Replace('/', Path.DirectorySeparatorChar) : null;
     }
 
-    // Puts the archive's files in place of this copy's. version: the one announced, checked against the archive.
-    // stopAfterMoves: tests only, simulates a stop after that many moves (the journal stays as a crash would leave it).
+    // Prepares then applies at once (tests). stopAfterMoves: simulates a stop after that many moves, the journal left
+    // as a crash would leave it.
     public static void Install(string zipPath, string appFolder, string version, int stopAfterMoves = -1)
+    {
+        using var update = Prepare(zipPath, appFolder, version);
+        update.Apply(stopAfterMoves);
+    }
+
+    // Extracts and reads back the archive's files in the work folder, while NodeRunner keeps running: the installation
+    // is untouched. version: the one announced, checked against the archive. Holds the lock of the folder until disposed.
+    public static PreparedUpdate Prepare(string zipPath, string appFolder, string version)
     {
         string root = Root(appFolder);
         string work = Work(appFolder);
         Directory.CreateDirectory(work);
-        using var guard = Lock(work);
-        if (File.Exists(Path.Combine(work, JournalName)))
-            throw new IOException(L("une mise à jour précédente n'est pas terminée : relance NodeRunner pour la reprendre"));
-        DeleteFolder(work, keep: "lock");
-
-        // 1. Extracted and read back in the work folder: the installation is untouched until everything is there.
-        var names = new List<string>();
-        string staged = Path.Combine(work, NewFolder);
+        var guard = Lock(work);
         try
         {
-            names = Extract(zipPath, root, staged, version);
+            if (File.Exists(Path.Combine(work, JournalName)))
+                throw new IOException(L("une mise à jour précédente n'est pas terminée : relance NodeRunner pour la reprendre"));
+            DeleteFolder(work, keep: "lock");
+            string staged = Path.Combine(work, NewFolder);
+            List<string> names;
+            try
+            {
+                names = Extract(zipPath, root, staged, version);
+            }
+            catch
+            {
+                DeleteFolder(staged);
+                throw;
+            }
+            // The program files last: a stop in the middle leaves the previous NodeRunner.exe in place as long as possible.
+            names = [.. names.OrderBy(n => n.Equals("NodeRunner.exe", StringComparison.OrdinalIgnoreCase) ? 2 : n.Equals("NodeRunner.dll", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+                .ThenBy(n => n, StringComparer.OrdinalIgnoreCase)];
+            return new PreparedUpdate(appFolder, version, names, guard);
         }
         catch
         {
-            DeleteFolder(staged);
+            guard.Dispose();
             throw;
         }
+    }
 
-        // The program files last: a stop in the middle leaves the previous NodeRunner.exe in place as long as possible.
-        names = [.. names.OrderBy(n => n.Equals("NodeRunner.exe", StringComparison.OrdinalIgnoreCase) ? 2 : n.Equals("NodeRunner.dll", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
-            .ThenBy(n => n, StringComparer.OrdinalIgnoreCase)];
+    internal sealed class PreparedUpdate : IDisposable
+    {
+        private readonly string _appFolder;
+        private readonly List<string> _names;
+        private FileStream? _guard;
+        private bool _applied;
 
-        // 2. The journal, before any move: from it and the files left, the next start-up knows what to put back.
-        WriteJournal(work, Stage.Installing, version, names);
-
-        // 3. Each previous file into old/, the new one in its place.
-        int moves = 0;
-        try
+        public PreparedUpdate(string appFolder, string version, List<string> names, FileStream guard)
         {
-            foreach (string name in names)
+            _appFolder = appFolder;
+            Version = version;
+            _names = names;
+            _guard = guard;
+        }
+
+        public string Version { get; }
+
+        // Puts the prepared files in place of this copy's, once NodeRunner is closing: journal first, then each previous
+        // file into old/ and the new one in its place. Any failure puts the previous files back.
+        public void Apply(int stopAfterMoves = -1)
+        {
+            ObjectDisposedException.ThrowIf(_guard is null, this);
+            if (_applied)
+                throw new InvalidOperationException();
+            _applied = true;
+            string root = Root(_appFolder);
+            string work = Work(_appFolder);
+            string staged = Path.Combine(work, NewFolder);
+            WriteJournal(work, Stage.Installing, Version, _names);
+            int moves = 0;
+            try
             {
-                string target = Path.Combine(root, name);
-                if (File.Exists(target))
+                foreach (string name in _names)
                 {
-                    Move(target, Path.Combine(work, OldFolder, name));
+                    string target = Path.Combine(root, name);
+                    if (File.Exists(target))
+                    {
+                        Move(target, Path.Combine(work, OldFolder, name));
+                        if (++moves == stopAfterMoves)
+                            return;
+                    }
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    File.Move(Path.Combine(staged, name), target);
                     if (++moves == stopAfterMoves)
                         return;
                 }
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                File.Move(Path.Combine(staged, name), target);
-                if (++moves == stopAfterMoves)
-                    return;
+                WriteJournal(work, Stage.Placed, Version, _names);
             }
-            WriteJournal(work, Stage.Placed, version, names);
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                var failed = RollBack(_appFolder);
+                if (failed.Count > 0)
+                    throw new IOException(L($"la mise à jour n'a pas pu remplacer les fichiers et n'a pas pu remettre tous les anciens ({ex.Message}). {Describe(failed)}"), ex);
+                throw new IOException(L($"la mise à jour n'a pas pu remplacer les fichiers, la version actuelle est gardée : {ex.Message}"), ex);
+            }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+
+        // Not applied: the prepared files go.
+        public void Dispose()
         {
-            var failed = RollBack(appFolder);
-            if (failed.Count > 0)
-                throw new IOException(L($"la mise à jour n'a pas pu remplacer les fichiers et n'a pas pu remettre tous les anciens ({ex.Message}). {Describe(failed)}"), ex);
-            throw new IOException(L($"la mise à jour n'a pas pu remplacer les fichiers, la version actuelle est gardée : {ex.Message}"), ex);
+            if (_guard is null)
+                return;
+            if (!_applied)
+                DeleteFolder(Path.Combine(Work(_appFolder), NewFolder));
+            _guard.Dispose();
+            _guard = null;
         }
     }
 
@@ -248,6 +300,19 @@ internal static class Updater
         catch (IOException ex)
         {
             throw new IOException(L("une autre mise à jour de ce dossier est en cours"), ex);
+        }
+    }
+
+    private static bool IsLocked(string work)
+    {
+        try
+        {
+            using var guard = Lock(work);
+            return false;
+        }
+        catch (IOException)
+        {
+            return true;
         }
     }
 
@@ -356,7 +421,8 @@ internal static class Updater
             var journal = ReadJournal(appFolder);
             if (journal is null)
             {
-                if (Directory.Exists(Work(appFolder)))
+                // Not while another copy prepares an update in it.
+                if (Directory.Exists(Work(appFolder)) && !IsLocked(Work(appFolder)))
                     DeleteFolder(Work(appFolder));
                 return StartAction.Continue;
             }
@@ -404,8 +470,33 @@ internal static class Updater
     }
 
     // Starts the new copy; the caller then closes this one.
-    public static void Restart(string appFolder) =>
-        Process.Start(new ProcessStartInfo(Path.Combine(appFolder, "NodeRunner.exe")) { UseShellExecute = false, WorkingDirectory = appFolder });
+    // The new copy waits for this process to end before touching the installation.
+    public static void Restart(string appFolder)
+    {
+        var start = new ProcessStartInfo(Path.Combine(appFolder, "NodeRunner.exe")) { UseShellExecute = false, WorkingDirectory = appFolder };
+        start.ArgumentList.Add(AfterArgument);
+        start.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Process.Start(start);
+    }
+
+    public const string AfterArgument = "--after";
+
+    // At start-up: the copy that started this one has ended (at most 30 s).
+    public static void WaitForPrevious(string[] args)
+    {
+        int at = Array.FindIndex(args, a => a.Equals(AfterArgument, StringComparison.OrdinalIgnoreCase));
+        if (at < 0 || at + 1 >= args.Length || !int.TryParse(args[at + 1], System.Globalization.CultureInfo.InvariantCulture, out int id))
+            return;
+        try
+        {
+            using var previous = Process.GetProcessById(id);
+            previous.WaitForExit(TimeSpan.FromSeconds(30));
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // Already ended.
+        }
+    }
 
     // The .old files listed by the updater of versions up to 2.0.2, which installs the first version with this one.
     internal static void LegacyCleanUp(string appFolder)

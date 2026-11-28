@@ -297,8 +297,38 @@ internal sealed unsafe partial class MainForm : Form
             _imguiContext = IntPtr.Zero;
         }
         base.OnFormClosed(e);
-        if (_restartGame is { } game)
+        if (_pendingUpdate is { } update)
+            InstallAndRestart(update);
+        else if (_restartGame is { } game)
             StartAgainOn(game);
+    }
+
+    // Prepared by the update box, installed only once this window has really closed (changes saved or given up).
+    private Updater.PreparedUpdate? _pendingUpdate;
+
+    private static void InstallAndRestart(Updater.PreparedUpdate update)
+    {
+        try
+        {
+            update.Apply();
+        }
+        catch (IOException ex)
+        {
+            update.Dispose();
+            MessageBox.Show(L($"Mise à jour impossible : {ex.Message}"), Program.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        update.Dispose();
+        try
+        {
+            // The new copy waits for this process to end.
+            Updater.Restart(Updater.AppFolder);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            MessageBox.Show(L("la nouvelle version est installée : relance NodeRunner toi-même"), Program.Name,
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
     }
 
     // File > Change game: settings and camera are saved, then a new copy opens straight on that game.

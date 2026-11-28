@@ -288,6 +288,8 @@ internal sealed class MainUi
     private readonly ViewportOverlay _viewportOverlay;
     private readonly NoticeToast _noticeToast;
     private readonly UpdateNotice _updateNotice;
+
+    public UpdateNotice Updates => _updateNotice;
     private readonly ExportWindow _exportWindow;
     private readonly ViewerPanel _viewerPanel;
     private readonly WorkspaceTabs _workspaceTabs;
