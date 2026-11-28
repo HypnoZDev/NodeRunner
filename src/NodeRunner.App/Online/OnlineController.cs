@@ -72,101 +72,31 @@ internal sealed class OnlineController(AppState state) : IOnlineDocument
     // edits made meanwhile.
     private const int MaxProjectZip = 768 << 20;
 
-    // Sync clients (OneDrive, Dropbox...) briefly hold freshly written folders: moves and deletes fail for a moment.
-    private static void Retry(Action action)
-    {
-        for (int attempt = 1; ; attempt++)
-        {
-            try
-            {
-                action();
-                return;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 10)
-            {
-                Thread.Sleep(150 * attempt);
-            }
-        }
-    }
-
-    private static void DeleteFolder(string folder) => Retry(() =>
-    {
-        if (Directory.Exists(folder))
-            Directory.Delete(folder, recursive: true);
-    });
-
-    private static void MoveFolder(string from, string to) => Retry(() => Directory.Move(from, to));
-
-    private static void CopyFolder(string from, string to)
-    {
-        Directory.CreateDirectory(to);
-        foreach (string dir in Directory.GetDirectories(from, "*", SearchOption.AllDirectories))
-            Directory.CreateDirectory(Path.Combine(to, Path.GetRelativePath(from, dir)));
-        foreach (string file in Directory.GetFiles(from, "*", SearchOption.AllDirectories))
-            Retry(() => File.Copy(file, Path.Combine(to, Path.GetRelativePath(from, file)), overwrite: true));
-    }
-
     public void OpenSnapshot(SessionSnapshot snapshot)
     {
         string online = Path.Combine(state.ProjectsFolder, "Online");
-        string folder = Path.Combine(online, MapProject.ToFolderName(snapshot.ProjectName));
-        // Extracted beside it first: the previous copy is replaced only by a complete one.
-        string incoming = Path.Combine(online, ".incoming"), previous = Path.Combine(online, ".previous");
+        SnapshotFolders.Swap swap;
         try
         {
-            DeleteFolder(incoming);
-            using (var zip = new MemoryStream(snapshot.ProjectZip, writable: false))
-                SafeZip.Extract(zip, incoming, MaxProjectBytes, MaxProjectFiles);
-            DeleteFolder(previous);
-            if (Directory.Exists(folder))
-                MoveFolder(folder, previous);
-            try
-            {
-                MoveFolder(incoming, folder);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // Still held by a sync client: a copy works where the move does not.
-                try
-                {
-                    DeleteFolder(folder);
-                    CopyFolder(incoming, folder);
-                }
-                catch (Exception) when (Directory.Exists(previous))
-                {
-                    DeleteFolder(folder);
-                    MoveFolder(previous, folder);
-                    throw;
-                }
-            }
-            try
-            {
-                DeleteFolder(incoming);
-                DeleteFolder(previous);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // Removed at the next session.
-            }
+            swap = SnapshotFolders.Put(online, MapProject.ToFolderName(snapshot.ProjectName), snapshot.ProjectZip, MaxProjectBytes, MaxProjectFiles);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            try
-            {
-                DeleteFolder(incoming);
-            }
-            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
-            {
-            }
-            Session?.End(L($"Impossible d'écrire le projet de l'hôte ({folder}) : {ex.Message}"));
+            Session?.End(L($"Impossible d'écrire le projet de l'hôte ({Path.Combine(online, MapProject.ToFolderName(snapshot.ProjectName))}) : {ex.Message}"));
             return;
         }
         _waitingFor = state.World.Maps;
         _openingSnapshot = true;
-        string? error = state.OpenProject(folder);
+        string? error = state.OpenProject(swap.Folder);
         _openingSnapshot = false;
-        if (error is not null)
-            Session?.End(L($"Projet de l'hôte illisible : {error}"));
+        if (error is null)
+        {
+            SnapshotFolders.Done(swap);
+            return;
+        }
+        // The copy of an earlier session stays usable.
+        string? kept = SnapshotFolders.Restore(swap);
+        Session?.End(L($"Projet de l'hôte illisible : {error}") + (kept is null ? "" : " " + kept));
     }
 
     public void Applied(IEdit edit, string author, SessionAction action)

@@ -375,6 +375,8 @@ public static partial class English
         ("Vous avez des modifications non enregistrées : enregistrez-les dans un projet (Ctrl+S) avant de rejoindre.",
             "You have unsaved changes: save them in a project (Ctrl+S) before joining."),
         ("Projet de l'hôte illisible : {0}", "Host's project unreadable: {0}"),
+        ("La copie précédente du projet n'a pas pu être remise en place, elle est gardée ici : {0}",
+            "The previous copy of the project could not be put back, it is kept here: {0}"),
         ("Projet de l'hôte non reçu.", "Host's project not received."),
         ("Impossible d'écrire le projet de l'hôte ({0}) : {1}", "Cannot write the host's project ({0}): {1}"),
         ("trop de fichiers dans l'archive ({0})", "too many files in the archive ({0})"),
