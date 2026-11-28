@@ -71,13 +71,15 @@ public sealed class RpfEditor : IDisposable
         return Resources.ResourceFile.Inflate(data, size, ReadLimits.ArchivedFile, path);
     }
 
-    // Replaces an existing binary file, stored uncompressed.
+    // Replaces an existing binary file, stored uncompressed. The content goes after the end first; the switch is then one
+    // 16-byte entry, which never spans two disk sectors (the table starts at 16 and entries are 16 bytes), so the archive
+    // holds either the old file or the new one. The table kept in memory changes only once the entry is on disk.
     public void Replace(string path, ReadOnlySpan<byte> data)
     {
         if (Find(path) is not { } index)
             throw new FileNotFoundException($"{path} absent de l'archive.");
-        var e = _entries.AsSpan(index * 16, 16);
-        if ((BinaryPrimitives.ReadUInt32LittleEndian(e[4..]) & 0x80000000) != 0)
+        var e = _entries.AsSpan(index * 16, 16).ToArray();
+        if ((BinaryPrimitives.ReadUInt32LittleEndian(e.AsSpan(4)) & 0x80000000) != 0)
             throw new InvalidDataException($"{path} : ressource, pas un fichier simple.");
 
         long start = Align(_file.Length);
@@ -90,11 +92,12 @@ public sealed class RpfEditor : IDisposable
 
         ulong nameOffset = BinaryPrimitives.ReadUInt64LittleEndian(e) & 0xFFFF;
         BinaryPrimitives.WriteUInt64LittleEndian(e, nameOffset | (ulong)(start / BlockSize) << 40);
-        BinaryPrimitives.WriteUInt32LittleEndian(e[8..], (uint)data.Length);
-        BinaryPrimitives.WriteUInt32LittleEndian(e[12..], 0);
+        BinaryPrimitives.WriteUInt32LittleEndian(e.AsSpan(8), (uint)data.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(e.AsSpan(12), 0);
         _file.Position = 16 + index * 16;
         _file.Write(e);
         _file.Flush(flushToDisk: true);
+        e.CopyTo(_entries, index * 16);
     }
 
     private int? Find(string path)

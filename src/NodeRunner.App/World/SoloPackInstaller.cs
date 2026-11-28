@@ -102,47 +102,259 @@ internal static class SoloPackInstaller
 
     private static string Normalize(string entry) => entry.Trim().TrimEnd('/');
 
+    // Kept beside the new dlc.rpf until the list is written: put back if the install stops.
+    private const string PreviousSuffix = ".previous";
+
+    // A pack folder being removed is first renamed "<name>.nrremoved-<id>", then deleted once the list no longer names it.
+    private const string RemovedMarker = ".nrremoved-";
+
+    // Test hook: called at each step of an install or an uninstall; a test throws from it to stop the work there.
+    internal static Action<string>? StepReached;
+
+    // The list is read and its new content computed before anything is written, the previous pack is kept until the
+    // list names the new one, and any failure puts back what was there. Work cut short by a crash is finished or undone
+    // by the next install or uninstall (Recover).
     public static void Install(GameInstallation game, string dlcRpf, string name, IProgress<string> progress, CancellationToken cancel = default)
     {
         if (IsGameRunning())
             throw new InvalidOperationException(L("Ferme GTA V avant d'installer le pack."));
+        CheckName(name);
         string modsUpdate = ModsUpdate(game);
         if (!File.Exists(modsUpdate) || RpfEditor.IsEncrypted(modsUpdate))
             PrepareModsUpdate(game, modsUpdate, progress, cancel);
 
-        // The pack is in place before the list names it.
+        using var editor = new RpfEditor(modsUpdate);
+        var list = ReadList(editor);
+        Recover(game, list);
+        var updated = DlcList.Add(list, name);
+
         progress.Report(L("Copie du pack..."));
         string folder = PackFolder(game, name);
-        Directory.CreateDirectory(folder);
         string target = Path.Combine(folder, SoloPack.ArchiveName);
-        File.Copy(dlcRpf, target + ".tmp", overwrite: true);
-        File.Move(target + ".tmp", target, overwrite: true);
-
-        progress.Report(L("Ajout du pack à dlclist.xml..."));
-        using var editor = new RpfEditor(modsUpdate);
-        var list = editor.Read(DlcList.PathInUpdate)
-            ?? throw new InvalidDataException(L("dlclist.xml introuvable dans mods\\update\\update.rpf."));
-        if (DlcList.Add(list, name) is { } updated)
-            editor.Replace(DlcList.PathInUpdate, updated);
+        string temp = target + ".tmp";
+        string previous = target + PreviousSuffix;
+        bool newFolder = !Directory.Exists(folder);
+        bool kept = false, placed = false;
+        try
+        {
+            Directory.CreateDirectory(folder);
+            CopyToDisk(dlcRpf, temp, cancel);
+            Step("copied");
+            if (File.Exists(target))
+            {
+                File.Move(target, previous, overwrite: true);
+                kept = true;
+            }
+            File.Move(temp, target);
+            placed = true;
+            Step("placed");
+            if (updated is not null)
+            {
+                progress.Report(L("Ajout du pack à dlclist.xml..."));
+                editor.Replace(DlcList.PathInUpdate, updated);
+            }
+            Step("listed");
+        }
+        catch
+        {
+            if (!Listed(modsUpdate, name, updated))
+            {
+                Undo(folder, target, temp, previous, newFolder, kept, placed);
+                throw;
+            }
+        }
+        TryDelete(previous);
     }
 
+    // The list names the pack despite the failure (written before an error): the install went through.
+    private static bool Listed(string modsUpdate, string name, byte[]? updated)
+    {
+        if (updated is null)
+            return false;
+        try
+        {
+            using var editor = new RpfEditor(modsUpdate, writable: false);
+            return editor.Read(DlcList.PathInUpdate) is { } list && DlcList.Contains(list, name);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static void Undo(string folder, string target, string temp, string previous, bool newFolder, bool kept, bool placed)
+    {
+        try
+        {
+            TryDelete(temp);
+            if (placed)
+                File.Delete(target);
+            if (kept)
+                File.Move(previous, target, overwrite: true);
+            if (newFolder && Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any())
+                Directory.Delete(folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Left as it is: the previous pack is still beside it and Recover puts it back.
+        }
+    }
+
+    // The folder is moved aside before the list changes (a file in use stops it there, nothing changed) and put back if
+    // the list cannot be written. Deleting it comes last: if that fails, the pack is already out of the game and the
+    // folder goes at the next install or uninstall.
     public static void Uninstall(GameInstallation game, string name)
     {
         if (IsGameRunning())
             throw new InvalidOperationException(L("Ferme GTA V avant de désinstaller le pack."));
-        // Only a pack name can be removed: never a path that would reach another folder of the game.
-        if (!string.Equals(SoloPack.ToPackName(name), name, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException(L($"Nom de pack invalide : {name}"));
+        CheckName(name);
         string modsUpdate = ModsUpdate(game);
-        if (File.Exists(modsUpdate) && !RpfEditor.IsEncrypted(modsUpdate))
-        {
-            using var editor = new RpfEditor(modsUpdate);
-            if (editor.Read(DlcList.PathInUpdate) is { } list && DlcList.Remove(list, name) is { } updated)
-                editor.Replace(DlcList.PathInUpdate, updated);
-        }
+        using var editor = File.Exists(modsUpdate) && !RpfEditor.IsEncrypted(modsUpdate) ? new RpfEditor(modsUpdate) : null;
+        var list = editor is null ? null : ReadList(editor);
+        Recover(game, list);
+        var updated = list is null ? null : DlcList.Remove(list, name);
+
         string folder = PackFolder(game, name);
+        string? removed = null;
         if (Directory.Exists(folder))
-            Directory.Delete(folder, recursive: true);
+        {
+            removed = folder + RemovedMarker + Guid.NewGuid().ToString("N")[..8];
+            Directory.Move(folder, removed);
+        }
+        try
+        {
+            Step("moved");
+            if (updated is not null)
+                editor!.Replace(DlcList.PathInUpdate, updated);
+            Step("unlisted");
+        }
+        catch
+        {
+            if (!Unlisted(modsUpdate, name, updated))
+            {
+                if (removed is not null)
+                    MoveBack(removed, folder);
+                throw;
+            }
+        }
+        if (removed is not null)
+            TryDeleteFolder(removed);
+    }
+
+    private static void MoveBack(string removed, string folder)
+    {
+        try
+        {
+            Directory.Move(removed, folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Recover moves it back: the list still names the pack.
+        }
+    }
+
+    // The list no longer names the pack despite the failure: the uninstall went through.
+    private static bool Unlisted(string modsUpdate, string name, byte[]? updated)
+    {
+        if (updated is null)
+            return false;
+        try
+        {
+            using var editor = new RpfEditor(modsUpdate, writable: false);
+            return editor.Read(DlcList.PathInUpdate) is { } list && !DlcList.Contains(list, name);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    // Finishes or undoes an install or an uninstall cut short: a new pack fully copied is kept (the list names it or
+    // will), otherwise the previous one is put back; a pack folder moved aside goes back if the list still names the
+    // pack, else it is deleted. list: the mods folder's dlclist.xml, null if there is none.
+    private static void Recover(GameInstallation game, byte[]? list)
+    {
+        string packs = Path.GetDirectoryName(PackFolder(game, "x"))!;
+        if (!Directory.Exists(packs))
+            return;
+        foreach (var removed in Directory.GetDirectories(packs, "*" + RemovedMarker + "*"))
+        {
+            string name = Path.GetFileName(removed);
+            name = name[..name.IndexOf(RemovedMarker, StringComparison.Ordinal)];
+            string folder = Path.Combine(packs, name);
+            if (!Directory.Exists(folder) && list is not null && DlcList.Contains(list, name))
+                Directory.Move(removed, folder);
+            else
+                TryDeleteFolder(removed);
+        }
+        foreach (var folder in Directory.GetDirectories(packs))
+        {
+            string target = Path.Combine(folder, SoloPack.ArchiveName);
+            string previous = target + PreviousSuffix;
+            TryDelete(target + ".tmp");
+            if (!File.Exists(previous))
+                continue;
+            if (File.Exists(target))
+                TryDelete(previous);
+            else
+                File.Move(previous, target);
+        }
+    }
+
+    // Only a pack name: never a path that would reach another folder of the game.
+    private static void CheckName(string name)
+    {
+        if (name.Length == 0 || !string.Equals(SoloPack.ToPackName(name), name, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(L($"Nom de pack invalide : {name}"));
+    }
+
+    private static byte[] ReadList(RpfEditor editor)
+    {
+        var list = editor.Read(DlcList.PathInUpdate)
+            ?? throw new InvalidDataException(L("dlclist.xml introuvable dans mods\\update\\update.rpf."));
+        DlcList.Validate(list);
+        return list;
+    }
+
+    private static void CopyToDisk(string source, string target, CancellationToken cancel)
+    {
+        using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan);
+        using var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20);
+        var buffer = new byte[4 << 20];
+        int read;
+        while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            cancel.ThrowIfCancellationRequested();
+            output.Write(buffer, 0, read);
+        }
+        output.Flush(flushToDisk: true);
+    }
+
+    private static void Step(string step) => StepReached?.Invoke(step);
+
+    private static void TryDelete(string file)
+    {
+        try
+        {
+            File.Delete(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Retried by the next Recover.
+        }
+    }
+
+    private static void TryDeleteFolder(string folder)
+    {
+        try
+        {
+            if (Directory.Exists(folder))
+                Directory.Delete(folder, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Retried by the next Recover.
+        }
     }
 
     // A copy of the game's update.rpf in the mods folder, with tables in clear so that its list can be changed. An

@@ -1,5 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Xml;
+using System.Xml.Linq;
 
 namespace NodeRunner.Editor;
 
@@ -13,6 +15,23 @@ public static partial class DlcList
         ItemPattern().Matches(Decode(file).Text).Select(m => m.Groups[1].Value.Trim()).ToList();
 
     public static bool Contains(byte[] file, string name) => Find(Decode(file).Text, name) is not null;
+
+    // Throws InvalidDataException unless the file is well-formed XML with a <Paths> list that Add can extend.
+    public static void Validate(byte[] file)
+    {
+        string text = Decode(file).Text;
+        XDocument document;
+        try
+        {
+            document = XDocument.Parse(text);
+        }
+        catch (XmlException ex)
+        {
+            throw new InvalidDataException($"dlclist.xml illisible : {ex.Message}", ex);
+        }
+        if (document.Root?.Element("Paths") is null || text.LastIndexOf("</Paths>", StringComparison.OrdinalIgnoreCase) < 0)
+            throw new InvalidDataException("dlclist.xml : liste <Paths> introuvable.");
+    }
 
     // null if the pack is already listed.
     public static byte[]? Add(byte[] file, string name)
