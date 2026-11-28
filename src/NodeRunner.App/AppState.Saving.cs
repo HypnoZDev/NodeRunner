@@ -95,6 +95,17 @@ internal sealed partial class AppState
         MapsToSave.Concat(World.Maps?.Maps.Where(m => m.IsSaved) ?? []).Distinct()
             .Where(m => ExtraProjects.Count == 0 || SaveOwner(m) is null).ToList();
 
+    // Changes whenever what an export would write may have changed (an edit, undo or redo, collisions, occlusion, roads,
+    // scenarios, lights, another map or project loaded): a check made for another stamp no longer describes the export.
+    public ExportStamp CurrentExportStamp => new(World.Maps, World.PathNetwork, World.Scenarios, CollisionEdits, Project?.Folder,
+        SaveFolder, ExtraProjects.Count, History.Version, CollisionEdits.Revision, NodeRunner.App.World.OccluderMaps.Revision,
+        World.PathNetwork?.Revision ?? 0, World.Scenarios?.Revision ?? 0, MapData.LodLightRevision, MapData.CarGeneratorRevision,
+        MapData.TimecycleRevision, ProjectFileCount);
+
+    public readonly record struct ExportStamp(object? Library, object? Roads, object? Scenarios, object? Collisions,
+        string? Project, string? SaveFolder, int ExtraProjects, int History, int CollisionRevision, int OccluderRevision,
+        int RoadRevision, int ScenarioRevision, int LodLightRevision, int CarGeneratorRevision, int TimecycleRevision, int ProjectFiles);
+
     // The open project a map is saved into: the one it was loaded from; for a map not saved before (a lower-detail map
     // rewritten after a deletion...), the one of a related map; null for the active project.
     private MapProject? SaveOwner(MapData map)

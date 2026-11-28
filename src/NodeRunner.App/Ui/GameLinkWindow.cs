@@ -25,6 +25,7 @@ internal sealed class GameLinkWindow(AppState state)
 
     private ExportWindow? _export;
     private Task<World.ExportChecker.Result>? _sending;
+    private AppState.ExportStamp _sendStamp;
     private (string Server, string Folder, string Name)? _sendTarget;
     private string? _sendText;
     private bool _sendFailed;
@@ -82,6 +83,7 @@ internal sealed class GameLinkWindow(AppState state)
         }
         var input = World.ExportChecker.Prepare(state) with { ResourceName = name };
         var world = state.World;
+        _sendStamp = state.CurrentExportStamp;
         _sendTarget = (server, folder, name);
         _sendText = L($"{Icons.LoaderCircle}  Envoi de « {name} » au serveur...");
         _sendFailed = false;
@@ -94,12 +96,19 @@ internal sealed class GameLinkWindow(AppState state)
             return;
         _sending = null;
         _sendTarget = null;
+        if (_sendStamp != state.CurrentExportStamp)
+        {
+            // Changed while it was checked (which may also have made the check fail): checked again, so that what is
+            // sent is what was checked.
+            Send();
+            return;
+        }
         if (!sending.IsCompletedSuccessfully)
         {
             Report(L($"Échec de la vérification avant l'envoi : {sending.Exception?.GetBaseException().Message}"), failed: true);
             return;
         }
-        if (!_export.ExportForLink(target.Folder, sending.Result, out string text))
+        if (!_export.ExportForLink(target.Folder, sending.Result, _sendStamp, out string text))
         {
             Report(text, failed: true);
             return;

@@ -33,6 +33,9 @@ public sealed class EditHistory
 
     public int Count => _done.Count;
 
+    // Increased by every change recorded, undone, redone or forgotten: two equal values mean the same state.
+    public int Version { get; private set; }
+
     public IEnumerable<IEdit> All => _done.Concat(_undone);
 
     public bool HasUnsavedChanges => NextUndo != _savedTop;
@@ -58,11 +61,16 @@ public sealed class EditHistory
     {
         _done.Add(edit);
         _undone.Clear();
+        Version++;
         Added?.Invoke(edit);
     }
 
     // Forgets the undone changes (they can no longer be redone).
-    public void ClearRedo() => _undone.Clear();
+    public void ClearRedo()
+    {
+        _undone.Clear();
+        Version++;
+    }
 
     public IEdit? Undo()
     {
@@ -72,6 +80,7 @@ public sealed class EditHistory
         _done.RemoveAt(_done.Count - 1);
         edit.Undo();
         _undone.Add(edit);
+        Version++;
         Undone?.Invoke(edit);
         return edit;
     }
@@ -84,6 +93,7 @@ public sealed class EditHistory
         _undone.RemoveAt(_undone.Count - 1);
         edit.Redo();
         _done.Add(edit);
+        Version++;
         Redone?.Invoke(edit);
         return edit;
     }
@@ -93,5 +103,6 @@ public sealed class EditHistory
         _done.Clear();
         _undone.Clear();
         _savedTop = null;
+        Version++;
     }
 }

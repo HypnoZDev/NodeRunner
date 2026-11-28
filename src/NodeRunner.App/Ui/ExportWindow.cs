@@ -33,7 +33,18 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
     // Check before export, run in the background when the window opens and when the folder or the name changes.
     private Task<ExportChecker.Result>? _checking;
     private ExportChecker.Result? _check;
-    private (string? Folder, string Name, int Maps, bool RemoveGround) _checkedFor;
+    // What the running check and the shown one were made for: a result for anything else is thrown away.
+    private CheckKey _checkingFor, _checkedFor;
+
+    internal readonly record struct CheckKey(string? Folder, string Name, bool RemoveGround, AppState.ExportStamp Stamp);
+
+    private CheckKey CurrentKey => new(state.ExportFolder, _name, _removeGround, state.CurrentExportStamp);
+
+    // The collision and occluder cuts can be used only when they were computed from the data being exported.
+    internal static bool CutsAreCurrent(CheckKey checkedFor, CheckKey now) =>
+        checkedFor.Stamp == now.Stamp && checkedFor.RemoveGround == now.RemoveGround;
+
+    private bool CheckIsCurrent => _check is not null && CutsAreCurrent(_checkedFor, CurrentKey);
 
     public void Open() => Open(solo: false);
 
@@ -64,9 +75,12 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
             ResourceName = FiveMResource.IsValidName(_name) ? _name : state.ExportResourceName,
             RemoveGround = _removeGround,
         };
-        _checkedFor = (state.ExportFolder, _name, state.MapsToExport.Count, _removeGround);
+        _checkingFor = CurrentKey;
         var world = state.World;
         _checking = Task.Run(() => ExportChecker.Run(input, world));
+        // The cuts shown so far no longer match: no preview of them, no export with them.
+        _check = null;
+        UpdatePreview();
     }
 
     public void Draw()
@@ -170,17 +184,18 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
         if (maps.Count > 0)
             DrawMapList(maps);
         if (maps.Count > 0)
-            DrawCheck(maps.Count);
+            DrawCheck();
 
         if (_solo && _support is SoloPackInstaller.Support.NoModsLoader or SoloPackInstaller.Support.NoAsiLoader)
             DrawModsAssistant();
 
         ImGui.Dummy(new Vector2(0, 4));
         bool hasChanges = maps.Count > 0 || pathAreas.Count > 0 || scenarioRegions.Count > 0 || state.InteriorFilesToExport.Count > 0 || state.CollisionEdits.Files.Count > 0 || !state.OccluderEdits.IsEmpty || state.ProjectFileCount > 0;
+        bool checkReady = maps.Count == 0 || CheckIsCurrent;
         if (_solo)
         {
             FinishInstall();
-            bool busy = _installing is not null;
+            bool busy = _installing is not null || !checkReady;
             ImGui.BeginDisabled(!hasChanges || !nameValid || busy || _support != SoloPackInstaller.Support.Ready);
             if (Widgets.PrimaryButton(L($"{Icons.ArrowDownToLine}  Installer dans le jeu"), 190f))
                 Install(maps, pathAreas);
@@ -196,7 +211,7 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
         }
         else
         {
-            bool canExport = hasChanges && target is not null && targetState != ResourceExporter.TargetState.Foreign;
+            bool canExport = hasChanges && target is not null && targetState != ResourceExporter.TargetState.Foreign && checkReady;
             ImGui.BeginDisabled(!canExport);
             if (Widgets.PrimaryButton(L($"{Icons.Package}  Exporter"), 120f) && target is not null)
                 Export(maps, pathAreas, target);
@@ -517,19 +532,25 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
         ImGui.PopStyleColor();
     }
 
-    private void DrawCheck(int mapCount)
+    private void DrawCheck()
     {
         if (_checking is { IsCompleted: true } finished)
         {
             _checking = null;
-            _check = finished.IsCompletedSuccessfully
-                ? finished.Result
-                : new ExportChecker.Result([new ExportCheckItem(true, L("La vérification a échoué"), [finished.Exception?.GetBaseException().Message ?? "?"])], "", [], []);
-            _excludedCollisions.Clear();
-            _excludedOccluders.Clear();
-            UpdatePreview();
+            if (CutsAreCurrent(_checkingFor, CurrentKey))
+            {
+                _check = finished.IsCompletedSuccessfully
+                    ? finished.Result
+                    : new ExportChecker.Result([new ExportCheckItem(true, L("La vérification a échoué"), [finished.Exception?.GetBaseException().Message ?? "?"])], "", [], []);
+                _checkedFor = _checkingFor;
+                // A file unticked by hand stays unticked while it is still in the list.
+                _excludedCollisions.IntersectWith(_check.CollisionCuts.Select(c => c.FileName));
+                _excludedOccluders.IntersectWith(_check.OcclusionCuts.Select(c => c.FileName));
+                UpdatePreview();
+            }
+            // Otherwise the project changed during the check: its result is dropped, the check starts again below.
         }
-        if (_checking is null && _checkedFor != (state.ExportFolder, _name, mapCount, _removeGround) && FiveMResource.IsValidName(_name))
+        if (_checking is null && (_check is null || _checkedFor != CurrentKey) && FiveMResource.IsValidName(_name))
             StartCheck();
 
         ImGui.Dummy(new Vector2(0, 4));
@@ -798,22 +819,38 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
 
     // The FiveM export, straight into a resource folder of the live-link server, with a fresh check (the collision and
     // occluder files unticked here stay out). Text: what was exported, or why it failed.
-    public bool ExportForLink(string target, ExportChecker.Result check, out string text)
+    // Stamp: CurrentExportStamp when the check started; another one now means the check is out of date (false, nothing
+    // written).
+    public bool ExportForLink(string target, ExportChecker.Result check, AppState.ExportStamp stamp, out string text)
     {
+        if (stamp != state.CurrentExportStamp)
+        {
+            text = L("le projet a changé pendant la vérification");
+            return false;
+        }
         bool solo = _solo;
         string name = _name;
+        var (shown, shownFor) = (_check, _checkedFor);
         _solo = false;
         _name = Path.GetFileName(Path.TrimEndingDirectorySeparator(target));
-        _check = check;
+        (_check, _checkedFor) = (check, CurrentKey);
         bool done = Export(state.MapsToExport, state.PathAreasToSave, target, out _);
         text = _result?.Text ?? "";
         _solo = solo;
+        (_check, _checkedFor) = (shown, shownFor);
         _name = _open ? name : _name;
         return done;
     }
 
     private bool Export(IReadOnlyList<MapData> maps, IReadOnlyList<int> pathAreas, string target, out string summary)
     {
+        // The cuts of a check made before the last change could remove collision or occlusion that is still needed.
+        if (maps.Count > 0 && !CheckIsCurrent)
+        {
+            summary = L("La vérification avant export n'est pas à jour : attends qu'elle se termine, puis exporte à nouveau.");
+            _result = (summary, false, null);
+            return false;
+        }
         _resultInstalled = false;
         _inspected = null;
         state.ExportResourceName = _name;

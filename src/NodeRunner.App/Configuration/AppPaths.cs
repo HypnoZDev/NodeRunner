@@ -12,7 +12,7 @@ public sealed class AppPaths
 
     public string SettingsFile => Path.Combine(ConfigDirectory, "settings.json");
 
-    private AppPaths(string configDirectory, string dataDirectory, bool usesLocalAppData)
+    internal AppPaths(string configDirectory, string dataDirectory, bool usesLocalAppData)
     {
         ConfigDirectory = configDirectory;
         DataDirectory = dataDirectory;

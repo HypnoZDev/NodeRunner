@@ -272,3 +272,66 @@ public class OccluderFileNamesTests
         Assert.Equal(["res_occl.ymap", "res_occl_2.ymap", "res_occl_3.ymap"], OccluderEdits.ProjectFileNames("res_occl.ymap", 2 * max + 1));
     }
 }
+
+// A check before export describes the data it was made for: any change since (even one that keeps the number of map
+// files) makes its collision and occlusion cuts unusable.
+public class ExportStampTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "nr-stamp-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_root, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    private sealed class Change : NodeRunner.Editor.IEdit
+    {
+        public string Description => "change";
+        public NodeRunner.Data.Maps.MapEntity? Subject => null;
+        public void Undo() { }
+        public void Redo() { }
+    }
+
+    [Fact]
+    public void Every_edit_undo_redo_and_new_branch_changes_the_stamp()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "data"));
+        var state = new NodeRunner.App.AppState(new AppPaths(_root, Path.Combine(_root, "data"), false), new AppSettings());
+        var seen = new List<NodeRunner.App.AppState.ExportStamp> { state.CurrentExportStamp };
+        Assert.Equal(seen[0], state.CurrentExportStamp); // Nothing changed: the same stamp.
+
+        state.History.Add(new Change());
+        seen.Add(state.CurrentExportStamp);
+        state.History.Undo();
+        seen.Add(state.CurrentExportStamp);
+        state.History.Add(new Change()); // Same number of changes as before the undo, another state.
+        seen.Add(state.CurrentExportStamp);
+        state.History.Undo();
+        state.History.Redo();
+        seen.Add(state.CurrentExportStamp);
+
+        Assert.Equal(seen.Count, seen.Distinct().Count());
+    }
+
+    [Fact]
+    public void Cuts_are_usable_only_for_the_stamp_and_ground_option_they_were_computed_for()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "data"));
+        var state = new NodeRunner.App.AppState(new AppPaths(_root, Path.Combine(_root, "data"), false), new AppSettings());
+        var before = new NodeRunner.App.Ui.ExportWindow.CheckKey("folder", "my_map", false, state.CurrentExportStamp);
+
+        // Another name only changes the conflict report, not the cuts.
+        Assert.True(NodeRunner.App.Ui.ExportWindow.CutsAreCurrent(before, before with { Name = "other" }));
+        Assert.False(NodeRunner.App.Ui.ExportWindow.CutsAreCurrent(before, before with { RemoveGround = true }));
+
+        state.History.Add(new Change());
+        var now = before with { Stamp = state.CurrentExportStamp };
+        Assert.False(NodeRunner.App.Ui.ExportWindow.CutsAreCurrent(before, now));
+    }
+}
