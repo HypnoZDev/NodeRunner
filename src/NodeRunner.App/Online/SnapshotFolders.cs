@@ -61,7 +61,7 @@ internal static class SnapshotFolders
 
     // move / copy: tests only, to make a step fail.
     public static Swap Put(string online, string name, byte[] projectZip, long maxBytes, int maxFiles,
-        Action<string, string>? move = null, Action<string, string>? copy = null)
+        Action<string, string>? move = null, Action<string, string>? copy = null, CancellationToken cancel = default)
     {
         move ??= MoveFolder;
         copy ??= CopyFolder;
@@ -75,7 +75,7 @@ internal static class SnapshotFolders
         try
         {
             using (var zip = new MemoryStream(projectZip, writable: false))
-                SafeZip.Extract(zip, incoming, maxBytes, maxFiles);
+                SafeZip.Extract(zip, incoming, maxBytes, maxFiles, cancel);
             // Readable before anything is replaced.
             try
             {
@@ -86,6 +86,8 @@ internal static class SnapshotFolders
                 throw new InvalidDataException(ex.Message, ex);
             }
 
+            // Stopped (session left) only before anything is replaced.
+            cancel.ThrowIfCancellationRequested();
             bool hadPrevious = Directory.Exists(folder);
             if (hadPrevious)
                 move(folder, previous);

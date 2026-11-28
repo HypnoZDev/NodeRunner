@@ -129,6 +129,15 @@ internal sealed class Connection : IDisposable
     private const long MaxQueued = MaxFrame + (256L << 20);
     private long _queued;
 
+    // Bytes received and not yet handled by the session (Taken), beyond which reading stops for a while.
+    internal const long MaxWaiting = 64L << 20;
+    private long _waiting;
+
+    internal long Waiting => Interlocked.Read(ref _waiting);
+
+    // The session has handled a message of that many bytes.
+    public void Taken(int bytes) => Interlocked.Add(ref _waiting, -bytes);
+
     // Sends what is queued, then closes.
     public void CloseAfterSending() => _outgoing.Writer.TryComplete();
 
@@ -139,12 +148,16 @@ internal sealed class Connection : IDisposable
         {
             while (true)
             {
+                // Messages not handled yet (map loading on this side): reading waits, the other side's sending slows down.
+                while (Interlocked.Read(ref _waiting) > MaxWaiting && Volatile.Read(ref _isClosed) == 0)
+                    await Task.Delay(20);
                 await _link.ReadExactlyAsync(header);
                 int length = BinaryPrimitives.ReadInt32LittleEndian(header);
                 if (length < 1 || length > (_unknown && !_accepted ? MaxFrameBeforeAccepted : MaxFrame))
                     throw new InvalidDataException(L("Message invalide."));
                 var body = await ReadBody(length);
                 _heard = true;
+                Interlocked.Add(ref _waiting, body.Length - 1);
                 _received(this, (MessageType)body[0], body[1..]);
             }
         }

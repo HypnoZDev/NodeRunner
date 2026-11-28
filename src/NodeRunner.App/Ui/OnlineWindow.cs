@@ -49,7 +49,13 @@ internal sealed class OnlineWindow(AppState state)
         if (visible)
         {
             if (online.IsPreparing)
+            {
                 Widgets.Hint(L("Préparation de la session : enregistrement du projet et chargement de sa carte..."), wrap: true);
+                if (online.PackingProgress > 0f)
+                    ImGui.ProgressBar(online.PackingProgress, new Vector2(-1f, 0f), L("Compression du projet pour les invités..."));
+                if (Widgets.Button(L("Annuler"), L("Ne pas ouvrir la session")))
+                    online.Leave();
+            }
             else if (online.Session is { IsOver: false } session)
                 DrawSession(online, session);
             else

@@ -343,6 +343,8 @@ public sealed class OnlineSession : IDisposable
 
     // --- Every frame, on the interface's thread ---
 
+    internal static readonly TimeSpan FrameBudget = TimeSpan.FromMilliseconds(8);
+
     public void Update()
     {
         if (IsOver)
@@ -370,8 +372,12 @@ public sealed class OnlineSession : IDisposable
             if (IsOver)
                 return;
         }
-        while (!IsOver && !_loading && _incoming.TryDequeue(out var message))
+        // A bounded share of each frame; what is left waits for the next one, in order.
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        while (!IsOver && !_loading && System.Diagnostics.Stopwatch.GetElapsedTime(start) < FrameBudget && _incoming.TryDequeue(out var message))
         {
+            if (message.Type != MessageType.Closed)
+                message.Connection.Taken(message.Data.Length);
             try
             {
                 if (Role == SessionRole.Host)

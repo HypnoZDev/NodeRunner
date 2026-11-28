@@ -274,7 +274,12 @@ public class OccluderFileNamesTests
 }
 
 // A check before export describes the data it was made for: any change since (even one that keeps the number of map
-// files) makes its collision and occlusion cuts unusable.
+// files) makes its collision and occlusion cuts unusable. Alone: the stamp holds revisions shared by the whole process,
+// which other tests change.
+[CollectionDefinition(nameof(ExportStampTests), DisableParallelization = true)]
+public class ExportStampCollection;
+
+[Collection(nameof(ExportStampTests))]
 public class ExportStampTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "nr-stamp-" + Guid.NewGuid().ToString("N"));

@@ -6,7 +6,7 @@ namespace NodeRunner.Editor;
 // archive are not trusted), number of files, and no path leaving the folder.
 public static class SafeZip
 {
-    public static void Extract(Stream source, string folder, long maxBytes, int maxFiles)
+    public static void Extract(Stream source, string folder, long maxBytes, int maxFiles, CancellationToken cancel = default)
     {
         using var zip = new ZipArchive(source, ZipArchiveMode.Read, leaveOpen: true);
         if (zip.Entries.Count > maxFiles)
@@ -32,6 +32,7 @@ public static class SafeZip
             int read;
             while ((read = input.Read(buffer)) > 0)
             {
+                cancel.ThrowIfCancellationRequested();
                 left -= read;
                 if (left < 0)
                     throw new InvalidDataException(L("archive trop grande une fois décompressée"));

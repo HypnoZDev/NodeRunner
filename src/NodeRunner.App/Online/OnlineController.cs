@@ -72,20 +72,61 @@ internal sealed class OnlineController(AppState state) : IOnlineDocument
     // edits made meanwhile.
     private const int MaxProjectZip = 768 << 20;
 
+    // The host's project, extracted on a background task (the interface keeps drawing, leaving the session stops it);
+    // the map loads once it is in place.
+    private Task<SnapshotFolders.Swap>? _receiving;
+    private CancellationTokenSource? _receivingCancel;
+    private string _receivingFolder = "";
+
     public void OpenSnapshot(SessionSnapshot snapshot)
     {
+        _receivingCancel?.Cancel();
         string online = Path.Combine(state.ProjectsFolder, "Online");
-        SnapshotFolders.Swap swap;
-        try
+        string name = MapProject.ToFolderName(snapshot.ProjectName);
+        _receivingFolder = Path.Combine(online, name);
+        _waitingFor = state.World.Maps;
+        var cancel = new CancellationTokenSource();
+        _receivingCancel = cancel;
+        var previous = _receiving;
+        _receiving = Task.Run(async () =>
         {
-            swap = SnapshotFolders.Put(online, MapProject.ToFolderName(snapshot.ProjectName), snapshot.ProjectZip, MaxProjectBytes, MaxProjectFiles);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            // A reception started earlier (the host sent the session again) finishes or stops first.
+            if (previous is not null)
+            {
+                try
+                {
+                    SnapshotFolders.Restore(await previous.ConfigureAwait(false));
+                }
+                catch (Exception)
+                {
+                    // Stopped or failed: nothing in place.
+                }
+            }
+            return SnapshotFolders.Put(online, name, snapshot.ProjectZip, MaxProjectBytes, MaxProjectFiles, cancel: cancel.Token);
+        });
+    }
+
+    private void FinishReceiving()
+    {
+        if (_receiving is not { IsCompleted: true } task)
+            return;
+        _receiving = null;
+        bool stopped = _receivingCancel?.IsCancellationRequested ?? true;
+        _receivingCancel?.Dispose();
+        _receivingCancel = null;
+        if (task.IsFaulted || task.IsCanceled)
         {
-            Session?.End(L($"Impossible d'écrire le projet de l'hôte ({Path.Combine(online, MapProject.ToFolderName(snapshot.ProjectName))}) : {ex.Message}"));
+            if (!stopped && task.Exception?.InnerException is { } ex and not OperationCanceledException)
+                Session?.End(L($"Impossible d'écrire le projet de l'hôte ({_receivingFolder}) : {ex.Message}"));
             return;
         }
-        _waitingFor = state.World.Maps;
+        var swap = task.Result;
+        if (stopped || !IsGuest)
+        {
+            // Left meanwhile: nothing was opened, the earlier copy goes back.
+            SnapshotFolders.Restore(swap);
+            return;
+        }
         _openingSnapshot = true;
         string? error = state.OpenProject(swap.Folder);
         _openingSnapshot = false;
@@ -163,21 +204,58 @@ internal sealed class OnlineController(AppState state) : IOnlineDocument
         }
     }
 
-    private void FinishHosting()
+    // The project packed on a background task, within MaxProjectZip from the first bytes written; leaving stops it.
+    private Task<byte[]>? _packing;
+    private CancellationTokenSource? _packingCancel;
+    private long _packTotal;
+    private long _packDone;
+
+    // 0 to 1 while the project is being packed for the guests.
+    public float PackingProgress => _packing is null || _packTotal == 0 ? 0f : Math.Clamp((float)Interlocked.Read(ref _packDone) / _packTotal, 0f, 1f);
+
+    private void StartPacking()
     {
-        _preparing = false;
         var project = state.Project!;
         try
         {
             _shippedTypes = LibraryFileSaver.PlacedTypes(state.World);
             _typesCheckedAt = -1;
-            var zip = PackProject(project);
-            if (zip.Length > MaxProjectZip)
-            {
-                LastError = L($"Projet trop gros pour l'Online : {zip.Length >> 20} Mo une fois compressé, {MaxProjectZip >> 20} Mo au plus. Retirez les fichiers inutiles du dossier du projet.");
-                return;
-            }
-            var snapshot = new SessionSnapshot(project.Name, zip, Fingerprint);
+            var files = ProjectFiles(project);
+            _packTotal = files.Sum(f => new FileInfo(f.Disk).Length);
+            _packDone = 0;
+            var cancel = new CancellationTokenSource();
+            _packingCancel = cancel;
+            _packing = Task.Run(() => PackProject(files, cancel.Token));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _preparing = false;
+            LastError = L($"Impossible d'ouvrir la session : {ex.Message}");
+        }
+    }
+
+    private void FinishHosting()
+    {
+        if (_packing is not { IsCompleted: true } task)
+            return;
+        _packing = null;
+        bool stopped = _packingCancel?.IsCancellationRequested ?? true;
+        _packingCancel?.Dispose();
+        _packingCancel = null;
+        _preparing = false;
+        var project = state.Project!;
+        if (stopped || task.IsCanceled)
+            return;
+        if (task.Exception?.InnerException is { } ex)
+        {
+            LastError = ex is ProjectTooBigException
+                ? L($"Projet trop gros pour l'Online : plus de {MaxProjectZip >> 20} Mo une fois compressé. Retirez les fichiers inutiles du dossier du projet.")
+                : L($"Impossible d'ouvrir la session : {ex.Message}");
+            return;
+        }
+        try
+        {
+            var snapshot = new SessionSnapshot(project.Name, task.Result, Fingerprint);
             if (_local)
             {
                 Session = OnlineSession.Host(this, Name, Version, snapshot);
@@ -188,33 +266,72 @@ internal sealed class OnlineController(AppState state) : IOnlineDocument
                 Session = OnlineSession.HostOnRelay(this, Name, Version, snapshot, RelayUrl);
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or System.Net.Sockets.SocketException)
         {
-            LastError = L($"Impossible d'ouvrir la session : {ex.Message}");
+            LastError = L($"Impossible d'ouvrir la session : {failure.Message}");
+        }
+    }
+
+    private sealed class ProjectTooBigException() : IOException("too big");
+
+    // A memory stream that refuses to grow past the budget.
+    private sealed class BudgetStream(long budget) : MemoryStream
+    {
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            if (Length + count > budget)
+                throw new ProjectTooBigException();
+            base.Write(buffer, offset, count);
+        }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            if (Length + buffer.Length > budget)
+                throw new ProjectTooBigException();
+            base.Write(buffer);
+        }
+
+        public override void WriteByte(byte value)
+        {
+            if (Length + 1 > budget)
+                throw new ProjectTooBigException();
+            base.WriteByte(value);
         }
     }
 
     // The project's files for the guests, without those locked by FiveM (never shared), with the library props its maps
     // use (in "stream", where the guest's copy loads them; a file of the project wins over one of the library).
-    private byte[] PackProject(MapProject project)
+    private List<(string Entry, string Disk)> ProjectFiles(MapProject project)
     {
-        using var buffer = new MemoryStream();
+        var files = new List<(string Entry, string Disk)>();
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string file in Directory.EnumerateFiles(project.Folder, "*", SearchOption.AllDirectories))
+        {
+            if (Data.FileSystem.ProtectedFile.IsProtected(file))
+                continue;
+            string entry = Path.GetRelativePath(project.Folder, file).Replace('\\', '/');
+            if (names.Add(entry))
+                files.Add((entry, file));
+        }
+        foreach (var (name, disk) in LibraryFileSaver.Needed(state.World, LibraryFileSaver.PlacedTypes(state.World)))
+        {
+            string entry = $"{FiveMResource.StreamFolderName}/{name}";
+            if (names.Add(entry))
+                files.Add((entry, disk));
+        }
+        return files;
+    }
+
+    private byte[] PackProject(List<(string Entry, string Disk)> files, CancellationToken cancel)
+    {
+        using var buffer = new BudgetStream(MaxProjectZip);
         using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
         {
-            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (string file in Directory.EnumerateFiles(project.Folder, "*", SearchOption.AllDirectories))
+            foreach (var (entry, disk) in files)
             {
-                if (Data.FileSystem.ProtectedFile.IsProtected(file))
-                    continue;
-                string entry = Path.GetRelativePath(project.Folder, file).Replace('\\', '/');
-                zip.CreateEntryFromFile(file, entry, CompressionLevel.Fastest);
-                names.Add(entry);
-            }
-            foreach (var (name, disk) in LibraryFileSaver.Needed(state.World, LibraryFileSaver.PlacedTypes(state.World)))
-            {
-                string entry = $"{FiveMResource.StreamFolderName}/{name}";
-                if (names.Add(entry))
-                    zip.CreateEntryFromFile(disk, entry, CompressionLevel.Fastest);
+                cancel.ThrowIfCancellationRequested();
+                zip.CreateEntryFromFile(disk, entry, CompressionLevel.Fastest);
+                Interlocked.Add(ref _packDone, new FileInfo(disk).Length);
             }
         }
         return buffer.ToArray();
@@ -287,6 +404,8 @@ internal sealed class OnlineController(AppState state) : IOnlineDocument
     {
         Session?.End(IsHost ? L("Session terminée.") : L("Vous avez quitté la session."));
         _preparing = false;
+        _packingCancel?.Cancel();
+        _receivingCancel?.Cancel();
     }
 
     public void BackToPreviousProject()
@@ -311,8 +430,12 @@ internal sealed class OnlineController(AppState state) : IOnlineDocument
     // Every frame.
     public void Update()
     {
-        if (_preparing && IsReady)
-            FinishHosting();
+        if (_preparing && IsReady && _packing is null)
+            StartPacking();
+        FinishHosting();
+        FinishReceiving();
+        if (Session is { IsOver: true } && _receivingCancel is { } receiving)
+            receiving.Cancel();
         string? code = Session?.Code;
         Session?.Update();
         if (Session is { Role: SessionRole.Host, IsOver: false, Code: { } newCode } && code is null)
