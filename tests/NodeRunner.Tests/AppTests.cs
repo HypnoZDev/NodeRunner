@@ -420,3 +420,80 @@ public class ExportStampTests : IDisposable
         Assert.False(NodeRunner.App.Ui.ExportWindow.CutsAreCurrent(before, now));
     }
 }
+
+// What the status bar reads every frame is kept between changes, and follows each one.
+public class PendingSaveTests : IDisposable
+{
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "nr-pending-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_folder, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    [Fact]
+    public void TheMapsToSave_FollowEveryChangeUndoAndRedo()
+    {
+        var state = new NodeRunner.App.AppState(new AppPaths(_folder, Path.Combine(_folder, "data"), false), new AppSettings());
+        var a = new NodeRunner.Data.Maps.MapEntity { ArchetypeHash = 1, Position = System.Numerics.Vector3.Zero };
+        var b = new NodeRunner.Data.Maps.MapEntity { ArchetypeHash = 2, Position = System.Numerics.Vector3.Zero };
+        var first = new NodeRunner.Data.Maps.MapData { NameHash = 10, Entities = [a] };
+        var second = new NodeRunner.Data.Maps.MapData { NameHash = 20, Entities = [b] };
+        a.Map = first;
+        b.Map = second;
+        void Move(NodeRunner.Data.Maps.MapEntity entity)
+        {
+            var before = NodeRunner.Editor.Placement.Of(entity);
+            var after = before with { Position = before.Position + System.Numerics.Vector3.UnitX };
+            after.ApplyTo(entity);
+            state.History.Add(new NodeRunner.Editor.PlacementEdit(entity, before, after, "move"));
+        }
+
+        Assert.Empty(state.MapsToSave);
+        Move(a);
+        var once = state.MapsToSave;
+        Assert.Same(once, state.MapsToSave);
+        Assert.Equal([first], once);
+        Move(b);
+        Assert.Equal([first, second], state.MapsToSave);
+        Assert.Equal("2 YMAP", state.PendingSaveText);
+
+        // An undone change still names its map (a file saved earlier is put back); forgetting it does not.
+        state.History.Undo();
+        Assert.Equal([first, second], state.MapsToSave);
+        state.History.ClearRedo();
+        Assert.Equal([first], state.MapsToSave);
+    }
+}
+
+public class FrameTimingsTests
+{
+    [Fact]
+    public void TheSummaryGivesEachPartAndTheWholeFrame()
+    {
+        Environment.SetEnvironmentVariable("NODERUNNER_FRAME_STATS", Path.Combine(Path.GetTempPath(), "nr-frames.txt"));
+        var timings = NodeRunner.App.Diagnostics.FrameTimings.FromEnvironment()!;
+        Environment.SetEnvironmentVariable("NODERUNNER_FRAME_STATS", null);
+        Assert.Null(NodeRunner.App.Diagnostics.FrameTimings.FromEnvironment());
+
+        for (int i = 0; i < 20; i++)
+        {
+            timings.Begin();
+            foreach (var phase in Enum.GetValues<NodeRunner.App.Diagnostics.FrameTimings.Phase>())
+                timings.Mark(phase);
+            timings.End();
+        }
+
+        string summary = timings.Summary();
+        Assert.Equal(20, timings.Frames);
+        Assert.StartsWith("frames 20", summary);
+        foreach (var part in new[] { "Input", "Interface", "World", "Present", "cpu total", "interval", "alloc Ko", "collections" })
+            Assert.Contains(part, summary);
+    }
+}

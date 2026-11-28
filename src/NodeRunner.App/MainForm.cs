@@ -225,6 +225,7 @@ internal sealed unsafe partial class MainForm : Form
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         Application.Idle -= OnApplicationIdle;
+        _timings?.Write();
         PlatformWindows.Shutdown();
         // The free camera is kept, not the one following the character.
         _state.Play.Stop(_state.Camera);
@@ -450,8 +451,11 @@ internal sealed unsafe partial class MainForm : Form
         Application.Restart();
     }
 
+    private readonly Diagnostics.FrameTimings? _timings = Diagnostics.FrameTimings.FromEnvironment();
+
     private void DrawFrame()
     {
+        _timings?.Begin();
         var graphics = _graphics!;
         var imguiRenderer = _imguiRenderer!;
         double now = _clock.Elapsed.TotalSeconds;
@@ -478,6 +482,7 @@ internal sealed unsafe partial class MainForm : Form
             _cameraController.Update(_state.Camera, Math.Min(deltaTime, 0.1f), KeysOnSceneView() && !_state.IsCapturingKey);
         }
 
+        _timings?.Mark(Diagnostics.FrameTimings.Phase.Input);
         UiTheme.ApplyPending();
         UiTheme.FollowAccent(GameAccent(), deltaTime);
         bool frosted = _backdropBlur is not null && _state.Settings.FrostedGlass && !_state.MapCovered &&_backdropArea.Width > 0;
@@ -492,6 +497,7 @@ internal sealed unsafe partial class MainForm : Form
         DrawCollisionDrawing();
         ImGui.Render();
         _input.UpdateCursor();
+        _timings?.Mark(Diagnostics.FrameTimings.Phase.Interface);
 
         // The viewer's image first (it binds its own target), for the interface drawn below.
         _state.Viewer.ClassicAmbient = ClassicLighting.ViewerAmbientOf(_state.Classic.Game);
@@ -500,6 +506,7 @@ internal sealed unsafe partial class MainForm : Form
         _state.WorkshopViewer.Render(_modelRenderer!, imguiRenderer, graphics, _lineRenderer);
         _state.PedViewer.Render(_modelRenderer!, imguiRenderer, graphics, _lineRenderer);
         _state.Thumbnails.Render(_modelRenderer!, imguiRenderer, graphics, _state.World);
+        _timings?.Mark(Diagnostics.FrameTimings.Phase.Viewers);
         var scene = SceneViewport();
         ToggleClickedDoor(scene);
         PickClickedObject(scene);
@@ -508,6 +515,7 @@ internal sealed unsafe partial class MainForm : Form
         PlaceRequestedObject(scene);
         UpdatePlacement(scene);
         StartRequestedPlay(scene);
+        _timings?.Mark(Diagnostics.FrameTimings.Phase.Picking);
         graphics.BeginFrame(BackgroundColor);
         graphics.SetViewport(scene.X, scene.Y, scene.Width, scene.Height);
         // A tab covers the 3D view: only the map's loading goes on.
@@ -515,6 +523,7 @@ internal sealed unsafe partial class MainForm : Form
             LoadWorld();
         else
             DrawWorld(_lineRenderer!, scene);
+        _timings?.Mark(Diagnostics.FrameTimings.Phase.World);
         // The interface was built for last frame's area: blur that one (the same unless the panels just moved).
         if (frosted && (OverlayStyle.BackdropUsed || !_backdropReady))
         {
@@ -529,11 +538,15 @@ internal sealed unsafe partial class MainForm : Form
         if (_windowAlpha is not null && opacity < 1f)
             _windowAlpha.Fade(graphics.Width, graphics.Height, scene.X, scene.Y, scene.Width, scene.Height, opacity);
         ShowBackdrop(_windowAlpha is not null && opacity < 1f);
+        _timings?.Mark(Diagnostics.FrameTimings.Phase.Overlay);
         graphics.Present(_state.Settings.VSync);
         PlatformWindows.RenderWindows();
+        _timings?.Mark(Diagnostics.FrameTimings.Phase.Present);
 
         HandleUiRequests();
         UpdateTitle();
+        _timings?.Mark(Diagnostics.FrameTimings.Phase.Requests);
+        _timings?.End();
     }
 
     private void UpdateTitle()

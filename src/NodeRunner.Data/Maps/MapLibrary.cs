@@ -480,8 +480,26 @@ public sealed class MapLibrary
     // change when entities of map are deleted.
     public IEnumerable<MapData> ChildMaps(MapData map) => _maps.Where(m => m.ParentHash == map.NameHash && m != map);
 
-    public MapData? ParentMap(MapData map) =>
-        map.ParentHash != 0 ? _maps.FirstOrDefault(m => m.NameHash == map.ParentHash && m != map) : null;
+    public MapData? ParentMap(MapData map)
+    {
+        if (map.ParentHash == 0)
+            return null;
+        if (_byName.Maps != _maps || _byName.Count != _maps.Count)
+        {
+            // The first map of each name, as the list holds them (maps are only ever added).
+            var byName = new Dictionary<uint, List<MapData>>();
+            foreach (var m in _maps)
+            {
+                if (!byName.TryGetValue(m.NameHash, out var same))
+                    byName[m.NameHash] = same = [];
+                same.Add(m);
+            }
+            _byName = (_maps, _maps.Count, byName);
+        }
+        return _byName.Index.TryGetValue(map.ParentHash, out var named) ? named.FirstOrDefault(m => m != map) : null;
+    }
+
+    private (List<MapData>? Maps, int Count, Dictionary<uint, List<MapData>> Index) _byName = (null, 0, []);
 
     // Whether an entity of map has fewer children left than its file declares (children deleted now, or missing from
     // a saved child map): the file must be rewritten with the new count, otherwise the game keeps showing the

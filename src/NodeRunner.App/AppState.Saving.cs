@@ -9,6 +9,8 @@ internal sealed partial class AppState
 {
     // Map files to write when saving: those changed in this session (even if the change was undone since, so that a
     // file saved earlier is put back) and those saved before.
+    // Read every frame by the status bar: computed again only when the history, the saved maps or the map list change
+    // (every change, local or from an Online session, goes through the history).
     public IReadOnlyList<MapData> MapsToSave
     {
         get
@@ -17,8 +19,26 @@ internal sealed partial class AppState
             if (_savedMapsLibrary != World.Maps)
             {
                 _savedMaps.Clear();
+                _savedMapsRevision++;
                 _savedMapsLibrary = World.Maps;
             }
+            var key = (World.Maps, history.Version, _savedMapsRevision, World.Maps?.Maps.Count ?? 0);
+            if (_mapsToSave is { } cached && cached.Key == key)
+                return cached.Maps;
+            var maps = ComputeMapsToSave(history);
+            _mapsToSave = (key, maps);
+            return maps;
+        }
+    }
+
+    private ((MapLibrary?, int, int, int) Key, IReadOnlyList<MapData> Maps)? _mapsToSave;
+
+    // Changed whenever the set of maps saved in this session changes (or a save marks maps as saved).
+    private int _savedMapsRevision;
+
+    private IReadOnlyList<MapData> ComputeMapsToSave(EditHistory history)
+    {
+        {
             var maps = history.All
                 .SelectMany(e => e.Entities)
                 .Where(entity => entity.Interior is null).Select(entity => entity.Map)
@@ -32,13 +52,17 @@ internal sealed partial class AppState
                 .Concat(_savedMaps)
                 .Distinct()
                 .ToList();
+            var listed = maps.ToHashSet();
 
             // Deleting objects renumbers the ones left in their map: the maps whose objects point to them (to their
             // lower-detail parent) are rewritten too, with the new numbers.
             if (World.Maps is { } library)
             {
-                var withDeletions = maps.Where(m => m.Entities.Any(e => e.IsDeleted) || history.All.OfType<DeleteEdit>().SelectMany(d => d.Entities).Any(e => e.Map == m)).ToList();
-                maps.AddRange(withDeletions.SelectMany(library.ChildMaps).Where(m => !maps.Contains(m)).Distinct().ToList());
+                var deletedIn = history.All.OfType<DeleteEdit>().SelectMany(d => d.Entities).Select(e => e.Map).ToHashSet();
+                var withDeletions = maps.Where(m => deletedIn.Contains(m) || m.Entities.Any(e => e.IsDeleted)).ToList();
+                var children = withDeletions.SelectMany(library.ChildMaps).Where(m => !listed.Contains(m)).Distinct().ToList();
+                maps.AddRange(children);
+                listed.UnionWith(children);
 
                 // Their parent maps too when a simplified model lost children (now or in an earlier session): the number of
                 // children it declares is rewritten, otherwise the game shows it even up close. Up to the coarsest level.
@@ -46,12 +70,13 @@ internal sealed partial class AppState
                 while (edited.Count > 0)
                 {
                     var parents = edited.Select(library.ParentMap).OfType<MapData>().Distinct()
-                        .Where(p => !maps.Contains(p) && MapLibrary.HasLostChildren(p)).ToList();
+                        .Where(p => !listed.Contains(p) && MapLibrary.HasLostChildren(p)).ToList();
                     maps.AddRange(parents);
+                    listed.UnionWith(parents);
                     edited = parents;
                 }
             }
-            return maps;
+            return maps.AsReadOnly();
         }
     }
 
@@ -436,6 +461,7 @@ internal sealed partial class AppState
                 var names = saved.Saved.ToHashSet(StringComparer.OrdinalIgnoreCase);
                 foreach (var map in group.Where(m => m.FilePath is { } p && names.Contains(Path.GetFileName(p))))
                     _savedMaps.Add(map);
+                _savedMapsRevision++;
             }
             PathFileSaver.Save(World, paths, folder, report);
             ScenarioFileSaver.Save(World, scenarioRegions, folder, report);
