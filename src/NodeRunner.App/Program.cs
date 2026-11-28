@@ -39,7 +39,8 @@ internal static class Program
         // Started by an update: the previous copy has closed before the installation is looked at.
         Updater.WaitForPrevious(args);
         var paths = AppPaths.Resolve();
-        var settings = AppSettings.Load(paths.SettingsFile);
+        var loaded = AppSettings.Read(paths.SettingsFile);
+        var settings = loaded.Settings;
         NodeRunner.Editor.Localization.Loc.Current = settings.InterfaceLanguage;
         if (Updater.Recover(Updater.AppFolder,
                 ask: text => MessageBox.Show(text, Name, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes,
@@ -57,8 +58,13 @@ internal static class Program
                 return;
             }
         }
-        var state = new AppState(paths, settings);
+        var state = new AppState(paths, settings) { KeepSettingsFile = !loaded.CanSave };
         _state = state;
+        if (loaded.Message() is { } settingsProblem)
+        {
+            Diagnostics.ErrorLog.Add(L("Réglages"), settingsProblem, loaded.Error);
+            state.Notify(settingsProblem, warning: true);
+        }
         state.RedetectGame();
         state.SaveSettings(); // Creates settings.json on first launch so the user can find it.
 

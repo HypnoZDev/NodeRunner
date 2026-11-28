@@ -242,6 +242,86 @@ public class AppSettingsTests : IDisposable
         File.WriteAllText(File_, "{ \"MaxFps\": 75, ");
         Assert.Equal(defaults.MaxFps, AppSettings.Load(File_).MaxFps);
     }
+
+    [Fact]
+    public void AFirstLaunch_StartsWithTheDefaultsAndMaySave()
+    {
+        var loaded = AppSettings.Read(File_);
+
+        Assert.Equal(SettingsTrouble.None, loaded.Trouble);
+        Assert.True(loaded.CanSave);
+        Assert.Null(loaded.Message());
+        Assert.Equal(1, loaded.Settings.CloudQuality);
+    }
+
+    [Fact]
+    public void OlderSettingsWithoutTheNewerFields_AreReadAndTheirCloudQualityIsChosen()
+    {
+        File.WriteAllText(File_, "{ \"MaxFps\": 75, \"HdrRendering\": true, \"ShadowResolution\": 4096 }");
+
+        var loaded = AppSettings.Read(File_);
+
+        Assert.Equal(SettingsTrouble.None, loaded.Trouble);
+        Assert.Equal(75, loaded.Settings.MaxFps);
+        Assert.Equal(3, loaded.Settings.CloudQuality);
+    }
+
+    [Fact]
+    public void ATruncatedFile_IsKeptAsItWasBeforeTheDefaultsReplaceIt()
+    {
+        const string damaged = "{ \"MaxFps\": 75, \"FieldOf";
+        File.WriteAllText(File_, damaged);
+
+        var loaded = AppSettings.Read(File_);
+
+        Assert.Equal(SettingsTrouble.Damaged, loaded.Trouble);
+        Assert.True(loaded.CanSave);
+        Assert.Equal(AppSettings.DamagedCopy(File_), loaded.Backup);
+        Assert.Equal(Path.Combine(_folder, "settings.damaged.json"), loaded.Backup);
+        Assert.Equal(damaged, File.ReadAllText(loaded.Backup!));
+        Assert.Contains(loaded.Backup!, loaded.Message());
+        Assert.Equal(new AppSettings().MaxFps, loaded.Settings.MaxFps);
+
+        // The defaults written next do not touch the copy.
+        var state = new NodeRunner.App.AppState(new AppPaths(_folder, Path.Combine(_folder, "data"), false), loaded.Settings) { KeepSettingsFile = !loaded.CanSave };
+        state.SaveSettings();
+        Assert.Equal(SettingsTrouble.None, AppSettings.Read(File_).Trouble);
+        Assert.Equal(damaged, File.ReadAllText(loaded.Backup!));
+    }
+
+    [Fact]
+    public void AFileThatCannotBeRead_IsNeverWrittenOver()
+    {
+        var settings = new AppSettings { MaxFps = 75 };
+        settings.Save(File_);
+        byte[] original = File.ReadAllBytes(File_);
+
+        SettingsLoad loaded;
+        using (File.Open(File_, FileMode.Open, FileAccess.Read, FileShare.None))
+            loaded = AppSettings.Read(File_);
+
+        Assert.Equal(SettingsTrouble.Unreadable, loaded.Trouble);
+        Assert.False(loaded.CanSave);
+        Assert.NotNull(loaded.Message());
+        var state = new NodeRunner.App.AppState(new AppPaths(_folder, Path.Combine(_folder, "data"), false), loaded.Settings) { KeepSettingsFile = !loaded.CanSave };
+        state.SaveSettings();
+        Assert.Equal(original, File.ReadAllBytes(File_));
+    }
+
+    [Fact]
+    public void ADamagedFileThatCannotBeCopied_IsNeverWrittenOver()
+    {
+        File.WriteAllText(File_, "{ broken");
+        // Something in the way of the copy (a folder of that name), as in a folder where nothing can be written.
+        Directory.CreateDirectory(AppSettings.DamagedCopy(File_));
+
+        var loaded = AppSettings.Read(File_);
+
+        Assert.Equal(SettingsTrouble.DamagedNotKept, loaded.Trouble);
+        Assert.False(loaded.CanSave);
+        Assert.Null(loaded.Backup);
+        Assert.Equal("{ broken", File.ReadAllText(File_));
+    }
 }
 
 // GTA V offers everything; the other games are browsed without being changed.

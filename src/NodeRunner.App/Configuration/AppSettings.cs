@@ -286,28 +286,79 @@ public sealed class AppSettings
         (CollisionRadius, NavMeshRadius, EntityRadius, ProjectsFolder) = (d.CollisionRadius, d.NavMeshRadius, d.EntityRadius, d.ProjectsFolder);
     }
 
-    public static AppSettings Load(string path)
+    public static AppSettings Load(string path) => Read(path).Settings;
+
+    // Where a settings file that cannot be read as settings is kept before the defaults replace it.
+    public static string DamagedCopy(string path) =>
+        Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + ".damaged" + Path.GetExtension(path));
+
+    // Always gives settings to start with: the file's, or the defaults when it is missing, damaged or cannot be read.
+    // A damaged file is copied first (DamagedCopy); one that cannot be read, or copied, must not be written over.
+    public static SettingsLoad Read(string path)
     {
+        string text;
         try
         {
-            if (File.Exists(path) && JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), JsonOptions) is { } settings)
+            if (!File.Exists(path))
+                return new SettingsLoad(Defaults(), SettingsTrouble.None);
+            text = File.ReadAllText(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new SettingsLoad(Defaults(), SettingsTrouble.Unreadable, Error: ex);
+        }
+        Exception error;
+        try
+        {
+            if (JsonSerializer.Deserialize<AppSettings>(text, JsonOptions) is { } settings)
             {
                 if (settings.CloudQuality < 0)
                     settings.CloudQuality = !settings.HdrRendering ? 1 : settings.ShadowResolution >= 4096 ? 3 : 2;
-                return settings;
+                return new SettingsLoad(settings, SettingsTrouble.None);
             }
+            error = new JsonException("null");
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            // Corrupted file: start with defaults rather than refusing to start.
+            // Any content that does not give settings (cut short, wrong types...).
+            error = ex;
         }
-        return new AppSettings { CloudQuality = 1 };
+        string backup = DamagedCopy(path);
+        try
+        {
+            File.Copy(path, backup, overwrite: true);
+            return new SettingsLoad(Defaults(), SettingsTrouble.Damaged, backup, error);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new SettingsLoad(Defaults(), SettingsTrouble.DamagedNotKept, Error: error);
+        }
     }
+
+    private static AppSettings Defaults() => new() { CloudQuality = 1 };
 
     public void Save(string path)
     {
         SafeFile.WriteAllText(path, JsonSerializer.Serialize(this, JsonOptions));
     }
+}
+
+public enum SettingsTrouble { None, Unreadable, Damaged, DamagedNotKept }
+
+// Backup: where the damaged file was copied (Damaged).
+public sealed record SettingsLoad(AppSettings Settings, SettingsTrouble Trouble, string? Backup = null, Exception? Error = null)
+{
+    // The file may be written: it was read, missing, or kept elsewhere.
+    public bool CanSave => Trouble is SettingsTrouble.None or SettingsTrouble.Damaged;
+
+    // For the user, in the interface language (called once it is set); null when all went well.
+    public string? Message() => Trouble switch
+    {
+        SettingsTrouble.Unreadable => L($"settings.json n'a pas pu être lu ({Error?.Message}) : NodeRunner démarre avec les réglages par défaut et ne le remplacera pas pendant cette session."),
+        SettingsTrouble.Damaged => L($"settings.json était abîmé ({Error?.Message}) : NodeRunner démarre avec les réglages par défaut. L'original est gardé dans {Backup}."),
+        SettingsTrouble.DamagedNotKept => L($"settings.json est abîmé ({Error?.Message}) et n'a pas pu être copié à part : NodeRunner démarre avec les réglages par défaut et ne le remplacera pas pendant cette session."),
+        _ => null,
+    };
 }
 
 // Saved camera: world position (metres), angles (radians) and base speed (m/s).

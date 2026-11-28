@@ -1259,8 +1259,13 @@ internal sealed partial class AppState
 
     public void UseInstallation(GameInstallation installation) => TrySetManualGameFolder(installation.FolderPath);
 
+    // settings.json could not be read, or its damaged content could not be kept elsewhere: never written over.
+    public bool KeepSettingsFile { get; init; }
+
     public void SaveSettings()
     {
+        if (KeepSettingsFile)
+            return;
         try
         {
             Settings.Save(Paths.SettingsFile);
