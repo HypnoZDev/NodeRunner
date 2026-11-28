@@ -224,7 +224,6 @@ public class ArchiveTests : IDisposable
             new(AesKey, new byte[ArchiveKeys.NgKeyCount * ArchiveKeys.NgKeyLength], new byte[ArchiveKeys.NgTablesLength]);
     }
 
-    // Root: a.txt (stored), b.xml (compressed), c.ymap (resource), sub\d.txt, inner.rpf (an archive with e.txt).
     [Fact]
     public void ATruncatedArchiveIsRefusedBeforeReadingPastItsEnd()
     {
@@ -253,6 +252,7 @@ public class ArchiveTests : IDisposable
             Assert.Single(files.Errors);
     }
 
+    // Root: a.txt (stored), b.xml (compressed), c.ymap (resource), sub\d.txt, inner.rpf (an archive with e.txt).
     private static byte[] BuildArchive(bool encrypted)
     {
         var inner = new ArchiveWriter();

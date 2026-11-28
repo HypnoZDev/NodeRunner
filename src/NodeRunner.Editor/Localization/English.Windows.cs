@@ -658,6 +658,7 @@ public static partial class English
         ("Index des textures...", "Texture index..."),
         ("Index des collisions", "Collision index"),
         ("Index des collisions...", "Collision index..."),
+        ("Fin du chargement...", "Finishing loading..."),
         ("Index des navmesh", "Navmesh index"),
         ("Index des navmesh...", "Navmesh index..."),
         ("Lecture de l'eau...", "Reading water..."),

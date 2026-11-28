@@ -30,6 +30,20 @@ internal sealed class WorldLoader : IDisposable
     private readonly object _lock = new();
     private int _generation;
     private RpfFileSystem? _files;
+    // The published archives; each load running on them holds them too.
+    private ArchiveLease? _lease;
+    // Cancels the running load when another one starts or the loader closes.
+    private CancellationTokenSource? _cancel;
+
+    // Tests: the archive keys, and a call at each step of a load (generation, step) from its thread: each progress
+    // message, and MapsStep when the map objects start.
+    internal Func<IArchiveKeySource> KeySource { get; init; } = () => new GameArchiveKeys();
+    internal Action<int, string>? StepReached { get; init; }
+
+    internal const string MapsStep = "maps";
+
+    // The generation whose maps were published last.
+    internal int PublishedGeneration { get; private set; }
 
     public GameInstallation? Game { get; private set; }
 
@@ -297,11 +311,17 @@ internal sealed class WorldLoader : IDisposable
         _reloadRequested = false;
         var hidden = hiddenScriptedMaps?.ToHashSet();
 
-        int generation;
-        RpfFileSystem? openFiles;
+        LoadContext context;
+        ArchiveLease? openFiles;
+        PathNetwork? paths;
+        ScenarioSet? scenarios;
         lock (_lock)
         {
-            generation = ++_generation;
+            int generation = ++_generation;
+            _cancel?.Cancel();
+            _cancel = new CancellationTokenSource();
+            context = new LoadContext(generation, _cancel.Token, saveFolder, extraFolders ?? [], _libraryFolder,
+                OccluderFileNames, hidden, System.Diagnostics.Stopwatch.StartNew());
             Selection = selection;
             _hiddenScriptedMaps = hidden;
             Content = null;
@@ -316,7 +336,9 @@ internal sealed class WorldLoader : IDisposable
             Error = null;
 
             // The base data is complete once the navmesh index is published.
-            openFiles = sameGame && NavMeshes is not null ? _files : null;
+            openFiles = sameGame && NavMeshes is not null && _lease is { } lease && lease.TryAcquire() ? lease : null;
+            paths = PathNetwork;
+            scenarios = Scenarios;
             if (openFiles is null)
             {
                 Game = game;
@@ -324,7 +346,9 @@ internal sealed class WorldLoader : IDisposable
                 Scenarios = null;
                 NavMeshes = null;
                 Water = null;
-                _files?.Dispose();
+                // Closed once the loads still reading them have stopped.
+                _lease?.Release();
+                _lease = null;
                 _files = null;
             }
         }
@@ -337,16 +361,48 @@ internal sealed class WorldLoader : IDisposable
         }
 
         IsBusy = true;
-        var clock = System.Diagnostics.Stopwatch.StartNew();
         if (openFiles is not null)
         {
             Status = L("Changement de version de la carte...");
-            Task.Run(() => LoadMaps(openFiles, selection, hidden, generation, clock));
+            Task.Run(() => LoadMaps(openFiles, selection, context, paths, scenarios));
         }
         else
         {
             Status = L("Ouverture des archives du jeu...");
-            Task.Run(() => LoadInBackground(game, selection, hidden, generation, clock));
+            Task.Run(() => LoadInBackground(game, selection, context));
+        }
+    }
+
+    // What one load reads, taken when it starts: a later change (another project opened...) belongs to the next load.
+    private sealed record LoadContext(int Generation, CancellationToken Cancel, string? SaveFolder, IReadOnlyList<string> ExtraFolders,
+        string? LibraryFolder, IReadOnlySet<string> OccluderFileNames, HashSet<string>? HiddenScriptedMaps,
+        System.Diagnostics.Stopwatch Clock);
+
+    // Archives shared by the loaded world and the loads reading them: closed when the last of them lets go.
+    private sealed class ArchiveLease(RpfFileSystem files)
+    {
+        private int _users = 1;
+
+        public RpfFileSystem Files { get; } = files;
+
+        public bool TryAcquire()
+        {
+            lock (this)
+            {
+                if (_users == 0)
+                    return false;
+                _users++;
+                return true;
+            }
+        }
+
+        public void Release()
+        {
+            bool last;
+            lock (this)
+                last = --_users == 0;
+            if (last)
+                Files.Dispose();
         }
     }
 
@@ -364,29 +420,42 @@ internal sealed class WorldLoader : IDisposable
         }
     }
 
-    private void LoadInBackground(GameInstallation game, MapSelection selection, HashSet<string>? hiddenScriptedMaps, int generation, System.Diagnostics.Stopwatch clock)
+    private void LoadInBackground(GameInstallation game, MapSelection selection, LoadContext context)
     {
-        var progress = new Progress(this, generation);
-        var keys = new GameArchiveKeys();
-        Keys = keys;
-        var files = new RpfFileSystem(keys);
+        int generation = context.Generation;
+        var progress = new Progress(this, context);
+        var keySource = KeySource();
+        Keys = keySource as GameArchiveKeys;
+        var files = new RpfFileSystem(keySource);
+        ArchiveLease? lease = null;
+        bool handedOver = false;
+        PathNetwork network;
+        ScenarioSet scenarios;
         try
         {
             files.Open(game, progress);
+            context.Cancel.ThrowIfCancellationRequested();
 
-            if (!Publish(generation, () => _files = files))
+            // Held by the world once published, and by this load until it ends.
+            if (!Publish(generation, () =>
+                {
+                    lease = new ArchiveLease(files);
+                    lease.TryAcquire();
+                    _lease = lease;
+                    _files = files;
+                }))
             {
                 files.Dispose();
                 return; // Another installation was selected meanwhile.
             }
 
             progress.Report(L("Lecture des pathnodes..."));
-            var network = PathNetwork.Load(files, new YndReader(), progress);
+            network = PathNetwork.Load(files, new YndReader(), progress);
             if (!Publish(generation, () => PathNetwork = network))
                 return;
 
             progress.Report(L("Lecture des scénarios..."));
-            var scenarios = ScenarioSet.Load(files, new ScenarioRegionReader(), progress);
+            scenarios = ScenarioSet.Load(files, new ScenarioRegionReader(), progress);
             if (!Publish(generation, () => Scenarios = scenarios))
                 return;
 
@@ -400,14 +469,23 @@ internal sealed class WorldLoader : IDisposable
             var navMeshes = NavMeshCatalog.Create(files, new YnvReader());
             if (!Publish(generation, () => NavMeshes = navMeshes))
                 return;
+            handedOver = true;
         }
         catch (Exception ex)
         {
-            Fail(generation, ex);
+            if (lease is null)
+                files.Dispose();
+            Fail(context, ex);
             return;
         }
+        finally
+        {
+            if (!handedOver)
+                lease?.Release();
+        }
 
-        LoadMaps(files, selection, hiddenScriptedMaps, generation, clock);
+        // The lease passes to LoadMaps, which lets it go.
+        LoadMaps(lease!, selection, context, network, scenarios);
     }
 
     // Reads the DLC configuration, then the map objects, models and textures of this selection.
@@ -494,16 +572,23 @@ internal sealed class WorldLoader : IDisposable
         return names;
     }
 
-    private void LoadMaps(RpfFileSystem files, MapSelection selection, HashSet<string>? hiddenScriptedMaps, int generation, System.Diagnostics.Stopwatch clock)
+    // lease: held for this load, let go when it ends. basePaths, baseScenarios: the game's, read with the archives.
+    private void LoadMaps(ArchiveLease lease, MapSelection selection, LoadContext context, PathNetwork? basePaths, ScenarioSet? baseScenarios)
     {
-        var progress = new Progress(this, generation);
+        int generation = context.Generation;
+        var files = lease.Files;
+        var hiddenScriptedMaps = context.HiddenScriptedMaps;
+        var clock = context.Clock;
+        string? saveFolder = context.SaveFolder;
+        var progress = new Progress(this, context);
         try
         {
+            progress.Step(MapsStep);
             progress.Report(L("Lecture des packs DLC..."));
             // The project's own types, models and textures (a mapping with custom buildings) and the library's count as
             // game files.
-            var extras = _extraFolders;
-            var source = LooseFileOverlay.Over(files, _saveFolder, GameCollisionFiles(_saveFolder), _libraryFolder, extras);
+            var extras = context.ExtraFolders;
+            var source = LooseFileOverlay.Over(files, saveFolder, GameCollisionFiles(saveFolder), context.LibraryFolder, extras);
             var content = GameContent.Load(source, new DlcManifestReader(), selection);
             if (!Publish(generation, () => Content = content))
                 return;
@@ -514,7 +599,7 @@ internal sealed class WorldLoader : IDisposable
 
             progress.Report(L("Lecture des objets de la carte..."));
             var savedErrors = new List<string>();
-            var saved = ReadSavedMaps(_saveFolder, OccluderFileNames, savedErrors);
+            var saved = ReadSavedMaps(saveFolder, context.OccluderFileNames, savedErrors);
             var extraMaps = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var extra in extras)
             {
@@ -523,11 +608,12 @@ internal sealed class WorldLoader : IDisposable
                     if (saved.TryAdd(name, bytes))
                         extraMaps[name] = extra;
                     else
-                        savedErrors.Add(L($"{name} : présent dans plusieurs projets ouverts, version de « {ProjectName(extraMaps.GetValueOrDefault(name) ?? _saveFolder)} » affichée"));
+                        savedErrors.Add(L($"{name} : présent dans plusieurs projets ouverts, version de « {ProjectName(extraMaps.GetValueOrDefault(name) ?? saveFolder)} » affichée"));
                 }
             }
             var maps = MapLibrary.Load(content, new YtypReader(), new YmapReader(), progress, hiddenScriptedMaps, saved);
             maps.SavedMapErrors.AddRange(savedErrors);
+            context.Cancel.ThrowIfCancellationRequested();
 
             progress.Report(L("Index des modèles 3D..."));
             var models = ModelCatalog.Create(content);
@@ -565,6 +651,7 @@ internal sealed class WorldLoader : IDisposable
                 Diagnostics.ErrorLog.Add(L("Zones de timecycle"), ex);
             }
             var userNames = ReadUserNames(names);
+            context.Cancel.ThrowIfCancellationRequested();
 
             progress.Report(L("Index des collisions..."));
             var collisions = CollisionCatalog.Create(content, new YbnReader(source), new MapCacheReader(),
@@ -572,14 +659,15 @@ internal sealed class WorldLoader : IDisposable
 
             // Road nodes: the game's, with the project's saved files put back (unsaved moves are dropped, like the maps').
             var pathErrors = new List<string>();
-            var paths = PathNetwork?.WithSavedAreas(files, new YndReader(), PathFileSaver.ReadSaved(_saveFolder, pathErrors), pathErrors);
+            var paths = basePaths?.WithSavedAreas(files, new YndReader(), PathFileSaver.ReadSaved(saveFolder, pathErrors), pathErrors);
             maps.SavedMapErrors.AddRange(pathErrors);
             var scenarioErrors = new List<string>();
-            var scenarios = Scenarios is { } loadedScenarios
+            var scenarios = baseScenarios is { } loadedScenarios
                 ? loadedScenarios.WithSavedRegions(files, new ScenarioRegionReader(),
-                    ScenarioFileSaver.ReadSaved(_saveFolder, loadedScenarios.Regions.Select(r => r.Name).ToList(), scenarioErrors), scenarioErrors)
+                    ScenarioFileSaver.ReadSaved(saveFolder, loadedScenarios.Regions.Select(r => r.Name).ToList(), scenarioErrors), scenarioErrors)
                 : null;
             maps.SavedMapErrors.AddRange(scenarioErrors);
+            progress.Report(L("Fin du chargement..."));
 
             lock (_lock)
             {
@@ -602,6 +690,7 @@ internal sealed class WorldLoader : IDisposable
                 VehicleSets = modelSets;
                 PedSets = pedSets;
                 UserNames = userNames;
+                PublishedGeneration = generation;
                 LoadDuration = clock.Elapsed;
                 IsBusy = false;
                 Status = L($"Chargé en {clock.Elapsed.TotalSeconds:0.0} s.");
@@ -609,15 +698,20 @@ internal sealed class WorldLoader : IDisposable
         }
         catch (Exception ex)
         {
-            Fail(generation, ex);
+            Fail(context, ex);
+        }
+        finally
+        {
+            lease.Release();
         }
     }
 
-    private void Fail(int generation, Exception ex)
+    private void Fail(LoadContext context, Exception ex)
     {
         lock (_lock)
         {
-            if (generation != _generation)
+            // A cancelled load (replaced by another one, or the loader closed) has nothing to report.
+            if (context.Generation != _generation || context.Cancel.IsCancellationRequested)
                 return;
             Error = ex.Message;
             IsBusy = false;
@@ -645,18 +739,28 @@ internal sealed class WorldLoader : IDisposable
         lock (_lock)
         {
             _generation++;
-            _files?.Dispose();
+            _cancel?.Cancel();
+            // Closed now, or when the running load stops.
+            _lease?.Release();
+            _lease = null;
             _files = null;
         }
     }
 
-    // Forwards progress messages, ignoring those of an outdated load.
-    private sealed class Progress(WorldLoader owner, int generation) : IProgress<string>
+    // Forwards progress messages, ignoring those of an outdated load; each one is also a point where a cancelled load stops.
+    private sealed class Progress(WorldLoader owner, LoadContext context) : IProgress<string>
     {
         public void Report(string value)
         {
-            if (generation == owner._generation)
+            if (context.Generation == owner._generation)
                 owner.Status = value;
+            Step(value);
+        }
+
+        public void Step(string step)
+        {
+            owner.StepReached?.Invoke(context.Generation, step);
+            context.Cancel.ThrowIfCancellationRequested();
         }
     }
 }
