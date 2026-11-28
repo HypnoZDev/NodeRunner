@@ -198,7 +198,7 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
             bool busy = _installing is not null || !checkReady;
             ImGui.BeginDisabled(!hasChanges || !nameValid || busy || _support != SoloPackInstaller.Support.Ready);
             if (Widgets.PrimaryButton(L($"{Icons.ArrowDownToLine}  Installer dans le jeu"), 190f))
-                Install(maps, pathAreas);
+                Install();
             ImGui.EndDisabled();
             ImGui.SameLine();
             ImGui.BeginDisabled(!hasChanges || !nameValid || busy);
@@ -214,7 +214,7 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
             bool canExport = hasChanges && target is not null && targetState != ResourceExporter.TargetState.Foreign && checkReady;
             ImGui.BeginDisabled(!canExport);
             if (Widgets.PrimaryButton(L($"{Icons.Package}  Exporter"), 120f) && target is not null)
-                Export(maps, pathAreas, target);
+                Export(target, out _);
             ImGui.EndDisabled();
         }
         ImGui.SameLine();
@@ -264,13 +264,13 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
 
     // The pack is written to a temporary folder, then installed in the background (the first time, update.rpf is copied:
     // 2 GB).
-    private void Install(IReadOnlyList<MapData> maps, IReadOnlyList<int> pathAreas)
+    private void Install()
     {
         if (state.Game is not { } game)
             return;
         string temp = Path.Combine(Path.GetTempPath(), "NodeRunner", "install-" + Guid.NewGuid().ToString("N"));
         string dlcRpf = Path.Combine(temp, SoloPack.ArchiveName);
-        if (!Export(maps, pathAreas, dlcRpf, out string summary))
+        if (!Export(dlcRpf, out string summary))
         {
             DeleteFolder(temp);
             return;
@@ -685,11 +685,9 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
     // The collision of deleted ground slabs is kept unless asked: without it, people fall through the map.
     private bool _removeGround;
 
-    private List<CollisionFileCut> SelectedCuts() =>
-        _check?.CollisionCuts.Where(c => !_excludedCollisions.Contains(c.FileName)).ToList() ?? [];
+    private List<CollisionFileCut> SelectedCuts() => ProjectExport.SelectedCuts(_check, _excludedCollisions);
 
-    private List<OccluderFileCut> SelectedOcclusionCuts() =>
-        _check?.OcclusionCuts.Where(c => !_excludedOccluders.Contains(c.FileName)).ToList() ?? [];
+    private List<OccluderFileCut> SelectedOcclusionCuts() => ProjectExport.SelectedOcclusionCuts(_check, _excludedOccluders);
 
     private void UpdatePreview()
     {
@@ -808,11 +806,8 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
     public void ExportSolo(string dlcRpf)
     {
         if (_open && _solo && SoloPack.ToPackName(_name) == _name)
-            Export(state.MapsToExport, state.PathAreasToSave, dlcRpf);
+            Export(dlcRpf, out _);
     }
-
-    private void Export(IReadOnlyList<MapData> maps, IReadOnlyList<int> pathAreas, string target) =>
-        Export(maps, pathAreas, target, out _);
 
     public bool HasChanges => state.MapsToExport.Count > 0 || state.PathAreasToSave.Count > 0 || state.ScenarioRegionsToSave.Count > 0
         || state.InteriorFilesToExport.Count > 0 || state.CollisionEdits.Files.Count > 0 || !state.OccluderEdits.IsEmpty || state.ProjectFileCount > 0;
@@ -828,80 +823,27 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
             text = L("le projet a changé pendant la vérification");
             return false;
         }
-        bool solo = _solo;
-        string name = _name;
-        var (shown, shownFor) = (_check, _checkedFor);
-        _solo = false;
-        _name = Path.GetFileName(Path.TrimEndingDirectorySeparator(target));
-        (_check, _checkedFor) = (check, CurrentKey);
-        bool done = Export(state.MapsToExport, state.PathAreasToSave, target, out _);
-        text = _result?.Text ?? "";
-        _solo = solo;
-        (_check, _checkedFor) = (shown, shownFor);
-        _name = _open ? name : _name;
-        return done;
+        var outcome = ProjectExport.Run(state, new ProjectExport.Request(target, Path.GetFileName(Path.TrimEndingDirectorySeparator(target)),
+            Solo: false, check, CheckIsCurrent: true, _excludedCollisions, _excludedOccluders));
+        text = outcome.Text;
+        return outcome.Success;
     }
 
-    private bool Export(IReadOnlyList<MapData> maps, IReadOnlyList<int> pathAreas, string target, out string summary)
+    private bool Export(string target, out string summary)
     {
-        // The cuts of a check made before the last change could remove collision or occlusion that is still needed.
-        if (maps.Count > 0 && !CheckIsCurrent)
+        var outcome = ProjectExport.Run(state, new ProjectExport.Request(target, _name, _solo, _check, CheckIsCurrent,
+            _excludedCollisions, _excludedOccluders));
+        summary = outcome.Summary;
+        _result = (outcome.Text, outcome.Success, outcome.Folder);
+        if (!outcome.Refused)
         {
-            summary = L("La vérification avant export n'est pas à jour : attends qu'elle se termine, puis exporte à nouveau.");
-            _result = (summary, false, null);
-            return false;
+            state.ExportResourceName = _name;
+            _resultInstalled = false;
+            _inspected = null;
+            _resourceCheck = outcome.Scan is { } scan ? (scan, outcome.ReportPath) : null;
         }
-        _resultInstalled = false;
-        _inspected = null;
-        state.ExportResourceName = _name;
-        var occlusion = SelectedOcclusionCuts();
-        var report = _solo
-            ? SoloPackExporter.Export(state.World, maps, pathAreas, _name, target, SelectedCuts(), occlusion, state.CollisionEdits,
-                state.OccluderFileName, state.InteriorFilesToExport, state.SaveFolder, out var copied, out var fromLibrary)
-            : ResourceExporter.Export(state.World, maps, pathAreas, target, SelectedCuts(), occlusion, state.CollisionEdits,
-                state.OccluderFileName, state.InteriorFilesToExport, state.SaveFolder, out copied, out fromLibrary);
-        var occluderNames = state.OccluderEdits.StreamFileNames.Concat(occlusion.Select(c => c.FileName)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        int collisionFiles = report.Saved.Count(f => f.EndsWith(".ybn", StringComparison.OrdinalIgnoreCase));
-        int pathFiles = report.Saved.Count(f => f.EndsWith(".ynd", StringComparison.OrdinalIgnoreCase));
-        int occlusionFiles = report.Saved.Count(occluderNames.Contains);
-        int typeFiles = report.Saved.Count(f => f.EndsWith(".ytyp", StringComparison.OrdinalIgnoreCase));
-        int audioFiles = report.Saved.Count(f => f.EndsWith(".ymt", StringComparison.OrdinalIgnoreCase)
-            || f.EndsWith(".dat151.rel", StringComparison.OrdinalIgnoreCase));
-        var extra = new List<string>();
-        if (typeFiles > 0)
-            extra.Add(L($"{typeFiles} intérieur(s) .ytyp"));
-        if (collisionFiles > 0)
-            extra.Add(L($"{collisionFiles} collision(s) .ybn"));
-        if (occlusionFiles > 0)
-            extra.Add(L($"{occlusionFiles} YMAP d'occlusion"));
-        if (pathFiles > 0)
-            extra.Add(L($"{pathFiles} pathnodes .ynd"));
-        if (audioFiles > 0)
-            extra.Add(L($"{audioFiles} fichier(s) audio d'intérieur"));
-        if (copied.Count > 0)
-            extra.Add(L($"{copied.Count} fichier(s) du projet"));
-        if (fromLibrary.Count > 0)
-            extra.Add(L($"{fromLibrary.Count} fichier(s) de la bibliothèque"));
-        string extraText = extra.Count > 0 ? $" et {string.Join(" et ", extra)}" : "";
-        string? folder = _solo ? Path.GetDirectoryName(target) : target;
-        summary = $"{report.Saved.Count - collisionFiles - occlusionFiles - pathFiles - typeFiles - audioFiles} YMAP{extraText}";
-        _result = report.Errors.Count == 0
-            ? (L($"{report.Saved.Count - collisionFiles - occlusionFiles - pathFiles - typeFiles - audioFiles} YMAP{extraText} exporté(s) dans {target}")
-                + (report.Kept.Count > 0
-                    ? L($". Fichiers d'un ancien export gardés (retire-les s'ils ne servent plus) : {string.Join(", ", report.Kept.Take(8))}{(report.Kept.Count > 8 ? "..." : "")}")
-                    : ""), true, folder)
-            : (L($"Échec de l'export : {string.Join(" ; ", report.Errors)}"), false, report.Saved.Count > 0 && !_solo ? target : null);
-        _resourceCheck = null;
-        if (report.Errors.Count == 0 && !_solo && ResourceScan.Resource(state.World, target) is { } scan)
-        {
-            string text = ResourceScan.Report(L($"Export « {_name} »"), target, scan, [], state.World.Names ?? new HashNames());
-            string? path = ResourceScan.Write(state.Project?.Folder ?? Path.GetTempPath(), state.Project is null ? $"noderunner-export-{_name}.md" : ExportReportName, text);
-            _resourceCheck = (scan, path);
-        }
-        return report.Errors.Count == 0;
+        return outcome.Success;
     }
-
-    private const string ExportReportName = "rapport-export.md";
 
     // The exported resource checked as FiveM will read it (manifest, files, links between them) and its report.
     private (ResourceScan.Result Scan, string? Report)? _resourceCheck;
