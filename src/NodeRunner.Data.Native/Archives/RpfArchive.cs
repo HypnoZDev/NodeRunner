@@ -44,6 +44,8 @@ internal static class RpfArchive
         if (entryCount <= 0 || entryCount > 1_000_000 || namesLength < 0 || namesLength > 16_000_000)
             throw new InvalidDataException($"{path} : table des fichiers invalide.");
 
+        if (start + 16 + entryCount * 16L + namesLength > RandomAccess.GetLength(handle))
+            throw new InvalidDataException($"{path} : table des fichiers hors de l'archive (archive tronquée ?).");
         var entries = new byte[entryCount * 16];
         var names = new byte[namesLength];
         ReadExactly(handle, entries, start + 16);

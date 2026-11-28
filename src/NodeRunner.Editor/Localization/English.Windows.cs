@@ -692,6 +692,8 @@ public static partial class English
         ("\n\nDont {0} export(s) XML (Sollumz, CodeWalker) converti(s) en fichiers du jeu.", "\n\nIncluding {0} XML export(s) (Sollumz, CodeWalker) converted to game files."),
         ("{0} (XML pas encore pris en charge)", "{0} (XML not supported yet)"),
         ("{0} (conversion impossible : {1})", "{0} (cannot convert: {1})"),
+        ("{0} (trop grand : plus de {1} Mo)", "{0} (too large: over {1} MB)"),
+        ("Le mapping dépasse {0} Go une fois décompressé : import arrêté (archive abîmée ?).", "The mapping is over {0} GB once decompressed: import stopped (damaged archive?)."),
         ("les fichiers de GTA V doivent être chargés (ils décrivent le format des .ytyp et .ymap)", "the GTA V files must be loaded (they describe the .ytyp and .ymap formats)"),
         ("les fichiers de GTA V doivent être chargés (ils décrivent le format des manifestes)", "the GTA V files must be loaded (they describe the manifest format)"),
         (" (dont {0} remplacé(s))", " ({0} replaced)"),

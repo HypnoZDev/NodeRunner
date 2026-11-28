@@ -39,6 +39,58 @@ public class MappingImportTests : IDisposable
         Assert.Equal([folder], MappingImport.WatchedSources([folder + @"\"], folder));
     }
 
+    private static readonly ImportLimits Small = new(MapFile: 100, XmlExport: 100, ResourceFile: 100, Total: 1000);
+
+    [Fact]
+    public void AFileOverItsLimitIsLeftOutAndTheOthersAreImported()
+    {
+        Touch(@"big\stream\a.ymap");
+        File.WriteAllBytes(Path.Combine(_root, @"big\stream\b.ydr"), new byte[101]);
+        File.WriteAllText(Path.Combine(_root, @"big\stream\c.ybn.xml"), new string('x', 101));
+
+        var result = MappingImport.Import(Path.Combine(_root, "big"), Path.Combine(_root, "projects"), MapVersion.Multiplayer, null,
+            new Dictionary<string, Func<XmlExport, byte[]>> { [".ybn"] = _ => [1] }, Small);
+
+        Assert.Equal(1, result.Copied);
+        Assert.Equal(2, result.Ignored.Count);
+        Assert.Contains(result.Ignored, i => i.StartsWith("b.ydr"));
+        Assert.Contains(result.Ignored, i => i.StartsWith("c.ybn.xml"));
+        Assert.Equal(["a.ymap"], Directory.GetFiles(result.Project.StreamFolder).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public void AZipThatGrowsPastTheImportBudgetIsStoppedWithoutLeavingAProject()
+    {
+        string zipPath = Path.Combine(_root, "bomb.zip");
+        Directory.CreateDirectory(_root);
+        using (var zip = System.IO.Compression.ZipFile.Open(zipPath, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            for (int i = 0; i < 20; i++)
+            {
+                using var entry = zip.CreateEntry($"stream/p{i}.ydr").Open();
+                entry.Write(new byte[90]);
+            }
+        }
+        string projects = Path.Combine(_root, "projects");
+
+        var ex = Assert.Throws<InvalidDataException>(() => MappingImport.Import(zipPath, projects, MapVersion.Multiplayer, null, null, Small));
+        Assert.True(ReadLimits.IsBudgetSpent(ex.InnerException!));
+        Assert.False(Directory.Exists(projects) && Directory.EnumerateFileSystemEntries(projects).Any());
+    }
+
+    [Fact]
+    public void ACancelledImportLeavesNoProject()
+    {
+        Touch(@"gone\stream\a.ymap");
+        string projects = Path.Combine(_root, "projects");
+        using var cancel = new CancellationTokenSource();
+        cancel.Cancel();
+
+        Assert.Throws<OperationCanceledException>(() =>
+            MappingImport.Import(Path.Combine(_root, "gone"), projects, MapVersion.Multiplayer, null, null, null, cancel.Token));
+        Assert.False(Directory.Exists(projects) && Directory.EnumerateFileSystemEntries(projects).Any());
+    }
+
     [Fact]
     public void CopiesStreamedFilesIntoANewProjectWithoutTouchingTheSource()
     {

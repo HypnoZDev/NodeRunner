@@ -92,7 +92,7 @@ public sealed class SoundBankReader(byte[]? key) : ISoundBankReader
                 Headroom = BinaryPrimitives.ReadInt16LittleEndian(f[10..]),
                 LoopStart = loop >= 0 && loop < sampleCount ? loop : -1,
                 IsCompressed = codec == CodecAdpcm,
-                Decode = () => DecodeSingle(bytes, key, codec, sampleCount),
+                Decode = () => DecodeSingle(bytes, key, codec, Math.Min(sampleCount, MaxSamples(codec, samples.Size))),
             });
         }
         return new SoundBank(tracks);
@@ -114,7 +114,7 @@ public sealed class SoundBankReader(byte[]? key) : ISoundBankReader
         int blockCount = BinaryPrimitives.ReadInt32LittleEndian(f);
         int blockSize = BinaryPrimitives.ReadInt32LittleEndian(f[4..]);
         int channelCount = BinaryPrimitives.ReadInt32LittleEndian(f[8..]);
-        if (blockCount <= 0 || blockSize <= 0 || channelCount <= 0 || f.Length < 12 + channelCount * 16)
+        if (blockCount <= 0 || blockSize <= 0 || channelCount <= 0 || f.Length < 12 + channelCount * 16L)
             return;
         var samples = data.AsMemory(chunks[source][DataChunk].Offset, chunks[source][DataChunk].Size);
         var key = blockEncrypted ? _key : null;
@@ -137,7 +137,7 @@ public sealed class SoundBankReader(byte[]? key) : ISoundBankReader
                 SampleRate = BinaryPrimitives.ReadUInt16LittleEndian(entry[10..]),
                 Group = source,
                 IsCompressed = codec == CodecAdpcm,
-                Decode = () => layout.Decode(index, codec, sampleCount),
+                Decode = () => layout.Decode(index, codec, Math.Min(sampleCount, MaxSamples(codec, samples.Length))),
             });
         }
     }
@@ -150,10 +150,10 @@ public sealed class SoundBankReader(byte[]? key) : ISoundBankReader
             int written = 0;
             for (int b = 0; b < blockCount && written < sampleCount; b++)
             {
-                int start = b * blockSize;
+                long start = (long)b * blockSize;
                 if (start >= data.Length)
                     break;
-                byte[] block = data.Slice(start, Math.Min(blockSize, data.Length - start)).ToArray();
+                byte[] block = data.Slice((int)start, (int)Math.Min(blockSize, data.Length - start)).ToArray();
                 if (key is not null)
                     Decrypt(block, key);
                 if (block.Length < channelCount * 24)
@@ -189,6 +189,10 @@ public sealed class SoundBankReader(byte[]? key) : ISoundBankReader
             return output;
         }
     }
+
+    // The most samples the data can hold (the count in the header is not trusted): 2 bytes each, or 4 bits in ADPCM.
+    private static int MaxSamples(int codec, int dataLength) =>
+        (int)Math.Min(codec == CodecAdpcm ? dataLength * 2L : dataLength / 2, int.MaxValue);
 
     private static short[] DecodeSingle(ReadOnlyMemory<byte> bytes, uint[]? key, int codec, int sampleCount)
     {

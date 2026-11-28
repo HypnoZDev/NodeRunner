@@ -17,6 +17,7 @@ public sealed class RpfFileSystem : IGameFileSystem
     private readonly IArchiveKeySource _keySource;
     private ArchiveKeys? _keys;
     private readonly List<SafeFileHandle> _disks = [];
+    private readonly List<long> _lengths = [];
     private readonly Dictionary<string, RpfEntry> _files = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> _archives = [];
 
@@ -54,8 +55,20 @@ public sealed class RpfFileSystem : IGameFileSystem
         {
             try
             {
-                _disks.Add(File.OpenHandle(Path.Combine(root, paths[i]), FileMode.Open, FileAccess.Read, FileShare.ReadWrite,
-                    FileOptions.RandomAccess));
+                var handle = File.OpenHandle(Path.Combine(root, paths[i]), FileMode.Open, FileAccess.Read, FileShare.ReadWrite,
+                    FileOptions.RandomAccess);
+                long length;
+                try
+                {
+                    length = RandomAccess.GetLength(handle);
+                }
+                catch
+                {
+                    handle.Dispose();
+                    throw;
+                }
+                _disks.Add(handle);
+                _lengths.Add(length);
                 opened[i] = (paths[i], _disks.Count - 1, null);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -78,7 +91,7 @@ public sealed class RpfFileSystem : IGameFileSystem
                 try
                 {
                     var handle = _disks[disk];
-                    long length = RandomAccess.GetLength(handle);
+                    long length = _lengths[disk];
                     RpfArchive.Read(handle, disk, 0, Path.GetFileName(relative), (uint)length, relative, keys, files, archives);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -122,12 +135,13 @@ public sealed class RpfFileSystem : IGameFileSystem
             // Stored as its 16-byte "RSC7" header followed by the compressed pages.
             if (entry.StoredSize < 16)
                 return [];
+            CheckRange(entry, entry.StoredSize, path);
             var data = new byte[entry.StoredSize - 16];
             RpfArchive.ReadExactly(handle, data, entry.Offset + 16);
             ArchiveCipher.Decrypt(entry.Encryption, keys, data, entry.Name, entry.StoredSize);
             try
             {
-                return Inflate(data, ResourcePages.Size(entry.SystemFlags) + ResourcePages.Size(entry.GraphicsFlags));
+                return Inflate(data, (long)ResourcePages.Size(entry.SystemFlags) + ResourcePages.Size(entry.GraphicsFlags), path);
             }
             catch (InvalidDataException)
             {
@@ -138,10 +152,21 @@ public sealed class RpfFileSystem : IGameFileSystem
         }
 
         bool compressed = entry.StoredSize != 0;
-        var stored = new byte[compressed ? entry.StoredSize : entry.Size];
+        long storedSize = compressed ? entry.StoredSize : entry.Size;
+        CheckRange(entry, storedSize, path);
+        var stored = new byte[storedSize];
         RpfArchive.ReadExactly(handle, stored, entry.Offset);
         ArchiveCipher.Decrypt(entry.Encryption, keys, stored, entry.Name, entry.Size);
-        return compressed ? Inflate(stored, (int)entry.Size) : stored;
+        return compressed ? Inflate(stored, entry.Size, path) : stored;
+    }
+
+    // A size read from the table, checked against the archive before anything is allocated for it (what is stored
+    // uncompressed, a nested archive..., is only bound by the archive itself).
+    private void CheckRange(RpfEntry entry, long size, string path)
+    {
+        ReadLimits.Check(size, Array.MaxLength, path);
+        if (entry.Offset + size > _lengths[entry.Disk])
+            throw new InvalidDataException($"{path} : dépasse la fin de son archive (archive tronquée ?).");
     }
 
     public ResourceHeader? GetResourceHeader(string path) =>
@@ -178,6 +203,7 @@ public sealed class RpfFileSystem : IGameFileSystem
         foreach (var handle in _disks)
             handle.Dispose();
         _disks.Clear();
+        _lengths.Clear();
         _files.Clear();
         _archives.Clear();
         _errors.Clear();
@@ -185,7 +211,8 @@ public sealed class RpfFileSystem : IGameFileSystem
         Installation = null;
     }
 
-    private static byte[] Inflate(byte[] data, int expectedLength) => Resources.ResourceFile.Inflate(data, expectedLength);
+    private static byte[] Inflate(byte[] data, long expectedLength, string path) =>
+        Resources.ResourceFile.Inflate(data, expectedLength, ReadLimits.ArchivedFile, path);
 }
 
 // A file of an archive: bytes stored in the archive, size once decompressed, resource version, encryption.

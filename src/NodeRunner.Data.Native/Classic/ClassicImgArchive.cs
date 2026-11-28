@@ -73,7 +73,7 @@ public static class ClassicImgArchive
         // The last file may end before its last block is complete.
         if (offset + size > length)
             size = length - offset;
-        if (name.Length == 0 || size <= 0 || size > int.MaxValue)
+        if (name.Length == 0 || size <= 0 || size > Array.MaxLength)
             return;
         entries.Add(new ClassicImgEntry(name, disk, offset, (int)size));
     }

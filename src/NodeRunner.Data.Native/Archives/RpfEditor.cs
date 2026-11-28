@@ -1,6 +1,6 @@
 using System.Buffers.Binary;
-using System.IO.Compression;
 using System.Text;
+using NodeRunner.Data.FileSystem;
 
 namespace NodeRunner.Data.Native.Archives;
 
@@ -60,14 +60,15 @@ public sealed class RpfEditor : IDisposable
         uint stored = (uint)((low >> 16) & 0xFFFFFF);
         uint size = BinaryPrimitives.ReadUInt32LittleEndian(e[8..]);
         long offset = (long)((low >> 40) & 0x7FFFFF) * BlockSize;
-        var data = new byte[stored != 0 ? stored : size];
+        long length = stored != 0 ? stored : size;
+        ReadLimits.Check(length, Array.MaxLength, path);
+        if (offset + length > _file.Length)
+            throw new InvalidDataException($"{path} : dépasse la fin de l'archive (archive tronquée ?).");
+        var data = new byte[length];
         ReadAt(_file, offset, data);
         if (stored == 0)
             return data;
-        using var deflate = new DeflateStream(new MemoryStream(data), CompressionMode.Decompress);
-        using var output = new MemoryStream((int)Math.Min(size, 64 * 1024 * 1024));
-        deflate.CopyTo(output);
-        return output.ToArray();
+        return Resources.ResourceFile.Inflate(data, size, ReadLimits.ArchivedFile, path);
     }
 
     // Replaces an existing binary file, stored uncompressed.
@@ -242,7 +243,7 @@ public sealed class RpfEditor : IDisposable
             throw new InvalidDataException($"{Path.GetFileName(path)} n'est pas une archive RPF7.");
         int count = BinaryPrimitives.ReadInt32LittleEndian(header[4..]);
         int namesLength = BinaryPrimitives.ReadInt32LittleEndian(header[8..]);
-        if (count <= 0 || count > 1_000_000 || namesLength < 0 || namesLength > 16_000_000)
+        if (count <= 0 || count > 1_000_000 || namesLength < 0 || namesLength > 16_000_000 || 16 + count * 16L + namesLength > file.Length)
             throw new InvalidDataException($"{Path.GetFileName(path)} : table des fichiers invalide.");
         return (count, namesLength, BinaryPrimitives.ReadUInt32LittleEndian(header[12..]));
     }

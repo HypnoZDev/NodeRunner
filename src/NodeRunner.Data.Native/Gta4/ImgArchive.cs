@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
+using NodeRunner.Data.FileSystem;
 
 namespace NodeRunner.Data.Native.Gta4;
 
@@ -93,10 +94,8 @@ public static class ImgArchive
         var (system, graphics) = ResourceSizes(BinaryPrimitives.ReadUInt32LittleEndian(stored[8..]));
         using var input = new MemoryStream(stored[ResourceHeaderSize..].ToArray());
         using var zlib = new ZLibStream(input, CompressionMode.Decompress);
-        // Capped like RPF resources: wrong flags in a modded file must not reserve a huge buffer.
-        using var output = new MemoryStream(Math.Clamp(system + graphics, 0, 32 * 1024 * 1024));
-        zlib.CopyTo(output);
-        return output.Length == output.Capacity ? output.GetBuffer() : output.ToArray();
+        // Bounded like RPF resources: wrong flags in a modded file only size the first buffer.
+        return ReadLimits.ReadAll(zlib, ReadLimits.ArchivedFile, "ressource", (long)system + graphics);
     }
 
     internal static void ReadExactly(SafeFileHandle handle, Span<byte> buffer, long offset)

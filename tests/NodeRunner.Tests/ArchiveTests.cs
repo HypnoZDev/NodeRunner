@@ -225,6 +225,34 @@ public class ArchiveTests : IDisposable
     }
 
     // Root: a.txt (stored), b.xml (compressed), c.ymap (resource), sub\d.txt, inner.rpf (an archive with e.txt).
+    [Fact]
+    public void ATruncatedArchiveIsRefusedBeforeReadingPastItsEnd()
+    {
+        var writer = new ArchiveWriter();
+        writer.Directory("", 1, 2);
+        writer.Binary("a.txt", PlainText, compress: false);
+        writer.Binary("b.xml", XmlText, compress: true);
+        byte[] bytes = writer.Build(encrypted: false);
+        string path = Path.Combine(_folder, "test.rpf");
+
+        // The table is kept, the files after it are cut off.
+        File.WriteAllBytes(path, bytes[..512]);
+        using (var files = Open())
+        {
+            Assert.Empty(files.Errors);
+            Assert.Throws<InvalidDataException>(() => files.ReadFile(@"test.rpf\a.txt"));
+            Assert.Throws<InvalidDataException>(() => files.ReadFile(@"test.rpf\b.xml"));
+        }
+        using (var editor = new RpfEditor(path, writable: false))
+            Assert.Throws<InvalidDataException>(() => editor.Read("b.xml"));
+
+        // A table that goes past the end of the file.
+        File.WriteAllBytes(path, bytes[..40]);
+        Assert.Throws<InvalidDataException>(() => new RpfEditor(path, writable: false));
+        using (var files = Open())
+            Assert.Single(files.Errors);
+    }
+
     private static byte[] BuildArchive(bool encrypted)
     {
         var inner = new ArchiveWriter();

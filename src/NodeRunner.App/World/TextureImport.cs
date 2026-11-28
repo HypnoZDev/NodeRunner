@@ -21,12 +21,13 @@ internal static class TextureImport
         int width, height;
         if (file.EndsWith(".dds", StringComparison.OrdinalIgnoreCase))
         {
-            var dds = DdsFile.Read(File.ReadAllBytes(file), target.Name);
+            var dds = DdsFile.Read(ReadImageFile(file), target.Name);
             // Already in the game's format and size: kept as it is (no second compression).
             if (dds.Format == target.Format && dds.Width == target.Width && dds.Height == target.Height && dds.MipLevels >= target.MipLevels)
                 return (dds.Data, null);
             if (!TextureCodec.CanDecode(dds.Format))
                 throw new InvalidDataException(L($"Cette image .dds ({dds.Format}, {dds.Width} x {dds.Height}) doit avoir le format et la taille de la texture ({target.Format}, {target.Width} x {target.Height})."));
+            CheckPixels(file, dds.Width, dds.Height);
             (rgba, width, height) = (TextureCodec.Decode(dds), dds.Width, dds.Height);
         }
         else
@@ -101,8 +102,10 @@ internal static class TextureImport
         try
         {
             // Read from memory so the file is not kept locked.
-            using var stream = new MemoryStream(File.ReadAllBytes(file));
-            using var image = Image.FromStream(stream);
+            using var stream = new MemoryStream(ReadImageFile(file));
+            // Only the header is read here: the size is checked before the pixels are decoded.
+            using var image = Image.FromStream(stream, useEmbeddedColorManagement: false, validateImageData: false);
+            CheckPixels(file, image.Width, image.Height);
             using var bitmap = new Bitmap(image.Width, image.Height, PixelFormat.Format32bppArgb);
             using (var g = Graphics.FromImage(bitmap))
             {
@@ -116,6 +119,24 @@ internal static class TextureImport
             // GDI+ reports an unreadable image as one of these.
             throw new InvalidDataException(L($"{Path.GetFileName(file)} : image illisible."));
         }
+    }
+
+    private static byte[] ReadImageFile(string file)
+    {
+        try
+        {
+            return ReadLimits.ReadFile(file, ReadLimits.ImageFile, Path.GetFileName(file));
+        }
+        catch (InvalidDataException ex) when (ReadLimits.LimitOf(ex) is { } limit)
+        {
+            throw new InvalidDataException(L($"{Path.GetFileName(file)} : fichier trop grand (plus de {limit >> 20} Mo)."), ex);
+        }
+    }
+
+    private static void CheckPixels(string file, long width, long height)
+    {
+        if (width <= 0 || height <= 0 || width * height > ReadLimits.ImagePixels)
+            throw new InvalidDataException(L($"{Path.GetFileName(file)} : image trop grande ({width} x {height} ; 8192 x 8192 au plus)."));
     }
 
     internal static byte[] Resize(byte[] rgba, int width, int height, int newWidth, int newHeight)

@@ -38,6 +38,16 @@ public class SoundBankTests
     }
 
     [Fact]
+    public void ASampleCountTheDataCannotHoldIsNotTrusted()
+    {
+        short[] samples = [1, 2, 3];
+        var file = SingleTrackBank(1, samples, codec: 0, sampleRate: 22050);
+        BinaryPrimitives.WriteUInt32LittleEndian(file.AsSpan(36), uint.MaxValue);
+
+        Assert.Equal(samples, Assert.Single(new SoundBankReader(null).Read(file).Tracks).Decode());
+    }
+
+    [Fact]
     public void DecodesAdpcm()
     {
         // Frame header: step index 0 (step 7), starting sample 100. Code 7: +13, index 8 (step 16); code F: -30,

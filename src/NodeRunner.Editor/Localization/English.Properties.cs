@@ -787,6 +787,8 @@ public static partial class English
         ("{0}  Remettre le dictionnaire d'origine", "{0}  Put the original dictionary back"),
         ("{0}  Remplacer...", "{0}  Replace..."),
         ("{0} : image illisible.", "{0}: unreadable image."),
+        ("{0} : fichier trop grand (plus de {1} Mo).", "{0}: file too large (over {1} MB)."),
+        ("{0} : image trop grande ({1} x {2} ; 8192 x 8192 au plus).", "{0}: image too large ({1} x {2}; 8192 x 8192 at most)."),
         ("Modifiez le modèle sans quitter NodeRunner. Cliquez sur un morceau dans l'image : il s'entoure de rouge. ",
             "Change the model without leaving NodeRunner. Click a piece in the image: it gets a red outline. "),
         ("Ctrl+clic : en ajouter ou en retirer un autre. Tourner la vue reste possible (cliquer-glisser).",

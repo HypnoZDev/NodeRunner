@@ -19,6 +19,14 @@ public sealed record ImportResult(MapProject Project, int Copied, IReadOnlyList<
     public int ResourceFiles { get; init; }
 }
 
+// What one import may read (ReadLimits): per streamed file, per XML export, per data file or image of the resource, and
+// in all, counted once decompressed.
+public sealed record ImportLimits(long MapFile, long XmlExport, long ResourceFile, long Total)
+{
+    public static readonly ImportLimits Default =
+        new(ReadLimits.MapFile, ReadLimits.XmlExport, ReadLimits.ResourceFile, ReadLimits.Import);
+}
+
 // Imports a mapping made elsewhere as a new project: a FiveM resource or a plain "stream" folder, a .zip of one, or an
 // OpenIV package (.oiv, or its unzipped folder). Its streamed files are copied into the project's stream folder, where
 // a file with a game name replaces the game's file (like in FiveM); the original is never changed.
@@ -116,8 +124,11 @@ public static class MappingImport
         return folder;
     }
 
-    private sealed class Plan : IDisposable
+    private sealed class Plan(ImportLimits limits, CancellationToken cancel) : IDisposable
     {
+        public readonly ImportLimits Limits = limits;
+        public readonly ReadBudget Budget = new(limits.Total);
+        public readonly CancellationToken Cancel = cancel;
         public string? Name;
         public string? Author;
         public readonly List<(string Name, string Source, Func<Stream> Open, Func<string, byte[]?> ReadSibling)> Files = [];
@@ -138,6 +149,19 @@ public static class MappingImport
                 Duplicates.Add(shown);
         }
 
+        // A small file read whole (manifest, package description, image of an XML export), within the limits.
+        public byte[] ReadSmall(Stream input, string what)
+        {
+            using (input)
+                return ReadLimits.ReadAll(input, Limits.ResourceFile, what, 0, Budget, Cancel);
+        }
+
+        public string ReadText(Stream input, string what)
+        {
+            using var reader = new StreamReader(new MemoryStream(ReadSmall(input, what)));
+            return reader.ReadToEnd();
+        }
+
         public void Dispose()
         {
             foreach (var archive in Archives)
@@ -148,14 +172,16 @@ public static class MappingImport
     // xmlConverters: by game extension (".ybn"), turns an XML export into the game file; XML exports of other types
     // are left out.
     public static ImportResult Import(string source, string projectsFolder, MapVersion mapVersion, string? lastDlcPack,
-        IReadOnlyDictionary<string, Func<XmlExport, byte[]>>? xmlConverters = null) =>
-        Import([source], projectsFolder, mapVersion, lastDlcPack, xmlConverters);
+        IReadOnlyDictionary<string, Func<XmlExport, byte[]>>? xmlConverters = null, ImportLimits? limits = null,
+        CancellationToken cancel = default) =>
+        Import([source], projectsFolder, mapVersion, lastDlcPack, xmlConverters, limits, cancel);
 
     // sources: folders, archives and single files, imported together in a new project.
     public static ImportResult Import(IReadOnlyList<string> sources, string projectsFolder, MapVersion mapVersion, string? lastDlcPack,
-        IReadOnlyDictionary<string, Func<XmlExport, byte[]>>? xmlConverters = null)
+        IReadOnlyDictionary<string, Func<XmlExport, byte[]>>? xmlConverters = null, ImportLimits? limits = null,
+        CancellationToken cancel = default)
     {
-        using var plan = Collect(sources, out string name);
+        using var plan = Collect(sources, limits ?? ImportLimits.Default, cancel, out string name);
         name = plan.Name ?? name;
         string folder = FreeFolder(projectsFolder, name);
         // "name 2" when "name" is taken: the resource name differs too, so that both exports can sit on one server.
@@ -183,17 +209,18 @@ public static class MappingImport
     // Adds files to an existing project (a new export from Blender...): a file of the same name in its stream folder is
     // replaced.
     public static ImportResult AddToProject(IReadOnlyList<string> sources, MapProject project,
-        IReadOnlyDictionary<string, Func<XmlExport, byte[]>>? xmlConverters = null)
+        IReadOnlyDictionary<string, Func<XmlExport, byte[]>>? xmlConverters = null, ImportLimits? limits = null,
+        CancellationToken cancel = default)
     {
-        using var plan = Collect(sources, out _);
+        using var plan = Collect(sources, limits ?? ImportLimits.Default, cancel, out _);
         Directory.CreateDirectory(project.StreamFolder);
         return Copy(plan, project, xmlConverters);
     }
 
     // The files to import; name: that of the first folder or archive, or of the folder of the first single file.
-    private static Plan Collect(IReadOnlyList<string> sources, out string name)
+    private static Plan Collect(IReadOnlyList<string> sources, ImportLimits limits, CancellationToken cancel, out string name)
     {
-        var plan = new Plan();
+        var plan = new Plan(limits, cancel);
         name = "";
         try
         {
@@ -212,7 +239,7 @@ public static class MappingImport
                     if (!IsImported(fileName))
                         throw new InvalidDataException(L($"{fileName} n'est ni un fichier de carte ni un export XML."));
                     string directory = Path.GetDirectoryName(source)!;
-                    plan.Add(fileName, fileName, () => File.OpenRead(source), Sibling(directory));
+                    plan.Add(fileName, fileName, () => File.OpenRead(source), Sibling(plan, directory));
                     sourceName = Path.GetFileName(directory);
                 }
                 else if (Directory.Exists(source))
@@ -235,6 +262,11 @@ public static class MappingImport
                 throw new InvalidDataException(L("Aucun fichier de carte (.ymap, .ybn, .ytyp, .ydr..., ou leur export XML) ni mod OpenIV (.oiv) à importer ici."));
             return plan;
         }
+        catch (InvalidDataException ex) when (ReadLimits.IsBudgetSpent(ex))
+        {
+            plan.Dispose();
+            throw BudgetSpent(plan, ex);
+        }
         catch
         {
             plan.Dispose();
@@ -242,8 +274,25 @@ public static class MappingImport
         }
     }
 
+    private static InvalidDataException BudgetSpent(Plan plan, Exception ex) =>
+        new(L($"Le mapping dépasse {plan.Limits.Total >> 30} Go une fois décompressé : import arrêté (archive abîmée ?)."), ex);
+
+    private static string TooLarge(string sourceName, long limit) => L($"{sourceName} (trop grand : plus de {limit >> 20} Mo)");
+
     // Each file is written next to its target first: a failure never leaves half a file in the project.
     private static ImportResult Copy(Plan plan, MapProject project, IReadOnlyDictionary<string, Func<XmlExport, byte[]>>? xmlConverters)
+    {
+        try
+        {
+            return CopyFiles(plan, project, xmlConverters);
+        }
+        catch (InvalidDataException ex) when (ReadLimits.IsBudgetSpent(ex))
+        {
+            throw BudgetSpent(plan, ex);
+        }
+    }
+
+    private static ImportResult CopyFiles(Plan plan, MapProject project, IReadOnlyDictionary<string, Func<XmlExport, byte[]>>? xmlConverters)
     {
         var locked = new List<string>();
         int copied = 0, converted = 0, replaced = 0;
@@ -265,11 +314,20 @@ public static class MappingImport
                     try
                     {
                         string xml;
-                        using (var reader = new StreamReader(open()))
+                        byte[] text;
+                        using (var input = open())
+                            text = ReadLimits.ReadAll(input, plan.Limits.XmlExport, sourceName, 0, plan.Budget, plan.Cancel);
+                        using (var reader = new StreamReader(new MemoryStream(text)))
                             xml = reader.ReadToEnd();
                         bytes = convert(new XmlExport(sourceName, xml, readSibling));
                     }
-                    catch (Exception ex) when (ex is not (OutOfMemoryException or IOException or UnauthorizedAccessException))
+                    catch (InvalidDataException ex) when (ReadLimits.LimitOf(ex) is { } limit)
+                    {
+                        plan.Ignored.Add(TooLarge(sourceName, limit));
+                        continue;
+                    }
+                    catch (Exception ex) when (ex is not (OutOfMemoryException or IOException or UnauthorizedAccessException or OperationCanceledException)
+                        && !ReadLimits.IsBudgetSpent(ex))
                     {
                         // Any unexpected XML (a field out of range...) only leaves that file out, never the whole import.
                         plan.Ignored.Add(L($"{sourceName} (conversion impossible : {ex.Message})"));
@@ -282,19 +340,20 @@ public static class MappingImport
                 {
                     using var input = open();
                     using var output = new FileStream(temporary, FileMode.Create, FileAccess.Write);
-                    input.CopyTo(output);
+                    ReadLimits.Copy(input, output, plan.Limits.MapFile, sourceName, plan.Budget, plan.Cancel);
                 }
                 File.Move(temporary, target, overwrite: true);
             }
+            catch (InvalidDataException ex) when (ReadLimits.LimitOf(ex) is { } limit)
+            {
+                // Only this file is left out.
+                DeleteTemporary(temporary);
+                plan.Ignored.Add(TooLarge(sourceName, limit));
+                continue;
+            }
             catch
             {
-                try
-                {
-                    File.Delete(temporary);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                }
+                DeleteTemporary(temporary);
                 throw;
             }
             copied++;
@@ -308,24 +367,51 @@ public static class MappingImport
             { Protected = locked, Converted = converted, Replaced = replaced, ResourceFiles = extras };
     }
 
+    private static void DeleteTemporary(string temporary)
+    {
+        try
+        {
+            File.Delete(temporary);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
     // The data files of an imported resource go in the project's resource folder, with their manifest lines.
     private static int CopyExtras(Plan plan, MapProject project)
     {
         if (plan.ExtraLines.Count == 0)
             return 0;
         string folder = Path.Combine(project.Folder, ResourceExtras.FolderName);
+        int copied = 0;
         foreach (var (relative, open) in plan.Extras)
         {
             string target = Path.Combine(folder, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             string temporary = target + ".tmp";
-            using (var input = open())
-            using (var output = new FileStream(temporary, FileMode.Create, FileAccess.Write))
-                input.CopyTo(output);
-            File.Move(temporary, target, overwrite: true);
+            try
+            {
+                using (var input = open())
+                using (var output = new FileStream(temporary, FileMode.Create, FileAccess.Write))
+                    ReadLimits.Copy(input, output, plan.Limits.ResourceFile, relative, plan.Budget, plan.Cancel);
+                File.Move(temporary, target, overwrite: true);
+            }
+            catch (InvalidDataException ex) when (ReadLimits.LimitOf(ex) is { } limit)
+            {
+                DeleteTemporary(temporary);
+                plan.Ignored.Add(TooLarge(relative, limit));
+                continue;
+            }
+            catch
+            {
+                DeleteTemporary(temporary);
+                throw;
+            }
+            copied++;
         }
         ResourceExtras.AddLines(project.Folder, plan.ExtraLines);
-        return plan.Extras.Count;
+        return copied;
     }
 
     // Reads what a resource's manifest declares besides its stream folder (ResourceExtras).
@@ -355,7 +441,8 @@ public static class MappingImport
             return;
         var files = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
             .Select(f => Path.GetRelativePath(root, f).Replace('\\', '/')).ToList();
-        AddResource(plan, File.ReadAllText(manifest), files, relative => () => File.OpenRead(Path.Combine(root, relative)));
+        AddResource(plan, plan.ReadText(File.OpenRead(manifest), Path.GetFileName(manifest)), files,
+            relative => () => File.OpenRead(Path.Combine(root, relative)));
     }
 
     private static bool ManifestIn(string folder, out string? manifest)
@@ -365,12 +452,12 @@ public static class MappingImport
     }
 
     // Reads a file by path relative to a folder (the images of a .ytd.xml...).
-    private static Func<string, byte[]?> Sibling(string directory) => relative =>
+    private static Func<string, byte[]?> Sibling(Plan plan, string directory) => relative =>
     {
         if (!IsSafeRelative(relative))
             return null;
         string sibling = Path.Combine(directory, relative);
-        return File.Exists(sibling) ? File.ReadAllBytes(sibling) : null;
+        return File.Exists(sibling) ? plan.ReadSmall(File.OpenRead(sibling), relative) : null;
     };
 
     // Loose files first; a folder without any (a downloaded mod: readme + .oiv) takes the packages inside it.
@@ -378,7 +465,7 @@ public static class MappingImport
     {
         var (files, duplicates) = FindFiles(folder, withXmlExports: true);
         foreach (var file in files)
-            plan.Add(Path.GetFileName(file), Path.GetRelativePath(folder, file), () => File.OpenRead(file), Sibling(Path.GetDirectoryName(file)!));
+            plan.Add(Path.GetFileName(file), Path.GetRelativePath(folder, file), () => File.OpenRead(file), Sibling(plan, Path.GetDirectoryName(file)!));
         plan.Duplicates.AddRange(duplicates);
         if (files.Count > 0)
         {
@@ -391,7 +478,7 @@ public static class MappingImport
 
     private static void AddPackageFolder(Plan plan, string folder)
     {
-        var package = ReadPackage(plan, File.ReadAllText(Path.Combine(folder, OivPackage.AssemblyFileName)));
+        var package = ReadPackage(plan, plan.ReadText(File.OpenRead(Path.Combine(folder, OivPackage.AssemblyFileName)), OivPackage.AssemblyFileName));
         string content = Path.GetFullPath(Path.Combine(folder, OivPackage.ContentFolderName)) + Path.DirectorySeparatorChar;
         foreach (var entry in package.Entries)
         {
@@ -424,10 +511,7 @@ public static class MappingImport
 
         if (entries.TryGetValue(OivPackage.AssemblyFileName, out var assembly))
         {
-            string xml;
-            using (var reader = new StreamReader(assembly.Open()))
-                xml = reader.ReadToEnd();
-            var package = ReadPackage(plan, xml);
+            var package = ReadPackage(plan, plan.ReadText(assembly.Open(), $"{archive} : {assembly.FullName}"));
             foreach (var item in package.Entries)
             {
                 if (entries.TryGetValue(OivPackage.NormalizePath($"{OivPackage.ContentFolderName}/{item.Source}"), out var file))
@@ -441,9 +525,7 @@ public static class MappingImport
         if (entries.Keys.Where(k => ResourceExtras.IsManifest(Path.GetFileName(k))).OrderBy(k => k.Count(c => c == '/')).FirstOrDefault() is { } manifestKey)
         {
             string root = manifestKey[..^Path.GetFileName(manifestKey).Length];
-            string manifestText;
-            using (var reader = new StreamReader(entries[manifestKey].Open()))
-                manifestText = reader.ReadToEnd();
+            string manifestText = plan.ReadText(entries[manifestKey].Open(), $"{archive} : {manifestKey}");
             var inside = entries.Keys.Where(k => k.StartsWith(root, StringComparison.OrdinalIgnoreCase) && !k.EndsWith('/'))
                 .Select(k => k[root.Length..]).ToList();
             AddResource(plan, manifestText, inside, relative => entries[OivPackage.NormalizePath(root + relative)].Open);
@@ -455,10 +537,7 @@ public static class MappingImport
             {
                 if (!IsSafeRelative(relative) || !entries.TryGetValue(OivPackage.NormalizePath(directory + relative), out var sibling))
                     return null;
-                using var input = sibling.Open();
-                using var bytes = new MemoryStream();
-                input.CopyTo(bytes);
-                return bytes.ToArray();
+                return plan.ReadSmall(sibling.Open(), $"{archive} : {sibling.FullName}");
             });
         }
     }
