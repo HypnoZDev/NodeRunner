@@ -29,6 +29,15 @@ public sealed class GameLinkHost : IDisposable
     private const int MaxRequest = 1 << 20;
     private static readonly TimeSpan ConnectedFor = TimeSpan.FromSeconds(2.5);
 
+    // The resource polls a few times a second with one request at a time: more than this is not the resource.
+    internal const int MaxClients = 16;
+    internal const int MaxCommands = 256;
+
+    // A whole request, read and answered, within this time (a half-sent one is dropped; the next poll works).
+    internal TimeSpan RequestTimeout { get; set; } = TimeSpan.FromSeconds(5);
+
+    private readonly ConcurrentDictionary<TcpClient, byte> _clients = new();
+
     private readonly ConcurrentQueue<JsonObject> _commands = new();
     private readonly object _lock = new();
     private TcpListener? _listener;
@@ -87,16 +96,34 @@ public sealed class GameLinkHost : IDisposable
         }
     }
 
+    // Stops listening and drops every request in progress; Start can be called again.
     public void Dispose()
     {
         _stop?.Cancel();
         _listener?.Stop();
         _listener = null;
+        foreach (var client in _clients.Keys)
+            client.Dispose();
+        _stop?.Dispose();
+        _stop = null;
+    }
+
+    internal int ActiveClients => _clients.Count;
+
+    internal int WaitingCommands => _commands.Count;
+
+    private void Enqueue(JsonObject command)
+    {
+        _commands.Enqueue(command);
+        // Nobody polls (server stopped): the oldest go rather than piling up.
+        while (_commands.Count > MaxCommands && _commands.TryDequeue(out _))
+        {
+        }
     }
 
     // Puts the player (on foot or in their vehicle) on the ground under a point, facing a heading in degrees.
     public void Teleport(int player, Vector3 position, float heading) =>
-        _commands.Enqueue(new JsonObject
+        Enqueue(new JsonObject
         {
             ["type"] = "teleport",
             ["player"] = player,
@@ -110,7 +137,7 @@ public sealed class GameLinkHost : IDisposable
     public void Restart(string resource)
     {
         if (FiveMResource.IsValidName(resource))
-            _commands.Enqueue(new JsonObject { ["type"] = "restart", ["resource"] = resource });
+            Enqueue(new JsonObject { ["type"] = "restart", ["resource"] = resource });
     }
 
     // What the game must show instead of the server's objects (GameLinkPreview.Items); sent once per revision, and again
@@ -143,34 +170,44 @@ public sealed class GameLinkHost : IDisposable
             {
                 return;
             }
-            _ = Task.Run(() => Serve(client), stop);
+            if (_clients.Count >= MaxClients || !_clients.TryAdd(client, 0))
+            {
+                client.Dispose();
+                continue;
+            }
+            _ = Task.Run(() => Serve(client, stop), CancellationToken.None);
         }
     }
 
-    private async Task Serve(TcpClient client)
+    private async Task Serve(TcpClient client, CancellationToken stop)
     {
-        using (client)
+        try
         {
-            try
-            {
-                client.ReceiveTimeout = client.SendTimeout = 3000;
-                var stream = client.GetStream();
-                var (status, body) = await Answer(stream);
-                byte[] content = Encoding.UTF8.GetBytes(body);
-                string head = $"HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {content.Length}\r\nConnection: close\r\n\r\n";
-                await stream.WriteAsync(Encoding.ASCII.GetBytes(head));
-                await stream.WriteAsync(content);
-            }
-            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException or InvalidOperationException)
-            {
-                // The resource polls again in a moment.
-            }
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            deadline.CancelAfter(RequestTimeout);
+            var cancel = deadline.Token;
+            var stream = client.GetStream();
+            var (status, body) = await Answer(stream, cancel);
+            byte[] content = Encoding.UTF8.GetBytes(body);
+            string head = $"HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {content.Length}\r\nConnection: close\r\n\r\n";
+            await stream.WriteAsync(Encoding.ASCII.GetBytes(head), cancel);
+            await stream.WriteAsync(content, cancel);
+        }
+        catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException or InvalidOperationException
+            or OperationCanceledException)
+        {
+            // Too slow, or the link stopped: the resource polls again in a moment.
+        }
+        finally
+        {
+            _clients.TryRemove(client, out _);
+            client.Dispose();
         }
     }
 
-    private async Task<(string Status, string Body)> Answer(NetworkStream stream)
+    private async Task<(string Status, string Body)> Answer(NetworkStream stream, CancellationToken cancel)
     {
-        var request = await ReadRequest(stream);
+        var request = await ReadRequest(stream, cancel);
         if (request is null)
             return ("400 Bad Request", "{}");
         var (line, headers, body) = request.Value;
@@ -199,14 +236,14 @@ public sealed class GameLinkHost : IDisposable
         return ("200 OK", new JsonObject { ["v"] = GameLinkResource.Version, ["commands"] = commands }.ToJsonString());
     }
 
-    private static async Task<(string Line, Dictionary<string, string> Headers, string Body)?> ReadRequest(NetworkStream stream)
+    private static async Task<(string Line, Dictionary<string, string> Headers, string Body)?> ReadRequest(NetworkStream stream, CancellationToken cancel)
     {
         var buffer = new byte[8192];
         var data = new MemoryStream();
         int headerEnd = -1;
         while (headerEnd < 0)
         {
-            int read = await stream.ReadAsync(buffer);
+            int read = await stream.ReadAsync(buffer, cancel);
             if (read <= 0 || data.Length + read > MaxRequest)
                 return null;
             data.Write(buffer, 0, read);
@@ -228,7 +265,7 @@ public sealed class GameLinkHost : IDisposable
         int bodyStart = headerEnd + 4;
         while (data.Length - bodyStart < length)
         {
-            int read = await stream.ReadAsync(buffer);
+            int read = await stream.ReadAsync(buffer, cancel);
             if (read <= 0)
                 return null;
             data.Write(buffer, 0, read);

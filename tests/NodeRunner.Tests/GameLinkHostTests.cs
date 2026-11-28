@@ -60,6 +60,82 @@ public class GameLinkHostTests
         Assert.False(host.IsConnected);
     }
 
+    private static async Task<bool> ClosedWithin(System.Net.Sockets.TcpClient client, int ms)
+    {
+        var buffer = new byte[64];
+        using var wait = new CancellationTokenSource(ms);
+        try
+        {
+            return await client.GetStream().ReadAsync(buffer, wait.Token) == 0;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+        catch (IOException)
+        {
+            return true;
+        }
+    }
+
+    private static async Task<HttpStatusCode> Poll(GameLinkHost host)
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+        var reply = await http.PostAsync($"http://127.0.0.1:{host.Port}{GameLinkHost.Route}", new StringContent(State));
+        return reply.StatusCode;
+    }
+
+    [Fact]
+    public async Task A_half_sent_request_expires_then_a_normal_poll_works()
+    {
+        using var host = new GameLinkHost { RequestTimeout = TimeSpan.FromMilliseconds(300) };
+        Assert.True(host.Start(0));
+        using var slow = new System.Net.Sockets.TcpClient("127.0.0.1", host.Port);
+        await slow.GetStream().WriteAsync(Encoding.ASCII.GetBytes("POST /link HTTP/1.1\r\nContent-Length: 50\r\n\r\n{\"pla"));
+
+        Assert.True(await ClosedWithin(slow, 3000));
+        Assert.Equal(HttpStatusCode.OK, await Poll(host));
+        Assert.True(host.IsConnected);
+    }
+
+    [Fact]
+    public async Task Too_many_open_requests_are_turned_away_and_stopping_drops_them_all()
+    {
+        using var host = new GameLinkHost { RequestTimeout = TimeSpan.FromSeconds(30) };
+        Assert.True(host.Start(0));
+        var idle = Enumerable.Range(0, GameLinkHost.MaxClients).Select(_ => new System.Net.Sockets.TcpClient("127.0.0.1", host.Port)).ToList();
+        try
+        {
+            SpinWait.SpinUntil(() => host.ActiveClients == GameLinkHost.MaxClients, 3000);
+            using var extra = new System.Net.Sockets.TcpClient("127.0.0.1", host.Port);
+            Assert.True(await ClosedWithin(extra, 3000));
+            Assert.False(await ClosedWithin(idle[0], 200));
+
+            host.Dispose();
+            foreach (var client in idle)
+                Assert.True(await ClosedWithin(client, 3000));
+            SpinWait.SpinUntil(() => host.ActiveClients == 0, 3000);
+            Assert.Equal(0, host.ActiveClients);
+
+            // Started again (the window reopened): polls work.
+            Assert.True(host.Start(0));
+            Assert.Equal(HttpStatusCode.OK, await Poll(host));
+        }
+        finally
+        {
+            idle.ForEach(c => c.Dispose());
+        }
+    }
+
+    [Fact]
+    public void Commands_nobody_takes_do_not_pile_up()
+    {
+        using var host = new GameLinkHost();
+        for (int i = 0; i < GameLinkHost.MaxCommands + 50; i++)
+            host.Teleport(1, new Vector3(i, 0f, 0f), 0f);
+        Assert.Equal(GameLinkHost.MaxCommands, host.WaitingCommands);
+    }
+
     [Fact]
     public void Game_and_editor_angles_match()
     {
