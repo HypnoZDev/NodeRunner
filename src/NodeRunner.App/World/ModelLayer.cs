@@ -19,6 +19,10 @@ internal sealed class ModelLayer : IDisposable
 
     private const float RebuildDistance = 15f;
     private const int MaxPendingReads = 32;
+    // Requests waiting in the queue, those no longer wanted included (each thread skips them quickly).
+    private const int MaxQueuedRequests = 256;
+    // Closing waits this long for the reading threads to finish the model in hand.
+    private static readonly TimeSpan StopWait = TimeSpan.FromSeconds(3);
     private const int MaxUploadsPerFrame = 64;
     private const double UnusedModelLifetime = 15.0;
     // Over the video memory budget: models out of the list to draw are released sooner.
@@ -32,8 +36,9 @@ internal sealed class ModelLayer : IDisposable
     private readonly Dictionary<TextureKey, SharedTexture> _textures = new();
     // Keys of _textures, read by the reading threads (a texture already on the GPU is not read again).
     private readonly ConcurrentDictionary<TextureKey, byte> _texturesOnGpu = new();
-    private readonly Channel<(ModelLocation Location, int Generation, Vector3 BoundsMin, Vector3 BoundsMax)> _requests =
-        Channel.CreateUnbounded<(ModelLocation, int, Vector3, Vector3)>();
+    private readonly Channel<(ModelSlot Slot, int Ticket, int Generation, Vector3 BoundsMin, Vector3 BoundsMax)> _requests =
+        Channel.CreateUnbounded<(ModelSlot, int, int, Vector3, Vector3)>();
+    private readonly Task[] _readers;
     private readonly ConcurrentQueue<LoadedModel> _results = new();
     private readonly CancellationTokenSource _stop = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -60,9 +65,16 @@ internal sealed class ModelLayer : IDisposable
     {
         // A few reading threads, leaving cores for drawing and the other layers.
         int threads = Math.Clamp(Environment.ProcessorCount / 3, 2, 4);
+        _readers = new Task[threads];
         for (int i = 0; i < threads; i++)
-            Task.Run(ReadModelsInBackground);
+            _readers[i] = Task.Run(ReadModelsInBackground);
     }
+
+    // Tests: called by a reading thread once a model is on the GPU, before it is handed over, and the results thrown
+    // away there (their map or their request was no longer current).
+    internal Action<ModelLocation>? Prepared { get; init; }
+    internal int DroppedResults => _droppedResults;
+    private int _droppedResults;
 
     // The state of a model file, shared by the objects using it: each keeps its slot, so drawing looks nothing up.
     private sealed class ModelSlot(ModelLocation location)
@@ -76,6 +88,9 @@ internal sealed class ModelLayer : IDisposable
 
         // Asked from the reading threads, not arrived yet.
         public bool Pending;
+
+        // Number of the current request: a reading thread skips an older one (no longer wanted).
+        public int Ticket;
 
         // No longer in _slots: an object still holding it takes the current one.
         public bool Released;
@@ -258,6 +273,7 @@ internal sealed class ModelLayer : IDisposable
             {
                 _visible = finished.Result;
                 _castersVersion++;
+                DropUnwantedRequests();
             }
             else
             {
@@ -712,14 +728,42 @@ internal sealed class ModelLayer : IDisposable
     private void Request(VisibleEntity entity)
     {
         var slot = SlotOf(entity, _clock.Elapsed.TotalSeconds);
-        if (slot.Loaded || slot.Pending)
+        if (slot.Loaded || slot.Pending || _requests.Reader.Count >= MaxQueuedRequests)
             return;
+        var archetype = _library?.GetArchetype(entity.Entity.ArchetypeHash);
+        int ticket = Volatile.Read(ref slot.Ticket) + 1;
+        Volatile.Write(ref slot.Ticket, ticket);
+        if (!_requests.Writer.TryWrite((slot, ticket, _generation, archetype?.BoundsMin ?? Vector3.Zero, archetype?.BoundsMax ?? Vector3.Zero)))
+            return; // Closing.
         slot.Pending = true;
         _pendingCount++;
-        var location = slot.Location;
-        var archetype = _library?.GetArchetype(entity.Entity.ArchetypeHash);
-        _requests.Writer.TryWrite((location, _generation, archetype?.BoundsMin ?? Vector3.Zero, archetype?.BoundsMax ?? Vector3.Zero));
     }
+
+    // After the camera moved: the models still on their way but no longer near are not read (those near go first).
+    private void DropUnwantedRequests()
+    {
+        if (_pendingCount == 0)
+            return;
+        var wanted = new HashSet<ModelLocation>();
+        foreach (var entity in _visible)
+        {
+            wanted.Add(entity.Location);
+            for (var fallback = entity.Fallback; fallback is not null; fallback = fallback.Fallback)
+                wanted.Add(fallback.Location);
+        }
+        foreach (var slot in _slots.Values)
+        {
+            if (!slot.Pending || wanted.Contains(slot.Location))
+                continue;
+            Volatile.Write(ref slot.Ticket, slot.Ticket + 1);
+            slot.Pending = false;
+            _pendingCount--;
+        }
+    }
+
+    // A result made for a map or a request no longer current: its GPU resources are released at once.
+    private bool Outdated(ModelSlot slot, int ticket, int generation) =>
+        generation != _generation || Volatile.Read(ref slot.Ticket) != ticket || _stop.IsCancellationRequested;
 
     // Only puts in place what the reading threads already sent to the GPU: cheap, the frame doesn't stutter.
     private void UploadArrivedModels(ModelRenderer renderer)
@@ -871,10 +915,11 @@ internal sealed class ModelLayer : IDisposable
     {
         try
         {
-            await foreach (var (location, generation, boundsMin, boundsMax) in _requests.Reader.ReadAllAsync(_stop.Token))
+            await foreach (var (slot, ticket, generation, boundsMin, boundsMax) in _requests.Reader.ReadAllAsync(_stop.Token))
             {
+                var location = slot.Location;
                 var (reader, resolver, renderer) = (_reader, _resolver, _renderer);
-                if (generation != _generation || reader is null || renderer is null)
+                if (Outdated(slot, ticket, generation) || reader is null || renderer is null)
                     continue;
                 var errors = new List<string>();
                 PreparedModel? prepared = null;
@@ -893,6 +938,8 @@ internal sealed class ModelLayer : IDisposable
                         // Locked by FiveM's Asset Escrow: never decrypted, its archetype's box stands in for it.
                         model = ProtectedBox(location.ModelHash, boundsMin, boundsMax);
                     }
+                    if (Outdated(slot, ticket, generation))
+                        continue; // Nothing on the GPU yet.
                     TextureKey?[][] keys = [];
                     if (model is not null && (prepared = renderer.Prepare(model, _rayGeometry)) is not null && resolver is not null)
                     {
@@ -911,7 +958,15 @@ internal sealed class ModelLayer : IDisposable
                             }
                         }
                     }
-                    _results.Enqueue(new LoadedModel(location, generation, prepared, keys, created, errors));
+                    var loaded = new LoadedModel(location, generation, prepared, keys, created, errors);
+                    Prepared?.Invoke(location);
+                    if (Outdated(slot, ticket, generation))
+                    {
+                        loaded.Dispose();
+                        Interlocked.Increment(ref _droppedResults);
+                        continue;
+                    }
+                    _results.Enqueue(loaded);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -923,7 +978,8 @@ internal sealed class ModelLayer : IDisposable
                     errors.Add($"{Path.GetFileName(location.Path)} : {ex.Message}");
                     if (ex is not (InvalidDataException or IOException))
                         Diagnostics.ErrorLog.Add(L($"Modèle {Path.GetFileName(location.Path)}"), ex);
-                    _results.Enqueue(new LoadedModel(location, generation, null, [], [], errors));
+                    if (!Outdated(slot, ticket, generation))
+                        _results.Enqueue(new LoadedModel(location, generation, null, [], [], errors));
                 }
             }
         }
@@ -963,10 +1019,19 @@ internal sealed class ModelLayer : IDisposable
         _errorSet.Clear();
     }
 
+    // Stops the reading threads and waits for the model each one has in hand (a few seconds at most, the window is
+    // closing), then releases everything they made: before the renderer and the archives go.
     public void Dispose()
     {
         _stop.Cancel();
         _requests.Writer.TryComplete();
+        try
+        {
+            Task.WaitAll(_readers, StopWait);
+        }
+        catch (AggregateException)
+        {
+        }
         Clear();
     }
 }

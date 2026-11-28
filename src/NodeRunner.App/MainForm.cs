@@ -230,6 +230,8 @@ internal sealed unsafe partial class MainForm : Form
         _state.Play.Stop(_state.Camera);
         ReleaseMouse();
         SaveCamera();
+        // Its reading threads use the archives and the renderer: stopped first.
+        _modelLayer.Dispose();
         _state.World.Dispose();
         _state.Sound.Dispose();
         _pathNodeLayer.Dispose();
@@ -246,7 +248,6 @@ internal sealed unsafe partial class MainForm : Form
         _lodLightLayer.Dispose();
         _audioZoneLayer.Dispose();
         DisposeCollisionPreview();
-        _modelLayer.Dispose();
         _state.Viewer.Dispose();
         _state.WorkshopViewer.Dispose();
         _state.PedViewer.Dispose();
