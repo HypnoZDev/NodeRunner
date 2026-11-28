@@ -18,12 +18,12 @@ public class OnlineRelayTests
     [InlineData("NRS-ABCDE", null)]
     public void Codes_are_told_from_addresses(string text, string? code) => Assert.Equal(code, OnlineSession.ParseCode(text));
 
-    // Against a running relay: NODERUNNER_RELAY=ws://127.0.0.1:8787 (relay folder: npx wrangler dev). Skipped without it.
-    [Fact]
+    // Against a running relay: NODERUNNER_RELAY=ws://127.0.0.1:8787 (relay folder: npx wrangler dev).
+    [RelayFact]
     public void A_session_through_the_relay_survives_drops_of_the_guest_and_of_the_host()
     {
-        if (Environment.GetEnvironmentVariable("NODERUNNER_RELAY") is not { Length: > 0 } relay)
-            return;
+        string relay = RelayFactAttribute.Relay
+            ?? throw new InvalidOperationException("NODERUNNER_RELAY_REQUIRED is set but NODERUNNER_RELAY gives no relay address.");
 
         // A project bigger than one relay message.
         var zip = new byte[700_000];
@@ -89,5 +89,18 @@ public class OnlineRelayTests
                 s.Update();
             Thread.Sleep(5);
         }
+    }
+}
+
+// Skipped (and reported so) without a relay address, unless NODERUNNER_RELAY_REQUIRED says the run must use one: the
+// test then fails at once.
+public sealed class RelayFactAttribute : FactAttribute
+{
+    public static string? Relay => Environment.GetEnvironmentVariable("NODERUNNER_RELAY") is { Length: > 0 } relay ? relay : null;
+
+    public RelayFactAttribute()
+    {
+        if (Relay is null && Environment.GetEnvironmentVariable("NODERUNNER_RELAY_REQUIRED") is not { Length: > 0 })
+            Skip = "No relay: set NODERUNNER_RELAY=ws://127.0.0.1:8787 with the relay running (npx wrangler dev).";
     }
 }

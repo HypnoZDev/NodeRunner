@@ -94,6 +94,8 @@ public class GameLinkHostTests
         await slow.GetStream().WriteAsync(Encoding.ASCII.GetBytes("POST /link HTTP/1.1\r\nContent-Length: 50\r\n\r\n{\"pla"));
 
         Assert.True(await ClosedWithin(slow, 3000));
+        // The usual delay for the poll that follows: on a loaded machine it can take more than 300 ms to arrive.
+        host.RequestTimeout = TimeSpan.FromSeconds(5);
         Assert.Equal(HttpStatusCode.OK, await Poll(host));
         Assert.True(host.IsConnected);
     }

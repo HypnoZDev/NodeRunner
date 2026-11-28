@@ -32,4 +32,102 @@ jobs:
         run: dotnet build NodeRunner.sln -c Release --no-restore
 
       - name: Test
-        run: dotnet test tests/NodeRunner.Tests/NodeRunner.Tests.csproj -c Release --no-build --logger "console;verbosity=normal"
+        run: >
+          dotnet test tests/NodeRunner.Tests/NodeRunner.Tests.csproj -c Release --no-build
+          --logger "console;verbosity=normal" --logger "trx;LogFileName=tests.trx"
+          --collect:"XPlat Code Coverage" --results-directory TestResults
+
+      - name: Coverage by assembly
+        if: always()
+        shell: pwsh
+        run: ./build/coverage-summary.ps1 TestResults
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: TestResults
+          retention-days: 14
+
+  # The Online relay run locally (no Cloudflare account), and the reconnection scenario played against it.
+  relay:
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: relay/.nvmrc
+          cache: npm
+          cache-dependency-path: relay/package-lock.json
+
+      - name: Install the relay from its lock file
+        working-directory: relay
+        run: npm ci
+
+      - name: Package the relay without deploying it
+        working-directory: relay
+        run: npx wrangler deploy --dry-run --outdir dist
+
+      - name: Start the relay
+        shell: pwsh
+        working-directory: relay
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          Start-Process -FilePath "cmd.exe" -ArgumentList "/c", "npx wrangler dev --ip 127.0.0.1 --port 8787 > ..\relay-dev.log 2>&1" -WindowStyle Hidden
+          $deadline = (Get-Date).AddSeconds(90)
+          while ((Get-Date) -lt $deadline) {
+            try { $client = [System.Net.Sockets.TcpClient]::new("127.0.0.1", 8787); $client.Dispose(); Write-Host "relay listening"; exit 0 } catch { Start-Sleep -Seconds 1 }
+          }
+          Get-Content ..\relay-dev.log
+          throw "the relay did not start"
+
+      - name: Session through the relay
+        env:
+          NODERUNNER_RELAY: ws://127.0.0.1:8787
+          NODERUNNER_RELAY_REQUIRED: "1"
+        run: >
+          dotnet test tests/NodeRunner.Tests/NodeRunner.Tests.csproj -c Release
+          --filter "FullyQualifiedName~OnlineRelayTests"
+          --logger "console;verbosity=normal" --logger "trx;LogFileName=relay.trx" --results-directory RelayResults
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: relay-results
+          path: |
+            RelayResults
+            relay-dev.log
+          retention-days: 14
+
+  # The ZIP that releases ship, made in a throwaway folder and installed by the updater over an older version.
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Publish the portable ZIP
+        shell: pwsh
+        run: ./build/publish.ps1 -SkipTests -OutputRoot "$env:RUNNER_TEMP/package"
+
+      - name: Install it with the updater
+        shell: pwsh
+        env:
+          NODERUNNER_PACKAGE_REQUIRED: "1"
+        run: |
+          $env:NODERUNNER_PACKAGE_ZIP = (Get-ChildItem "$env:RUNNER_TEMP/package" -Filter "NodeRunner-*-win-x64.zip").FullName
+          dotnet test tests/NodeRunner.Tests/NodeRunner.Tests.csproj -c Release --filter "FullyQualifiedName~PublishedPackageTests" --logger "console;verbosity=normal"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
