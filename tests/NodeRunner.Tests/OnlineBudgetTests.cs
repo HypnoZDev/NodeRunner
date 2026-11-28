@@ -99,7 +99,7 @@ public class OnlineBudgetTests : IDisposable
             zip.CreateEntry("projet.json").Open().Dispose();
             var block = new byte[1 << 20];
             new Random(2).NextBytes(block);
-            for (int i = 0; i < 64; i++)
+            for (int i = 0; i < 256; i++)
             {
                 using var entry = zip.CreateEntry($"stream/{i}.ybn", CompressionLevel.NoCompression).Open();
                 entry.Write(block);
@@ -107,7 +107,10 @@ public class OnlineBudgetTests : IDisposable
         }
         using var cancel = new CancellationTokenSource();
         var task = Task.Run(() => SnapshotFolders.Put(_online, "Projet", memory.ToArray(), 1L << 30, 1000, cancel: cancel.Token));
-        cancel.CancelAfter(5);
+        // Stopped in the middle: once the first files are written.
+        SpinWait.SpinUntil(() => Directory.Exists(_online) && Directory.EnumerateDirectories(_online, ".incoming-*")
+            .Any(d => Directory.Exists(Path.Combine(d, "stream")) && Directory.EnumerateFiles(Path.Combine(d, "stream")).Skip(2).Any()), 10_000);
+        cancel.Cancel();
 
         Assert.ThrowsAny<OperationCanceledException>(() => task.GetAwaiter().GetResult());
         // The half-extracted folder may still be held a moment (antivirus): it goes at the next reception.
