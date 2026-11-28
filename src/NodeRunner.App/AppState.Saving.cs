@@ -199,12 +199,31 @@ internal sealed partial class AppState
     // Writes occlusion.json and the changed occluder map files into the stream folder (files no longer changed are removed).
     private void SaveOccluderEdits(string stream, MapFileSaver.Report report)
     {
-        if (Project is not { } project)
-            return;
-        var edits = OccluderEdits;
-        int errors = report.Errors.Count;
         // Occluder map files and occlusion.json change together or not at all.
         var batch = new FileBatch();
+        if (PlanOccluderEdits(stream, report, batch) is not { } planned)
+            return;
+        try
+        {
+            batch.Commit();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            report.Errors.Add($"{OccluderEdits.FileName} : {ex.Message}");
+            return;
+        }
+        report.Saved.AddRange(planned.Written);
+        OccluderMaps.MarkSaved(planned.Edits);
+        World.OccluderFileNames = planned.Written.ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    // What SaveOccluderEdits writes, added to batch; null when a file could not be built (reported).
+    private (List<string> Written, OccluderEdits Edits)? PlanOccluderEdits(string stream, MapFileSaver.Report report, FileBatch batch)
+    {
+        if (Project is not { } project)
+            return null;
+        var edits = OccluderEdits;
+        int errors = report.Errors.Count;
         // The project's own version of a game's occluder file (from an imported mapping) is kept before being written over.
         foreach (var changed in OccluderMaps.Get(World).Where(f => f.Source is not null && f.HasChanges))
         {
@@ -214,7 +233,7 @@ internal sealed partial class AppState
         }
         var written = OccluderFileSaver.Plan(World, [], OccluderFileName, stream, report, batch);
         if (report.Errors.Count > errors)
-            return;
+            return null;
         foreach (var old in OccluderMaps.Saved.StreamFileNames.Except(written, StringComparer.OrdinalIgnoreCase))
         {
             // No change left: the project's own version comes back, or the game's file is used again.
@@ -229,18 +248,7 @@ internal sealed partial class AppState
             batch.Delete(file);
         else
             batch.WriteText(file, edits.ToJson());
-        try
-        {
-            batch.Commit();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            report.Errors.Add($"{OccluderEdits.FileName} : {ex.Message}");
-            return;
-        }
-        report.Saved.AddRange(written);
-        OccluderMaps.MarkSaved(edits);
-        World.OccluderFileNames = written.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return (written, edits);
     }
 
     // Collision changes not written to the project yet.
@@ -273,11 +281,28 @@ internal sealed partial class AppState
     // Writes collisions.json and the changed .ybn files into the stream folder (files no longer changed are removed).
     private void SaveCollisionEdits(string stream, MapFileSaver.Report report)
     {
-        if (Project is not { } project)
-            return;
-        string file = Path.Combine(project.Folder, CollisionEditsFileName);
         // The .ybn files and collisions.json change together or not at all.
         var batch = new FileBatch();
+        if (PlanCollisionEdits(stream, report, batch) is not { } names)
+            return;
+        try
+        {
+            batch.Commit();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            report.Errors.Add($"{CollisionEditsFileName} : {ex.Message}");
+            return;
+        }
+        report.Saved.AddRange(names);
+    }
+
+    // What SaveCollisionEdits writes, added to batch: the .ybn names; null when a file could not be built (reported).
+    private List<string>? PlanCollisionEdits(string stream, MapFileSaver.Report report, FileBatch batch)
+    {
+        if (Project is not { } project)
+            return null;
+        string file = Path.Combine(project.Folder, CollisionEditsFileName);
         try
         {
             if (File.Exists(file))
@@ -291,26 +316,65 @@ internal sealed partial class AppState
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
         {
             report.Errors.Add($"{CollisionEditsFileName} : {ex.Message}");
-            return;
+            return null;
         }
         int errors = report.Errors.Count;
         var names = CollisionFileSaver.Plan(World, CollisionEdits, [], stream, report, batch);
         if (report.Errors.Count > errors)
-            return;
+            return null;
         if (CollisionEdits.Files.Count == 0)
             batch.Delete(file);
         else
             batch.WriteText(file, CollisionEdits.ToJson());
-        try
+        return names;
+    }
+
+    // Everything Ctrl+S would write now, gathered in a batch without touching the project (the rescue copy, when the
+    // changes cannot be replayed one by one). Null when a file could not be built (reported) or without a project.
+    internal FileBatch? PlanRescue(string work, MapFileSaver.Report report)
+    {
+        if (SaveFolder is not { } folder || Project is null)
+            return null;
+        var batch = new FileBatch();
+        int errors = report.Errors.Count;
+        int part = 0;
+        // The writers that only write into a folder do it in a work folder; their files are then taken into the batch.
+        void Take(string written, string target)
         {
-            batch.Commit();
+            if (!Directory.Exists(written))
+                return;
+            foreach (var file in Directory.EnumerateFiles(written, "*", SearchOption.AllDirectories))
+            {
+                if (!file.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+                    batch.Write(Path.Combine(target, Path.GetRelativePath(written, file)), File.ReadAllBytes(file));
+            }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        string Next() => Path.Combine(work, (part++).ToString());
+
+        foreach (var group in MapsToSave.GroupBy(SaveOwner))
         {
-            report.Errors.Add($"{CollisionEditsFileName} : {ex.Message}");
-            return;
+            string written = Next();
+            var saved = MapFileSaver.Save(World, group, written, markSaved: false);
+            report.Errors.AddRange(saved.Errors);
+            Take(written, group.Key?.StreamFolder ?? folder);
         }
-        report.Saved.AddRange(names);
+        string roads = Next();
+        PathFileSaver.Save(World, PathAreasToSave, roads, report, markSaved: false);
+        Take(roads, folder);
+        string scenarios = Next();
+        ScenarioFileSaver.Save(World, ScenarioRegionsToSave, scenarios, report, markSaved: false);
+        Take(scenarios, folder);
+        foreach (var group in InteriorFilesToSave.GroupBy(ExtraProjectOfFile))
+        {
+            string written = Next();
+            InteriorFileSaver.Save(World, group, written, report);
+            Take(written, group.Key?.StreamFolder ?? folder);
+        }
+        if (CollisionsPending)
+            PlanCollisionEdits(folder, report, batch);
+        if (OccludersPending)
+            PlanOccluderEdits(folder, report, batch);
+        return report.Errors.Count > errors ? null : batch;
     }
 
     // The .ybn files saved before whose changes were all undone: a file of the imported mapping gets its first version

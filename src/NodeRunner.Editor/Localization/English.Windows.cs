@@ -785,6 +785,16 @@ public static partial class English
         ("{0} modification(s) sur {1} reprise(s) : voir État > problèmes", "{0} of {1} change(s) brought back: see Status > problems"),
         ("Modification {0} non reprise : {1}", "Change {0} not brought back: {1}"),
         ("Écriture impossible ({0}) : {1}", "Cannot write ({0}): {1}"),
+        ("Copie impossible : {0}", "Copy not possible: {0}"),
+        ("Fichiers non remis dans le projet : {0}", "Files not put back into the project: {0}"),
+        ("Une copie de secours du {0} contient les fichiers du projet tels qu'ils étaient ({1}) :\n\n",
+            "A rescue copy from {0} holds the project's files as they were ({1}):\n\n"),
+        ("\n\nLes remettre dans le projet ? Les fichiers remplacés sont gardés dans data\\secours. (Non = la copie de secours est supprimée)",
+            "\n\nPut them back into the project? The files replaced are kept in data\\secours. (No = the rescue copy is deleted)"),
+        ("{0} fichier(s) remis dans le projet depuis la copie de secours : la carte se recharge",
+            "{0} file(s) put back into the project from the rescue copy: the map is loading again"),
+        ("La copie de secours n'a pas pu être remise dans le projet : voir État > problèmes (elle est gardée)",
+            "The rescue copy could not be put back into the project: see Status > problems (it is kept)"),
 
         // Application messages (selection, editing, saving)
         ("Enregistrement", "Saving"),

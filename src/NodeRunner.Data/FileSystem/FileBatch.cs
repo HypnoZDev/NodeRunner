@@ -38,9 +38,112 @@ public sealed class FileBatch
         _steps.Add(step);
     }
 
+    // --- Kept for later (rescue copy): the steps and the new contents in a folder, applied by another session ---
+
+    private const string ListFileName = "batch.txt";
+
+    // Writes the batch into folder (replaced as a whole: a half-written batch is never left as the folder). Header: a
+    // line read back by Load (what the batch is for).
+    public void Store(string folder, string header)
+    {
+        string full = Path.GetFullPath(folder);
+        string partial = full + ".tmp";
+        string previous = full + ".old";
+        if (Directory.Exists(partial))
+            Directory.Delete(partial, recursive: true);
+        Directory.CreateDirectory(partial);
+        var lines = new List<string> { header };
+        for (int i = 0; i < _steps.Count; i++)
+        {
+            var step = _steps[i];
+            switch (step.Kind)
+            {
+                case Kind.Write:
+                    File.WriteAllBytes(Path.Combine(partial, $"{i}.bin"), step.Bytes!);
+                    lines.Add($"W|{step.Target}|{i}.bin");
+                    break;
+                case Kind.Delete:
+                    lines.Add($"D|{step.Target}");
+                    break;
+                case Kind.Move:
+                    lines.Add($"M|{step.Target}|{step.From}");
+                    break;
+                case Kind.CopyIfMissing:
+                    lines.Add($"C|{step.Target}|{step.From}");
+                    break;
+            }
+        }
+        using (var stream = new FileStream(Path.Combine(partial, ListFileName), FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            stream.Write(new UTF8Encoding(false).GetBytes(string.Join("\n", lines)));
+            stream.Flush(flushToDisk: true);
+        }
+        if (Directory.Exists(previous))
+            Directory.Delete(previous, recursive: true);
+        if (Directory.Exists(full))
+            Directory.Move(full, previous);
+        Directory.Move(partial, full);
+        if (Directory.Exists(previous))
+            Directory.Delete(previous, recursive: true);
+    }
+
+    // The folder written by Store (or the previous one, when a Store stopped before putting the new one in place); null
+    // when there is none. Throws InvalidDataException when it is damaged.
+    public static FileBatch? Load(string folder, out string header)
+    {
+        header = "";
+        string full = Path.GetFullPath(folder);
+        if (!File.Exists(Path.Combine(full, ListFileName)))
+            full += ".old";
+        string list = Path.Combine(full, ListFileName);
+        if (!File.Exists(list))
+            return null;
+        var lines = File.ReadAllText(list).Split('\n');
+        header = lines[0];
+        var batch = new FileBatch();
+        foreach (var line in lines.Skip(1))
+        {
+            var parts = line.Split('|');
+            if (parts.Length < 2 || !Path.IsPathFullyQualified(parts[1]))
+                throw new InvalidDataException(line);
+            switch (parts[0])
+            {
+                case "W" when parts.Length == 3 && File.Exists(Path.Combine(full, parts[2])):
+                    batch.Write(parts[1], File.ReadAllBytes(Path.Combine(full, parts[2])));
+                    break;
+                case "D" when parts.Length == 2:
+                    batch.Delete(parts[1]);
+                    break;
+                case "M" when parts.Length == 3 && Path.IsPathFullyQualified(parts[2]):
+                    batch.MoveOver(parts[2], parts[1]);
+                    break;
+                case "C" when parts.Length == 3 && Path.IsPathFullyQualified(parts[2]):
+                    batch.CopyIfMissing(parts[2], parts[1]);
+                    break;
+                default:
+                    throw new InvalidDataException(line);
+            }
+        }
+        return batch;
+    }
+
+    public static void Remove(string folder)
+    {
+        string full = Path.GetFullPath(folder);
+        foreach (var path in new[] { full, full + ".old", full + ".tmp" })
+        {
+            if (Directory.Exists(path))
+                Directory.Delete(path, recursive: true);
+        }
+    }
+
+    public static bool Exists(string folder) =>
+        File.Exists(Path.Combine(folder, ListFileName)) || File.Exists(Path.Combine(folder + ".old", ListFileName));
+
     // Applies every step, or none: on failure, throws the error once all that was changed is back as it was. When even
     // that fails, the IOException says which files and where their previous content is (TargetName.nrbak).
-    public void Commit()
+    // keepPrevious: a folder where the files replaced or removed are kept (numbered), instead of being thrown away.
+    public void Commit(string? keepPrevious = null)
     {
         var staged = new List<string>();
         var done = new List<(Step Step, string? Backup, bool Placed)>();
@@ -103,6 +206,23 @@ public sealed class FileBatch
             if (left.Count > 0)
                 throw new IOException($"{ex.Message} ; {string.Join(", ", left)}", ex);
             throw;
+        }
+        if (keepPrevious is not null)
+        {
+            int n = 0;
+            foreach (var backup in done.Select(d => d.Backup).OfType<string>())
+            {
+                try
+                {
+                    Directory.CreateDirectory(keepPrevious);
+                    File.Move(backup, Path.Combine(keepPrevious, $"{++n}-{Path.GetFileNameWithoutExtension(backup)}"), overwrite: true);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Left beside the file, as TargetName.nrbak.
+                }
+            }
+            return;
         }
         DeleteQuietly(done.Select(d => d.Backup).OfType<string>());
     }

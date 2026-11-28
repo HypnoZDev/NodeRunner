@@ -409,6 +409,9 @@ internal sealed unsafe partial class MainForm : Form
                 text += L($"\n\nLes modifications du projet « {_state.Project.Name} » ({count}) ont été enregistrées.");
             else
                 text += L($"\n\nLes modifications ({count}) n'ont pas pu être enregistrées.");
+            // Not saved: the rescue copy is written now and kept, to be offered after the restart.
+            if (_state.History.HasUnsavedChanges)
+                _state.Backup.WriteNow();
         }
         MessageBox.Show(this, text, Program.Name, MessageBoxButtons.OK, MessageBoxIcon.Error);
         Application.Restart();
@@ -582,7 +585,9 @@ internal sealed unsafe partial class MainForm : Form
         if (!e.Cancel)
         {
             _state.Online.Leave();
-            _state.Backup.Discard(); // Saved, or given up on purpose.
+            // Saved, or given up on purpose; kept when the graphics card was lost and the changes could not be saved.
+            if (!_deviceLost || !_state.History.HasUnsavedChanges)
+                _state.Backup.Discard();
         }
     }
 
@@ -609,10 +614,15 @@ internal sealed unsafe partial class MainForm : Form
         string where = _state.Project is { } project ? L($"du projet « {project.Name} »") : L("faites sans projet");
         var list = found.Descriptions.Take(8).Select(d => $"  • {d}");
         string more = found.Descriptions.Count > 8 ? L($"\n  ... et {found.Descriptions.Count - 8} autre(s)") : "";
+        string content = found.Snapshot is null
+            ? L($"Une copie de secours du {found.Date:dd/MM/yyyy à HH:mm} en contient {found.Count} :\n\n")
+            : L($"Une copie de secours du {found.Date:dd/MM/yyyy à HH:mm} contient les fichiers du projet tels qu'ils étaient ({found.Count}) :\n\n");
+        string question = found.Snapshot is null
+            ? L("\n\nLes reprendre ? (Non = la copie de secours est supprimée)")
+            : L("\n\nLes remettre dans le projet ? Les fichiers remplacés sont gardés dans data\\secours. (Non = la copie de secours est supprimée)");
         var answer = MessageBox.Show(this,
             L($"Des modifications {where} n'ont pas été enregistrées (NodeRunner s'est peut-être fermé brusquement).\n")
-            + L($"Une copie de secours du {found.Date:dd/MM/yyyy à HH:mm} en contient {found.Messages.Count} :\n\n")
-            + string.Join("\n", list) + more + L("\n\nLes reprendre ? (Non = la copie de secours est supprimée)"),
+            + content + string.Join("\n", list) + more + question,
             Program.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Question);
         if (answer != DialogResult.Yes)
         {
@@ -620,9 +630,16 @@ internal sealed unsafe partial class MainForm : Form
             return;
         }
         int applied = _state.Backup.Restore();
-        _state.Notify(applied == found.Messages.Count
+        if (found.Snapshot is not null)
+        {
+            _state.Notify(applied > 0
+                ? L($"{applied} fichier(s) remis dans le projet depuis la copie de secours : la carte se recharge")
+                : L("La copie de secours n'a pas pu être remise dans le projet : voir État > problèmes (elle est gardée)"), warning: applied == 0);
+            return;
+        }
+        _state.Notify(applied == found.Count
             ? L($"{applied} modification(s) reprise(s) de la copie de secours (pas encore enregistrées : Ctrl+S)")
-            : L($"{applied} modification(s) sur {found.Messages.Count} reprise(s) : voir État > problèmes"), warning: applied < found.Messages.Count);
+            : L($"{applied} modification(s) sur {found.Count} reprise(s) : voir État > problèmes"), warning: applied < found.Count);
     }
 
     private void BrowseForGameFolder()

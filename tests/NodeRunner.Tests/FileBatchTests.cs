@@ -104,7 +104,7 @@ public class FileBatchTests : IDisposable
         batch.WriteText(_json, "json v2");
 
         using (File.Open(_json, FileMode.Open, FileAccess.Read, FileShare.None))
-            Assert.ThrowsAny<IOException>(batch.Commit);
+            Assert.ThrowsAny<IOException>(() => batch.Commit());
 
         Assert.Equal("own edited", Read("stream/own.ybn"));
         Assert.Equal("own first", Read("originaux/own.ybn"));
@@ -141,6 +141,134 @@ public class FileBatchTests : IDisposable
     private void Write(string relative, string text)
     {
         string path = Path.Combine(_root, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
+    }
+}
+
+// The rescue copy: changes since the last save replayed one by one when they can be, otherwise the files Ctrl+S would
+// write, kept aside and put into the project after a crash.
+public class RescueCopyTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "nr-rescue-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_root, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    private sealed class Change(string name) : NodeRunner.Editor.IEdit
+    {
+        public string Description => name;
+        public NodeRunner.Data.Maps.MapEntity? Subject => null;
+        public void Undo() { }
+        public void Redo() { }
+    }
+
+    [Fact]
+    public void Changes_after_the_save_are_replayable_but_not_once_a_saved_one_is_undone()
+    {
+        var history = new NodeRunner.Editor.EditHistory();
+        var a = new Change("a");
+        var b = new Change("b");
+        var c = new Change("c");
+        var messages = new Dictionary<NodeRunner.Editor.IEdit, byte[]?> { [a] = [1], [b] = [2], [c] = [3] };
+        history.Add(a);
+        history.Add(b);
+        history.MarkSaved();
+        history.Add(c);
+
+        var list = NodeRunner.App.World.AutoBackup.Replayable(history.Done, history.SavedTop, messages, _ => true);
+        Assert.Equal(["c"], list!.Select(m => m.Description));
+
+        history.Undo();
+        history.Undo(); // b was saved: it cannot be replayed backwards.
+        Assert.Null(NodeRunner.App.World.AutoBackup.Replayable(history.Done, history.SavedTop, messages, _ => true));
+
+        // A new branch after the undo: still before the saved point.
+        history.Add(new Change("d"));
+        Assert.Null(NodeRunner.App.World.AutoBackup.Replayable(history.Done, history.SavedTop, messages, _ => true));
+    }
+
+    [Fact]
+    public void A_change_without_message_needs_whole_files_but_a_view_only_one_is_skipped()
+    {
+        var a = new Change("a");
+        var view = new Change("view");
+        var messages = new Dictionary<NodeRunner.Editor.IEdit, byte[]?> { [a] = null };
+        Assert.Null(NodeRunner.App.World.AutoBackup.Replayable([a], null, messages, _ => true));
+        Assert.Null(NodeRunner.App.World.AutoBackup.Replayable([view], null, new Dictionary<NodeRunner.Editor.IEdit, byte[]?>(), _ => true));
+        Assert.Empty(NodeRunner.App.World.AutoBackup.Replayable([view], null, new Dictionary<NodeRunner.Editor.IEdit, byte[]?>(), _ => false)!);
+    }
+
+    [Fact]
+    public void Whole_files_kept_aside_are_put_into_the_project_after_a_restart_with_the_replaced_ones_kept()
+    {
+        // The project as saved by Ctrl+S, before the undo.
+        string project = Path.Combine(_root, "projet");
+        Write(project, "stream/a.ymap", "a saved");
+        Write(project, "stream/b.ybn", "b saved");
+        Write(project, "originaux/b.ybn", "b first");
+        Write(project, "collisions.json", "json saved");
+        string copy = Path.Combine(_root, "secours", "projet.nrsecours-fichiers");
+
+        // The undo, copied: a.ymap as it is now, b.ybn back to its first version, no collision notes any more.
+        var batch = new FileBatch();
+        batch.WriteText(Path.Combine(project, "stream", "a.ymap"), "a undone");
+        batch.MoveOver(Path.Combine(project, "originaux", "b.ybn"), Path.Combine(project, "stream", "b.ybn"));
+        batch.Delete(Path.Combine(project, "collisions.json"));
+        batch.Store(copy, "header");
+        Assert.Equal("a saved", Read(project, "stream/a.ymap")); // Nothing in the project yet.
+
+        // After the crash: read back and put in place.
+        var found = FileBatch.Load(copy, out string header);
+        Assert.Equal("header", header);
+        string kept = Path.Combine(_root, "secours", "avant-reprise");
+        found!.Commit(keepPrevious: kept);
+
+        Assert.Equal("a undone", Read(project, "stream/a.ymap"));
+        Assert.Equal("b first", Read(project, "stream/b.ybn"));
+        Assert.False(File.Exists(Path.Combine(project, "collisions.json")));
+        Assert.Equal(["a saved", "b saved", "json saved"], Directory.EnumerateFiles(kept).Select(File.ReadAllText).Order());
+    }
+
+    [Fact]
+    public void A_copy_stored_again_replaces_the_previous_one_and_a_damaged_one_is_refused()
+    {
+        string copy = Path.Combine(_root, "copy");
+        var first = new FileBatch();
+        first.WriteText(Path.Combine(_root, "x.ymap"), "1");
+        first.Store(copy, "one");
+        var second = new FileBatch();
+        second.WriteText(Path.Combine(_root, "y.ymap"), "2");
+        second.Store(copy, "two");
+
+        var loaded = FileBatch.Load(copy, out string header);
+        Assert.Equal("two", header);
+        Assert.Equal([Path.Combine(_root, "y.ymap")], loaded!.Targets);
+
+        // Stopped between setting the previous copy aside and putting the new one in place: the previous one is used.
+        Directory.Move(copy, copy + ".old");
+        Assert.True(FileBatch.Exists(copy));
+        Assert.NotNull(FileBatch.Load(copy, out _));
+
+        File.AppendAllText(Path.Combine(copy + ".old", "batch.txt"), "\nW|relative/path|9.bin");
+        Assert.Throws<InvalidDataException>(() => FileBatch.Load(copy, out _));
+        FileBatch.Remove(copy);
+        Assert.False(FileBatch.Exists(copy));
+    }
+
+    private static string Read(string folder, string relative) => File.ReadAllText(Path.Combine(folder, relative));
+
+    private static void Write(string folder, string relative, string text)
+    {
+        string path = Path.Combine(folder, relative);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, text);
     }
