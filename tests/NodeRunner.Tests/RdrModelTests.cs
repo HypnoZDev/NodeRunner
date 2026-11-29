@@ -13,7 +13,11 @@ namespace NodeRunner.Tests;
 public class RdrModelTests
 {
     private const uint Base = 0x50000000;
-    private static readonly Dictionary<uint, string> ShaderNames = new() { [Joaat.Hash("rdr2_alpha")] = "rdr2_alpha" };
+    private static readonly Dictionary<uint, string> ShaderNames = new()
+    {
+        [Joaat.Hash("rdr2_alpha")] = "rdr2_alpha",
+        [Joaat.Hash("rdr2_river_water")] = "rdr2_river_water",
+    };
 
     [Fact]
     public void ReadDictionary_TurnsTheModelZUpAndReadsItsShader()
@@ -76,9 +80,25 @@ public class RdrModelTests
         Assert.Equal("wood", Assert.Single(model.EmbeddedTextures.Values).Name);
     }
 
+    [Fact]
+    public void ReadDictionary_DrawsRiversAsWater()
+    {
+        var data = new Builder(0x1000);
+        data.UInt(0x18, Base + 0x100);
+        data.UShort(0x1C, 1);
+        data.UInt(0x20, Base + 0x110);
+        data.UShort(0x24, 1);
+        data.UInt(0x110, Base + 0x200);
+        WriteDrawable(data, 0x200, skeleton: 0, modelBone: 0, shader: "rdr2_river_water");
+
+        var model = Assert.Single(RdrDrawables.ReadDictionary(new Gta4Drawables.Resource(data.Bytes, data.Bytes.Length), ShaderNames)).Value;
+
+        Assert.Equal(MeshBlendMode.Water, Assert.Single(model.Meshes).BlendMode);
+    }
+
     // Drawable -> one model -> one geometry: a triangle of float positions, its shader "rdr2_alpha" with a number then
     // the texture "Wood".
-    private static void WriteDrawable(Builder data, int at, int skeleton, byte modelBone)
+    private static void WriteDrawable(Builder data, int at, int skeleton, byte modelBone, string shader = "rdr2_alpha")
     {
         data.UInt(at + 0x08, Base + 0x300);
         if (skeleton > 0)
@@ -112,7 +132,7 @@ public class RdrModelTests
         data.UShort(0x300 + 0x0C, 1);
         data.UInt(0x320, Base + 0x340);
         data.UInt(0x340, Base + 0x380);
-        data.UInt(0x340 + 0x04, Joaat.Hash("rdr2_alpha"));
+        data.UInt(0x340 + 0x04, Joaat.Hash(shader));
         data.Bytes[0x340 + 0x08] = 2;
         data.UInt(0x380, 0x0109);
         data.UInt(0x388, 0x0100);

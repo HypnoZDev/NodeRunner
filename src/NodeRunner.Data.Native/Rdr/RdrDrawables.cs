@@ -306,9 +306,12 @@ public static class RdrDrawables
     private static bool IsHidden(Shader? shader) =>
         shader?.Name is "rdr2_shadowonly" || shader?.Diffuse?.Contains("blur", StringComparison.Ordinal) == true;
 
+    // Rivers, lakes, ponds and the sea are drawn by NodeRunner's water; the foam laid on them ("waterdecal") is not.
     private static MeshBlendMode BlendModeOf(string? shader) => shader switch
     {
         null => MeshBlendMode.Opaque,
+        _ when shader.EndsWith("_water", StringComparison.Ordinal) || shader.EndsWith("_water_joint", StringComparison.Ordinal)
+            => MeshBlendMode.Water,
         _ when shader.Contains("glass", StringComparison.Ordinal) || shader.Contains("decal", StringComparison.Ordinal)
             || shader.Contains("water", StringComparison.Ordinal) || shader.Contains("glow", StringComparison.Ordinal)
             || shader is "rdr2_poster" or "rdr2_graffiti" or "rdr2_alpha_blend" => MeshBlendMode.Translucent,
