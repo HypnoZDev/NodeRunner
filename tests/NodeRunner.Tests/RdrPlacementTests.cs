@@ -64,6 +64,7 @@ public class RdrPlacementTests
                 [2] = new(@"game\a.rpf\a\b.wvd", Vector3.Zero, Vector3.One),
             },
             Textures = new Dictionary<uint, string> { [7] = @"game\mapres.rpf\mapres\smic_x.wtd" },
+            Plants = new Dictionary<uint, RdrModelEntry> { [5] = new(@"game\fragments.rpf\fragments\st_agave01x.wft", -Vector3.One, Vector3.One) },
             Terrain = [new(@"game\terrainlodres.rpf\terrainlodres\territory_swall_noid\resource_1\tile_1_2.wvd", 1, 9, -Vector3.One, Vector3.One)],
         };
         var file = new MemoryStream();
@@ -80,6 +81,7 @@ public class RdrPlacementTests
         Assert.Equal(index.Models[2], read.Models[2]);
         Assert.Equal(@"game\mapres.rpf\mapres\smic_x.wtd", read.Textures[7]);
         Assert.Equal(index.Terrain[0], Assert.Single(read.Terrain));
+        Assert.Equal(index.Plants[5], read.Plants[5]);
         Assert.Null(other);
         Assert.Null(damaged);
     }
@@ -104,4 +106,47 @@ public class RdrPlacementTests
     [InlineData(@"game\terrainlodres.rpf\terrainlodres\territory_swall_noid\resource_0\tile_100_-8.wvd", -1)]
     [InlineData(@"game\terrainlodres.rpf\terrainlodres\territory_swall_noid\lod.wtl", -1)]
     public void Index_TakesTheGroundLevels(string path, int level) => Assert.Equal(level, RdrIndex.TerrainLevel(path));
+
+    [Fact]
+    public void Trees_ReadThePlantsOfEachSpecies()
+    {
+        var data = new byte[0x400];
+        void UInt(int at, uint value) => BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(at), value);
+        void UShort(int at, ushort value) => BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(at), value);
+        void Float(int at, float value) => BinaryPrimitives.WriteSingleLittleEndian(data.AsSpan(at), value);
+        // Two species, a box from (100, 10, 200) sized (64, 8, 32), one cell holding one agave then two cacti.
+        UInt(0x18, Base + 0x200);
+        UShort(0x1C, 2);
+        Encoding.ASCII.GetBytes("st_agave01.spt").CopyTo(data, 0x200);
+        Encoding.ASCII.GetBytes("st_cholloCactus01.spt").CopyTo(data, 0x220);
+        Float(0x60, 100);
+        Float(0x64, 10);
+        Float(0x68, 200);
+        Float(0x70, 64);
+        Float(0x74, 8);
+        Float(0x78, 32);
+        UInt(0x90, Base + 0x100);
+        UShort(0x94, 1);
+        UInt(0x100 + 0x10, Base + 0x300);
+        UShort(0x100 + 0x14, 3);
+        UInt(0x100 + 0x20, Base + 0x340);
+        UShort(0x100 + 0x24, 5);
+        ushort[] runs = [0, 0, 1, 1, 3];
+        for (int i = 0; i < runs.Length; i++)
+            UShort(0x340 + i * 2, runs[i]);
+        UShort(0x300, 0);
+        UShort(0x302, 0);
+        UShort(0x304, 0);
+        UShort(0x308, ushort.MaxValue);
+        UShort(0x30A, ushort.MaxValue);
+        UShort(0x30C, ushort.MaxValue);
+
+        var trees = RdrTrees.Read(new Gta4Drawables.Resource(data, data.Length));
+
+        Assert.Equal(3, trees.Count);
+        Assert.Equal(new RdrTree("st_agave01x", new Vector3(100, -200, 10)), trees[0]);
+        Assert.Equal("st_chollocactus01x", trees[1].Model);
+        Assert.Equal(new Vector3(164, -232, 18), trees[1].Position);
+        Assert.Equal(RdrTrees.TurnAt(trees[1].Position), RdrTrees.TurnAt(trees[1].Position));
+    }
 }

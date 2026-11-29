@@ -11,7 +11,8 @@ namespace NodeRunner.Data.Native.Rdr;
 // ("game\redemption\territory_swall\<place>.rpf") becomes a map of the objects it places, each model an archetype found
 // in the place's ".wvd" files, textured by the sector's shared dictionary (the ".wvd" beside it), then by the pool of
 // shared textures (TexturePool). The ground is made of the pieces of terrainlodres.rpf, already where they stand: level
-// 1 (colours flattened by the game) wherever it exists, levels 2 and 3 around it. Left out like GTA V's online map: the multiplayer places and objects ("dlc*"
+// 1 (colours flattened by the game) wherever it exists, levels 2 and 3 around it. The plants of the vegetation files
+// (treeres.rpf) make one map per file. Left out like GTA V's online map: the multiplayer places and objects ("dlc*"
 // archives, "mp_*" names), and the second state of the places that have two ("*after", kept: "*before").
 public sealed class RdrScene
 {
@@ -52,7 +53,11 @@ public sealed class RdrScene
 
     private static bool IsMultiplayer(string name) => name.StartsWith("mp_", StringComparison.OrdinalIgnoreCase);
 
-    public static RdrScene Build(RdrFileSystem files, RdrIndex index)
+    // Plants smaller than this are most of the plants (desert bushes): left out when memory is short.
+    public const float SmallPlantRadius = 1.5f;
+
+    // smallPlants: false leaves out the plants smaller than SmallPlantRadius (about two thirds of a million objects).
+    public static RdrScene Build(RdrFileSystem files, RdrIndex index, bool smallPlants = true)
     {
         var archetypes = new Dictionary<uint, Archetype>();
         var modelFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -146,12 +151,14 @@ public sealed class RdrScene
         }
 
         AddGround(index, archetypes, dictionaries, names, maps);
+        var fragments = new Dictionary<uint, string>();
+        AddPlants(files, index, archetypes, fragments, names, maps, smallPlants);
         foreach (string path in modelFiles)
             names.Add(Path.GetFileNameWithoutExtension(path));
         return new RdrScene
         {
             Library = MapLibrary.FromMaps(archetypes.Values, maps),
-            Models = ModelCatalog.FromIndex(new Dictionary<uint, string>(), dictionaries, new Dictionary<uint, string>()),
+            Models = ModelCatalog.FromIndex(new Dictionary<uint, string>(), dictionaries, fragments),
             Textures = new TextureCatalog(sharedTextures, new Dictionary<uint, uint>()),
             Names = names,
             TexturePool = index.Textures,
@@ -220,6 +227,64 @@ public sealed class RdrScene
         }
     }
 
+    private static void AddPlants(RdrFileSystem files, RdrIndex index, Dictionary<uint, Archetype> archetypes,
+        Dictionary<uint, string> fragments, HashNames names, List<(MapData, string)> maps, bool smallPlants)
+    {
+        foreach (string path in files.AllFiles.Where(RdrIndex.IsVegetationFile).Order(StringComparer.OrdinalIgnoreCase))
+        {
+            List<RdrTree> plants;
+            try
+            {
+                plants = files.ReadResource(path) is { } resource ? RdrTrees.Read(new Resource(resource.Data, resource.SystemSize)) : [];
+            }
+            catch (InvalidDataException)
+            {
+                continue;
+            }
+            var entities = new List<MapEntity>(plants.Count);
+            var min = new Vector3(float.MaxValue);
+            var max = new Vector3(float.MinValue);
+            foreach (var plant in plants)
+            {
+                uint hash = Joaat.Hash(plant.Model);
+                if (!index.Plants.TryGetValue(hash, out var model)
+                    || !smallPlants && (model.BoundsMax - model.BoundsMin).Length() * 0.5f < SmallPlantRadius)
+                    continue;
+                if (!archetypes.TryGetValue(hash, out var archetype))
+                {
+                    archetypes[hash] = archetype = ToArchetype(hash, model, 0, fragment: true);
+                    fragments[hash] = model.Path;
+                    names.Add(plant.Model);
+                }
+                var turn = RdrTrees.TurnAt(plant.Position);
+                entities.Add(new MapEntity
+                {
+                    ArchetypeHash = hash,
+                    Position = plant.Position,
+                    StoredRotation = Quaternion.Conjugate(turn),
+                    LodLevel = LodLevel.OrphanHd,
+                    LodDistance = archetype.LodDistance,
+                });
+                var (boxMin, boxMax) = WorldBox(archetype, Matrix4x4.CreateFromQuaternion(turn) * Matrix4x4.CreateTranslation(plant.Position));
+                min = Vector3.Min(min, boxMin);
+                max = Vector3.Max(max, boxMax);
+            }
+            if (entities.Count == 0)
+                continue;
+            string name = "plants_" + Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
+            names.Add(name);
+            maps.Add((new MapData
+            {
+                NameHash = Joaat.Hash(name),
+                Entities = entities,
+                EntitiesExtentsMin = min,
+                EntitiesExtentsMax = max,
+                StreamingExtentsMin = min,
+                StreamingExtentsMax = max,
+            }, path));
+        }
+    }
+
     private static (int, int) Cell(Vector3 point) => ((int)MathF.Floor(point.X / CoverCell), (int)MathF.Floor(point.Y / CoverCell));
 
     private static void Cover(HashSet<(int, int)> covered, Vector3 min, Vector3 max)
@@ -263,7 +328,7 @@ public sealed class RdrScene
         return end < 0 ? path : path[..(end + 4)];
     }
 
-    private static Archetype ToArchetype(uint hash, RdrModelEntry model, uint textureDictionary)
+    private static Archetype ToArchetype(uint hash, RdrModelEntry model, uint textureDictionary, bool fragment = false)
     {
         var center = (model.BoundsMin + model.BoundsMax) * 0.5f;
         float radius = (model.BoundsMax - model.BoundsMin).Length() * 0.5f;
@@ -277,8 +342,8 @@ public sealed class RdrScene
             SphereRadius = radius,
             LodDistance = Math.Clamp(radius * LodPerRadius, MinLodDistance, MaxLodDistance),
             TextureDictionaryHash = textureDictionary,
-            AssetType = ArchetypeAssetType.DrawableDictionary,
-            DrawableDictionaryHash = DictionaryHash(model.Path),
+            AssetType = fragment ? ArchetypeAssetType.Fragment : ArchetypeAssetType.DrawableDictionary,
+            DrawableDictionaryHash = fragment ? 0 : DictionaryHash(model.Path),
             AssetNameHash = hash,
         };
     }
