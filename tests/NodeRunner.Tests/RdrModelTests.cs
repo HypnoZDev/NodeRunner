@@ -106,15 +106,15 @@ public class RdrModelTests
         data.UShort(0x24, 1);
         data.UInt(0x110, Base + 0x200);
         WriteDrawable(data, 0x200, skeleton: 0, modelBone: 0, shader: "rdr2_terrain");
-        // Vertices: three floats, then two 16-bit coordinates from 0 to 1 (type 14).
+        // Vertices: three floats, then two signed 16-bit coordinates from -1 to 1 (type 14).
         data.UInt(0x600 + 0x0C, 16);
         data.UInt(0x6C0, 1 | 1 << 6);
         data.UInt(0x6C0 + 0x08, 6 | 14 << 24);
         for (int v = 0; v < 3; v++)
         {
             data.Float(0x700 + v * 16, v);
-            data.UShort(0x700 + v * 16 + 12, 32768);
-            data.UShort(0x700 + v * 16 + 14, 65535);
+            data.UShort(0x700 + v * 16 + 12, 16384);
+            data.UShort(0x700 + v * 16 + 14, 32767);
         }
         // Six layers and two masks, then the masks' scale (register 5), offset (6) and the layers' repeat (7).
         string[] textures = ["gri_01_dst_x", "gri_02_dst_x", "gri_03_dst_x", "gri_04_dst_x", "gri_05_dst_x", "gri_06_dst_x", "cm1_l_15_x", "cm2_l_15_x"];
@@ -147,7 +147,7 @@ public class RdrModelTests
         // (0.5, 1) times 2, moved by (-1, -0.5).
         Assert.Equal(0f, ground.MaskTexCoords[0].X, 3);
         Assert.Equal(1.5f, ground.MaskTexCoords[0].Y, 3);
-        Assert.Equal(0.25f, ground.DetailScale);
+        Assert.Equal(0.5f, ground.DetailScale);
         Assert.Equal(Vector4.Zero, ground.Weights[0]);
     }
 

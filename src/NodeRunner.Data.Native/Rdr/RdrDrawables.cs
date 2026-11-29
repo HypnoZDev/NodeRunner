@@ -250,10 +250,11 @@ public static class RdrDrawables
 
         string? name = shader?.Name;
         var layers = GroundLayers(shader);
-        // Cliffs, rocks, roads and trails ("rdr2_cliffwall*", and the texture blended into the ground along them): laid
-        // by the world position, their coordinates being no texture coordinates (they wrap around a rock in a few metres).
-        string? projected = layers is not null ? layers.Cliff
-            : name?.StartsWith("rdr2_cliffwall", StringComparison.Ordinal) == true ? shader?.Diffuse : null;
+        // Cliffs, rocks, roads and trails ("rdr2_cliffwall*", and the texture blended into the ground along them) follow
+        // the second set of coordinates, times 32 (as the game's vertex shaders do); the first set places the ground's
+        // masks and flattened colours.
+        bool second = (layers?.Cliff is not null || name?.StartsWith("rdr2_cliffwall", StringComparison.Ordinal) == true)
+            && layout.HasTexCoord(1);
         var positions = new Vector3[vertexCount];
         var normals = new Vector3[vertexCount];
         var texCoords = new Vector2[vertexCount];
@@ -270,7 +271,7 @@ public static class RdrDrawables
             normals[v] = ToZUp(posed && Vector3.TransformNormal(normal, pose) is var turned && turned.LengthSquared() > 1e-12f
                 ? Vector3.Normalize(turned)
                 : normal);
-            texCoords[v] = layout.TexCoord(vertex);
+            texCoords[v] = second ? layout.TexCoord(vertex, 1) * SecondSetScale : layout.TexCoord(vertex);
             colors[v] = layout.Color(vertex);
             if (layers is not null)
             {
@@ -313,8 +314,6 @@ public static class RdrDrawables
             },
             ShaderHash = name is null ? 0 : Joaat.Hash(name),
             BlendMode = BlendModeOf(name),
-            WorldProjection = projected is null || projected.StartsWith(FlatGround, StringComparison.Ordinal) ? 0f
-                : Tracks.Any(t => projected.StartsWith(t, StringComparison.Ordinal)) ? TrackRepeat : RockRepeat,
             // The vertex colour tints the texture (white on most meshes: a building's paint, a roof's colour, the
             // shade of a road); not the ground's flattened colours, the lights or the water.
             VertexColored = tinted && layers is null && shader?.Diffuse?.StartsWith(FlatGround, StringComparison.Ordinal) != true
@@ -323,19 +322,16 @@ public static class RdrDrawables
         };
     }
 
-    private static readonly string[] Tracks = ["road_", "terraintrails_", "rr_gravel_", "river_"];
-
-    // Size covered by one repeat of a road's texture, of a cliff's (m).
-    private const float TrackRepeat = 8f, RockRepeat = 12f;
+    private const float SecondSetScale = 32f;
 
     // The detailed ground (level 0 of terrainlodres.rpf): six layers ("<area>_0N_dst_x", their relief "_dst_nn*" left
     // out) weighed by two masks ("cm1_*": layers 1 to 3 in red, green, blue; "cm2_*": 4 to 6), and, where the ground
     // meets a cliff or a road ("rdr2_terrain_blend"), the cliff's or road's texture (its first texture). The first texture coordinates span
-    // a square of 1 024 m; the masks cover a part of it (shader values: scale (s, s), then the offset in the next
-    // register), the layers repeat many times across it (shader value (n, n), about every 5 m).
+    // a square of 512 m; the masks cover a part of it (shader values: scale (s, s), then the offset in the next
+    // register), the layers repeat many times across it (shader value (n, n), about every 2.7 m).
     private sealed record Ground(string[] Layers, string[] Masks, string? Cliff, float MaskScale, Vector2 MaskOffset, float DetailScale);
 
-    private const float GroundSquare = 1024f, DefaultDetailRepeat = 192f;
+    private const float GroundSquare = 512f, DefaultDetailRepeat = 192f;
 
     private static Ground? GroundLayers(Shader? shader)
     {
