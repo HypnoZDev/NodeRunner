@@ -1,0 +1,362 @@
+using System.Numerics;
+using NodeRunner.Data.Hashing;
+using NodeRunner.Data.Models;
+using NodeRunner.Data.Native.Gta4;
+using NodeRunner.Data.Textures;
+using Resource = NodeRunner.Data.Native.Gta4.Gta4Drawables.Resource;
+
+namespace NodeRunner.Data.Native.Rdr;
+
+// Reads Red Dead Redemption models. Drawables, models and geometries are laid out as in GTA IV, except that vertex
+// buffers keep their data at 0x10 and their declaration at 0x18, and that shaders are compact (see ReadShaders). The
+// game's world is Y-up: positions and normals are turned to NodeRunner's Z-up, (x, y, z) -> (x, -z, y).
+public static class RdrDrawables
+{
+    private const int MaxVertices = 0x10000;
+    // Visual dictionary (".wvd"): drawable name hashes at 0x18, drawables at 0x20, their texture dictionary at 0x28.
+    private const int DictionaryHashes = 0x18, DictionaryItems = 0x20, DictionaryTextures = 0x28;
+    // Drawable: shader group at 8, skeleton at 0x0C, model lists of the 4 levels of detail at 0x40. Shader group:
+    // textures at 4, shaders at 8. Model: bone it hangs from in byte 0x17.
+    private const int DrawableShaderGroup = 0x08, DrawableSkeleton = 0x0C, DrawableModels = 0x40, ShaderGroupTextures = 0x04,
+        ShaderGroupShaders = 0x08, ModelBone = 0x17;
+    // Skeleton: bones at 0, matrices relative to the parent bone at 0x10, bone count (ushort) at 0x18. Bone (0xE0
+    // bytes): parent at 0x10.
+    private const int SkeletonBones = 0x00, SkeletonMatrices = 0x10, SkeletonBoneCount = 0x18, BoneSize = 0xE0, BoneParent = 0x10;
+
+    // A shader: its name (from the hash of its file name in shaders.rpf) and its colour texture.
+    private sealed record Shader(string? Name, string? Diffuse);
+
+    // Textures of the dictionary itself, without its models (a place's "<place>.wvd" holds only the textures its
+    // buildings share).
+    public static Dictionary<uint, TextureData> ReadDictionaryTextures(Resource res) =>
+        Gta4Textures.ReadDictionary(res, res.Pointer(DictionaryTextures), TextureFields.Rdr);
+
+    // sharedTextures: textures the models may also use, after their own.
+    public static Dictionary<uint, ModelData> ReadDictionary(Resource res, IReadOnlyDictionary<uint, string> shaderNames,
+        IReadOnlyDictionary<uint, TextureData>? sharedTextures = null)
+    {
+        var models = new Dictionary<uint, ModelData>();
+        var textures = ReadDictionaryTextures(res);
+        foreach (var (hash, texture) in sharedTextures ?? new Dictionary<uint, TextureData>())
+            textures.TryAdd(hash, texture);
+        int hashes = res.Pointer(DictionaryHashes);
+        int i = 0;
+        foreach (int drawable in res.Pointers(DictionaryItems))
+        {
+            uint hash = res.UInt(hashes + i++ * 4);
+            if (ReadDrawable(res, drawable, hash, shaderNames, textures) is { } model)
+                models[hash] = model;
+        }
+        return models;
+    }
+
+    public static ModelData? ReadDrawable(Resource res, int drawable, uint nameHash, IReadOnlyDictionary<uint, string> shaderNames,
+        IReadOnlyDictionary<uint, TextureData> textures)
+    {
+        if (drawable < 0)
+            return null;
+        int group = res.Pointer(drawable + DrawableShaderGroup);
+        var shaders = ReadShaders(res, group, shaderNames);
+        var poses = BonePoses(res, res.Pointer(drawable + DrawableSkeleton));
+        var meshes = new List<ModelMesh>();
+        // The most detailed level the drawable has ("_med" files start at the second one).
+        int lod = -1;
+        for (int level = 0; level < 4 && lod < 0; level++)
+            lod = res.Pointer(drawable + DrawableModels + level * 4);
+        if (lod >= 0)
+        {
+            foreach (int model in res.Pointers(lod))
+            {
+                int bone = model >= 0 && model + ModelBone < res.Data.Length ? res.Data[model + ModelBone] : 0;
+                ReadModel(res, model, shaders, bone < poses.Length ? poses[bone] : Matrix4x4.Identity, meshes);
+            }
+        }
+        if (meshes.Count == 0)
+            return null;
+        if (group >= 0 && res.Pointer(group + ShaderGroupTextures) is var own and >= 0)
+        {
+            var merged = new Dictionary<uint, TextureData>(textures);
+            foreach (var (hash, texture) in Gta4Textures.ReadDictionary(res, own, TextureFields.Rdr))
+                merged.TryAdd(hash, texture);
+            textures = merged;
+        }
+        var (min, max) = Bounds(meshes);
+        return new ModelData { NameHash = nameHash, BoundsMin = min, BoundsMax = max, Meshes = meshes, EmbeddedTextures = textures };
+    }
+
+    internal static (Vector3 Min, Vector3 Max) Bounds(IEnumerable<ModelMesh> meshes)
+    {
+        var min = new Vector3(float.MaxValue);
+        var max = new Vector3(float.MinValue);
+        foreach (var mesh in meshes)
+        {
+            foreach (var p in mesh.Positions)
+            {
+                min = Vector3.Min(min, p);
+                max = Vector3.Max(max, p);
+            }
+        }
+        return (min, max);
+    }
+
+    // Fragment (".wft"): its drawable at 0xB4 holds the whole model (the pieces at 0xD4 have no geometry of their own),
+    // its texture dictionary is at 0x1F0.
+    private const int FragmentDrawable = 0xB4, FragmentTextures = 0x1F0;
+
+    // sharedTextures: textures the model may also use, after its own.
+    public static ModelData? ReadFragment(Resource res, uint nameHash, IReadOnlyDictionary<uint, string> shaderNames,
+        IReadOnlyDictionary<uint, TextureData>? sharedTextures = null)
+    {
+        var textures = Gta4Textures.ReadDictionary(res, res.Pointer(FragmentTextures), TextureFields.Rdr);
+        foreach (var (hash, texture) in sharedTextures ?? new Dictionary<uint, TextureData>())
+            textures.TryAdd(hash, texture);
+        return ReadDrawable(res, res.Pointer(FragmentDrawable), nameHash, shaderNames, textures);
+    }
+
+    // Pose of each bone in the model (game axes): its matrix, relative to its parent, times the parent's pose.
+    private static Matrix4x4[] BonePoses(Resource res, int skeleton)
+    {
+        int matrices = skeleton >= 0 ? res.Pointer(skeleton + SkeletonMatrices) : -1;
+        int bones = skeleton >= 0 ? res.Pointer(skeleton + SkeletonBones) : -1;
+        int count = matrices >= 0 && bones >= 0 ? res.UShort(skeleton + SkeletonBoneCount) : 0;
+        if ((long)matrices + count * 64L > res.Data.Length || (long)bones + count * (long)BoneSize > res.Data.Length)
+            count = 0;
+        var poses = new Matrix4x4[count];
+        var done = new bool[count];
+        for (int b = 0; b < count; b++)
+            Pose(b, 0);
+        return poses;
+
+        Matrix4x4 Pose(int b, int depth)
+        {
+            if (done[b])
+                return poses[b];
+            int at = matrices + b * 64;
+            var local = new Matrix4x4(
+                res.Float(at), res.Float(at + 4), res.Float(at + 8), 0f,
+                res.Float(at + 16), res.Float(at + 20), res.Float(at + 24), 0f,
+                res.Float(at + 32), res.Float(at + 36), res.Float(at + 40), 0f,
+                res.Float(at + 48), res.Float(at + 52), res.Float(at + 56), 1f);
+            int parentAt = res.Pointer(bones + b * BoneSize + BoneParent);
+            int parent = parentAt >= bones && (parentAt - bones) % BoneSize == 0 ? (parentAt - bones) / BoneSize : -1;
+            // A broken (looping) chain stops after a few steps.
+            poses[b] = parent >= 0 && parent < count && parent != b && depth < 64 ? local * Pose(parent, depth + 1) : local;
+            done[b] = true;
+            return poses[b];
+        }
+    }
+
+    // Y-up to Z-up.
+    internal static Vector3 ToZUp(Vector3 v) => new(v.X, -v.Z, v.Y);
+
+    // Shader (0x20 bytes): parameters at 0, type hash at 4, parameter count in byte 8. Parameter (8 bytes): kind in its
+    // first byte (0 = texture), then a pointer to the value; the first texture is the colour texture. Texture reference:
+    // name at 0x18.
+    private static List<Shader> ReadShaders(Resource res, int group, IReadOnlyDictionary<uint, string> names)
+    {
+        var shaders = new List<Shader>();
+        if (group < 0)
+            return shaders;
+        foreach (int shader in res.Pointers(group + ShaderGroupShaders))
+        {
+            if (shader < 0)
+            {
+                shaders.Add(new Shader(null, null));
+                continue;
+            }
+            int parameters = res.Pointer(shader);
+            int count = shader + 8 < res.Data.Length ? res.Data[shader + 8] : 0;
+            string? diffuse = null;
+            for (int i = 0; i < count && parameters >= 0 && diffuse is null; i++)
+            {
+                uint head = res.UInt(parameters + i * 8);
+                if ((head & 0xFF) != 0)
+                    continue;
+                int texture = res.Pointer(parameters + i * 8 + 4);
+                if (texture >= 0 && res.String(res.Pointer(texture + 0x18)) is { Length: > 0 } text)
+                    diffuse = Gta4Textures.BareName(text).ToLowerInvariant();
+            }
+            shaders.Add(new Shader(names.GetValueOrDefault(res.UInt(shader + 4)), diffuse));
+        }
+        return shaders;
+    }
+
+    // Model: geometries at 4, shader of each geometry (ushort) at 0x10.
+    private static void ReadModel(Resource res, int model, List<Shader> shaders, Matrix4x4 pose, List<ModelMesh> meshes)
+    {
+        if (model < 0)
+            return;
+        int shaderMap = res.Pointer(model + 0x10);
+        int index = 0;
+        foreach (int geometry in res.Pointers(model + 0x04))
+        {
+            int shaderIndex = shaderMap >= 0 ? res.UShort(shaderMap + index * 2) : 0;
+            index++;
+            var shader = shaderIndex < shaders.Count ? shaders[shaderIndex] : null;
+            if (ReadGeometry(res, geometry, shader, pose) is { } mesh)
+                meshes.Add(mesh);
+        }
+    }
+
+    // Geometry: vertex buffer at 0x0C, index buffer at 0x1C. Vertex buffer: vertex count at 4, stride at 0x0C, data at
+    // 0x10, declaration at 0x18. Index buffer: count at 4, data at 8 (ushort triangle list).
+    private static ModelMesh? ReadGeometry(Resource res, int geometry, Shader? shader, Matrix4x4 pose)
+    {
+        if (geometry < 0 || IsHidden(shader))
+            return null;
+        int vertexBuffer = res.Pointer(geometry + 0x0C);
+        int indexBuffer = res.Pointer(geometry + 0x1C);
+        if (vertexBuffer < 0 || indexBuffer < 0)
+            return null;
+        int vertexCount = (int)res.UInt(vertexBuffer + 4);
+        int stride = (int)res.UInt(vertexBuffer + 0x0C);
+        int vertices = res.Pointer(vertexBuffer + 0x10);
+        int declaration = res.Pointer(vertexBuffer + 0x18);
+        int indexCount = (int)res.UInt(indexBuffer + 4);
+        int indices = res.Pointer(indexBuffer + 8);
+        if (vertexCount <= 0 || vertexCount > MaxVertices || stride <= 0 || declaration < 0 || vertices < 0 || indices < 0
+            || indexCount < 3 || (long)vertices + (long)vertexCount * stride > res.Data.Length
+            || (long)indices + indexCount * 2L > res.Data.Length)
+            return null;
+        var layout = Gta4Drawables.VertexLayout.Read(res, declaration, stride);
+        if (layout is null)
+            return null;
+
+        var positions = new Vector3[vertexCount];
+        var normals = new Vector3[vertexCount];
+        var texCoords = new Vector2[vertexCount];
+        var colors = new Vector4[vertexCount];
+        var span = res.Data.AsSpan(vertices, vertexCount * stride);
+        bool posed = !pose.IsIdentity;
+        for (int v = 0; v < vertexCount; v++)
+        {
+            var vertex = span.Slice(v * stride, stride);
+            positions[v] = ToZUp(posed ? Vector3.Transform(layout.Position(vertex), pose) : layout.Position(vertex));
+            var normal = layout.Normal(vertex);
+            normals[v] = ToZUp(posed && Vector3.TransformNormal(normal, pose) is var turned && turned.LengthSquared() > 1e-12f
+                ? Vector3.Normalize(turned)
+                : normal);
+            texCoords[v] = layout.TexCoord(vertex);
+            colors[v] = layout.Color(vertex);
+        }
+
+        indexCount -= indexCount % 3;
+        var triangles = new ushort[indexCount];
+        for (int i = 0; i < indexCount; i++)
+        {
+            ushort value = res.UShort(indices + i * 2);
+            if (value >= vertexCount)
+                return null;
+            triangles[i] = value;
+        }
+        if (!layout.HasNormal)
+            Gta4Drawables.FlatNormals(positions, triangles, normals);
+
+        string? name = shader?.Name;
+        return new ModelMesh
+        {
+            Positions = positions,
+            Normals = normals,
+            TexCoords = texCoords,
+            Colors = colors,
+            Indices = triangles,
+            DiffuseTextureName = shader?.Diffuse,
+            ShaderHash = name is null ? 0 : Joaat.Hash(name),
+            BlendMode = BlendModeOf(name),
+            Emission = name is not null && name.Contains("glow", StringComparison.Ordinal) ? MeshEmission.Night : MeshEmission.None,
+        };
+    }
+
+    // Surfaces only for the game's own passes (shadows), and the blurred wheels it swaps in at speed.
+    private static bool IsHidden(Shader? shader) =>
+        shader?.Name is "rdr2_shadowonly" || shader?.Diffuse?.Contains("blur", StringComparison.Ordinal) == true;
+
+    private static MeshBlendMode BlendModeOf(string? shader) => shader switch
+    {
+        null => MeshBlendMode.Opaque,
+        _ when shader.Contains("glass", StringComparison.Ordinal) || shader.Contains("decal", StringComparison.Ordinal)
+            || shader.Contains("water", StringComparison.Ordinal) || shader.Contains("glow", StringComparison.Ordinal)
+            || shader is "rdr2_poster" or "rdr2_graffiti" or "rdr2_alpha_blend" => MeshBlendMode.Translucent,
+        _ when shader.Contains("alpha", StringComparison.Ordinal) || shader.Contains("foliage", StringComparison.Ordinal)
+            || shader.Contains("grass", StringComparison.Ordinal) || shader.Contains("hair", StringComparison.Ordinal)
+            || shader.Contains("fur", StringComparison.Ordinal) => MeshBlendMode.Cutout,
+        _ => MeshBlendMode.Opaque,
+    };
+}
+
+// Models of a Red Dead Redemption installation: ".wvd" visual dictionaries give every model they hold, by name hash,
+// with the textures their place shares ("x.rpf\place\place\place.wvd"); ".wft" fragments one model named after the
+// file, with the textures of the dictionary beside it ("name_hilod.wtd").
+public sealed class RdrModelReader(RdrFileSystem files) : IModelReader
+{
+    private IReadOnlyDictionary<uint, string>? _shaderNames;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyDictionary<uint, TextureData>> _shared =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    // Shader names by hash, from the file names of shaders.rpf.
+    public IReadOnlyDictionary<uint, string> ShaderNames => _shaderNames ??= files.AllFiles
+        .Where(p => p.Contains(@"shaders.rpf\", StringComparison.OrdinalIgnoreCase))
+        .Select(p => Path.GetFileNameWithoutExtension(p).ToLowerInvariant())
+        .Distinct()
+        .ToDictionary(Joaat.Hash, n => n);
+
+    public IReadOnlyDictionary<uint, ModelData> ReadModels(string path)
+    {
+        if (files.ReadResource(path) is not { } resource)
+            return new Dictionary<uint, ModelData>();
+        var res = new Resource(resource.Data, resource.SystemSize);
+        try
+        {
+            return Path.GetExtension(path).ToLowerInvariant() switch
+            {
+                ".wvd" => RdrDrawables.ReadDictionary(res, ShaderNames, SharedTextures(path)),
+                ".wft" => Fragment(res, path),
+                _ => new Dictionary<uint, ModelData>(),
+            };
+        }
+        catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or OverflowException)
+        {
+            throw new InvalidDataException($"{path} : modèle illisible ({ex.Message})", ex);
+        }
+    }
+
+    private Dictionary<uint, ModelData> Fragment(Resource res, string path)
+    {
+        uint hash = Joaat.Hash(Path.GetFileNameWithoutExtension(path));
+        string textures = Path.ChangeExtension(path, null) + "_hilod.wtd";
+        var shared = files.FileExists(textures) ? new RdrTextureReader(files).ReadTextures(textures) : null;
+        return RdrDrawables.ReadFragment(res, hash, ShaderNames, shared) is { } model
+            ? new Dictionary<uint, ModelData> { [hash] = model }
+            : new Dictionary<uint, ModelData>();
+    }
+
+    // Textures shared by the place of a model: the first folder inside its archive names the place.
+    public IReadOnlyDictionary<uint, TextureData>? SharedTextures(string path)
+    {
+        int archive = path.IndexOf(".rpf" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        if (archive < 0)
+            return null;
+        int start = archive + 5;
+        int end = path.IndexOf(Path.DirectorySeparatorChar, start);
+        if (end < 0)
+            return null;
+        string place = path[start..end];
+        char s = Path.DirectorySeparatorChar;
+        string shared = $"{path[..start]}{place}{s}{place}{s}{place}.wvd";
+        if (shared.Equals(path, StringComparison.OrdinalIgnoreCase) || !files.FileExists(shared))
+            return null;
+        return _shared.GetOrAdd(shared, p =>
+        {
+            try
+            {
+                return files.ReadResource(p) is { } resource
+                    ? RdrDrawables.ReadDictionaryTextures(new Resource(resource.Data, resource.SystemSize))
+                    : new Dictionary<uint, TextureData>();
+            }
+            catch (InvalidDataException)
+            {
+                return new Dictionary<uint, TextureData>();
+            }
+        });
+    }
+}

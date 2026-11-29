@@ -490,7 +490,7 @@ public static class Gta4Drawables
         _ => MeshBlendMode.Opaque,
     };
 
-    private static void FlatNormals(Vector3[] positions, ushort[] triangles, Vector3[] normals)
+    internal static void FlatNormals(Vector3[] positions, ushort[] triangles, Vector3[] normals)
     {
         for (int i = 0; i + 2 < triangles.Length; i += 3)
         {
@@ -506,7 +506,7 @@ public static class Gta4Drawables
     // Vertex declaration: used elements (bit per element) at 0, stride at 4, element types (4 bits per element) at 8.
     // Elements in this order: position, blend weights, blend indices, normal, colour, specular, 8 texture coordinates,
     // tangent, binormal.
-    private sealed class VertexLayout
+    internal sealed class VertexLayout
     {
         private const int PositionElement = 0, NormalElement = 3, ColorElement = 4, TexCoordElement = 6, ElementCount = 16;
 
