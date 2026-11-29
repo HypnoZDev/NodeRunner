@@ -26,9 +26,9 @@ internal sealed class StatusPanel(AppState state, MainUi ui, CameraController ca
                 if (Widgets.Section(L("Carte chargée"), "status_world"))
                     DrawGta4World();
             }
-            else if (state.IsClassic)
+            else if ((state.IsClassic || state.IsRdr) && state.Other is { } other)
             {
-                if (Widgets.Section(state.Classic.GameName + "###status_game", "status_game"))
+                if (Widgets.Section(other.GameName + "###status_game", "status_game"))
                     DrawClassicGame();
             }
             else
@@ -120,8 +120,7 @@ internal sealed class StatusPanel(AppState state, MainUi ui, CameraController ca
 
     private void DrawClassicGame()
     {
-        var classic = state.Classic;
-        if (classic.Folder is not { } folder)
+        if (state.Other is not { Folder: { } folder } classic)
         {
             ImGui.TextColored(UiTheme.Warning, L("Jeu introuvable."));
             return;
@@ -131,10 +130,17 @@ internal sealed class StatusPanel(AppState state, MainUi ui, CameraController ca
         Widgets.PropertyText(L("Dossier"), folder, folder);
         var statusColor = classic.Error is not null ? UiTheme.Error : classic.IsBusy ? UiTheme.AccentText : UiTheme.Success;
         Widgets.PropertyText(L("État"), classic.Error is { } error ? L($"Lecture impossible : {error}") : classic.Status, classic.Error, statusColor);
-        if (classic.IsLoaded)
+        if (classic.IsLoaded && classic is World.ClassicWorld trilogy)
         {
-            Widgets.PropertyText(L("Archives (.img)"), Widgets.Count(classic.Files.EnumerateArchives().Count()));
-            Widgets.PropertyText(L("Fichiers"), Widgets.Count(classic.Files.AllFiles.Count));
+            Widgets.PropertyText(L("Archives (.img)"), Widgets.Count(trilogy.Files.EnumerateArchives().Count()));
+            Widgets.PropertyText(L("Fichiers"), Widgets.Count(trilogy.Files.AllFiles.Count));
+        }
+        else if (classic.IsLoaded && classic is World.RdrWorld rdr)
+        {
+            Widgets.PropertyText(L("Archives (.rpf)"), Widgets.Count(rdr.Files.EnumerateArchives().Count()));
+            Widgets.PropertyText(L("Fichiers"), Widgets.Count(rdr.Files.AllFiles.Count));
+            if (rdr.SmallPlantsLeftOut)
+                Widgets.PropertyText(L("Végétation"), L("Sans les petits buissons (mémoire de l'ordinateur limitée)"));
         }
         if (classic.Library is { } library)
             Widgets.PropertyText(L("Objets placés"), Widgets.Count(library.EntityCount));

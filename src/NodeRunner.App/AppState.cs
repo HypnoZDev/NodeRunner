@@ -72,6 +72,12 @@ internal sealed partial class AppState
     public ClassicWorld Classic { get; } = new();
     public bool IsClassic => ActiveGame.Classic() is not null;
 
+    // Red Dead Redemption: the folder found on this computer (null if none) and the files opened when it is the session's
+    // game.
+    public string? RdrFolder { get; private set; }
+    public RdrWorld Rdr { get; }
+    public bool IsRdr => ActiveGame == GameKind.RedDead;
+
     // Another game of the trilogy to show instead of the current one (handled by the main window).
     public GameKind? GameSwitchRequest { get; set; }
 
@@ -93,6 +99,7 @@ internal sealed partial class AppState
     {
         GameKind.Gta5 => null,
         GameKind.Gta4 => Gta4,
+        GameKind.RedDead => Rdr,
         _ => Classic,
     };
 
@@ -1179,6 +1186,7 @@ internal sealed partial class AppState
         Settings = settings;
         World = new WorldLoader { UserNamesFile = Path.Combine(paths.DataDirectory, UserNamesFileName), LibraryFolder = LibraryFolder };
         Thumbnails = new World.LibraryThumbnails(Path.Combine(paths.DataDirectory, "vignettes"));
+        Rdr = new RdrWorld(Path.Combine(paths.DataDirectory, "cache"));
         Online = new NodeRunner.App.Online.OnlineController(this);
         Backup = new AutoBackup(this);
     }
@@ -1212,6 +1220,7 @@ internal sealed partial class AppState
             .ToList();
 
         Gta4Folder = Gta4InstallLocator.Resolve(Settings.Gta4Folder) ?? Gta4InstallLocator.Find();
+        RdrFolder = RdrInstallLocator.Resolve(Settings.RdrFolder) ?? RdrInstallLocator.Find();
         RedetectClassicGames();
     }
 

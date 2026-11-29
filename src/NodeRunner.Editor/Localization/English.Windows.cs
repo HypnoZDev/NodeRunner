@@ -1506,5 +1506,17 @@ public static partial class English
         ("{0}  « {1} » envoyée au serveur et rechargée en jeu.", "{0}  \"{1}\" sent to the server and reloaded in game."),
         ("{0} objet(s) changé(s) en jeu", "{0} object(s) changed in game"),
         ("La vue 3D de NodeRunner reprend en continu la caméra du jeu.", "NodeRunner's 3D view keeps copying the game camera."),
+        ("Archives (.rpf)", "Archives (.rpf)"),
+        ("Index des modèles non enregistré : {0}", "Model index not saved: {0}"),
+        ("L'Ouest de Red Dead Redemption, ouvert en grand.", "The West of Red Dead Redemption, wide open."),
+        ("Sans les petits buissons (mémoire de l'ordinateur limitée)", "Without the small bushes (limited computer memory)"),
+        ("Végétation", "Vegetation"),
+        ("Clic gauche sur un objet de la carte pour voir ses propriétés (lecture seule).", "Left-click an object of the map to see its properties (read only)."),
+        ("Exemples : barrel · arm_saloon01x · -2150, -2606, 17", "Examples: barrel · arm_saloon01x · -2150, -2606, 17"),
+        ("Mètres. X = est, Y = nord, Z = haut. Bâtiments et sol : le milieu du modèle (le jeu les modélise déjà à leur place).",
+            "Metres. X = east, Y = north, Z = up. Buildings and ground: the middle of the model (the game models them where they stand)."),
+        ("Type (ex. barrel)", "Type (e.g. barrel)"),
+        ("dictionnaire de modèles (.wvd)", "model dictionary (.wvd)"),
+        ("fragment (.wft)", "fragment (.wft)"),
     ];
 }

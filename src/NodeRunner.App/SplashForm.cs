@@ -96,6 +96,7 @@ internal sealed partial class SplashForm : Form
     private readonly WorldLoader _world;
     private readonly Gta4World _gta4;
     private readonly ClassicWorld _classic;
+    private readonly RdrWorld _rdr;
     // One button per game found; the trilogy has one button, for the game of it opened last.
     private readonly List<GameKind> _games;
     private readonly Action<GameKind>? _choose;
@@ -104,7 +105,7 @@ internal sealed partial class SplashForm : Form
     private float _chosenAt;
     private bool _choiceTouched;
     private GameKind? _hover;
-    private readonly GraphicsPath _numeralV = Numeral("V"), _numeralIV = Numeral("IV"), _numeralIII = Numeral("III");
+    private readonly GraphicsPath _numeralV = Numeral("V"), _numeralIV = Numeral("IV"), _numeralIII = Numeral("III"), _numeralI = Numeral("I");
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 15 };
     private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     private readonly PrivateFontCollection _fonts = new();
@@ -142,12 +143,13 @@ internal sealed partial class SplashForm : Form
 
     // choose: null when the game is already loading; otherwise called once with the game picked on this screen.
     // gta4Episode: the episode that GTA IV would open.
-    public SplashForm(WorldLoader world, Gta4World gta4, ClassicWorld classic, IReadOnlyList<GameKind> games, Func<float>? preloadModels,
+    public SplashForm(WorldLoader world, Gta4World gta4, ClassicWorld classic, RdrWorld rdr, IReadOnlyList<GameKind> games, Func<float>? preloadModels,
         GameKind game, Gta4Episode gta4Episode, Action<GameKind>? choose)
     {
         _world = world;
         _gta4 = gta4;
         _classic = classic;
+        _rdr = rdr;
         _games = games.Count > 0 ? [.. games] : [game];
         _preloadModels = preloadModels;
         _game = game;
@@ -248,12 +250,14 @@ internal sealed partial class SplashForm : Form
 
         bool mapDone = _game == GameKind.Gta4 ? !_gta4.IsBusy && _gta4.Folder is not null
             : _game.Classic() is not null ? !_classic.IsBusy && _classic.Folder is not null
+            : _game == GameKind.RedDead ? !_rdr.IsBusy && _rdr.Folder is not null
             : !_world.IsBusy && (_world.Maps is not null || _world.Error is not null);
         bool done = now > Timeout;
         float target;
         if (!mapDone && !done)
             target = (_game == GameKind.Gta4 ? Gta4Progress(_gta4.Status)
                 : _game.Classic() is not null ? Gta4Progress(_classic.Status)
+                : _game == GameKind.RedDead ? Gta4Progress(_rdr.Status)
                 : Progress(_world.Status)) * MapShare;
         else
         {
@@ -530,6 +534,7 @@ internal sealed partial class SplashForm : Form
             {
                 GameKind.Gta5 => "GTA V",
                 GameKind.Gta4 => "GTA IV",
+                GameKind.RedDead => "Red Dead",
                 _ => L("Trilogie"),
             };
             bool selected = game == _game;
@@ -546,7 +551,13 @@ internal sealed partial class SplashForm : Form
                 g.DrawPath(pen, path);
 
             const float NumeralHeight = 24f;
-            var numeral = game == GameKind.Gta5 ? _numeralV : game == GameKind.Gta4 ? _numeralIV : _numeralIII;
+            var numeral = game switch
+            {
+                GameKind.Gta5 => _numeralV,
+                GameKind.Gta4 => _numeralIV,
+                GameKind.RedDead => _numeralI,
+                _ => _numeralIII,
+            };
             var nb = numeral.GetBounds();
             float k = NumeralHeight / nb.Height;
             var saved = g.Save();
@@ -884,6 +895,7 @@ internal sealed partial class SplashForm : Form
             {
                 GameKind.Gta4 => L("Liberty City, ouverte en grand."),
                 GameKind.Gta3 or GameKind.ViceCity or GameKind.SanAndreas => L("GTA III, Vice City et San Andreas, ouverts en grand."),
+                GameKind.RedDead => L("L'Ouest de Red Dead Redemption, ouvert en grand."),
                 _ => L("Pensé pour les mappeurs FiveM."),
             }, _taglineFont, tagline, Gutter, 240f);
         using (var version = new SolidBrush(Color.FromArgb(Alpha(0xFF), 0x70, 0x7A, 0x90)))
@@ -965,7 +977,8 @@ internal sealed partial class SplashForm : Form
     {
         if (_modelsStart is not null)
             return L("Chargement des modèles 3D...");
-        string status = _game == GameKind.Gta4 ? _gta4.Status : _game.Classic() is not null ? _classic.Status : _world.Status;
+        string status = _game == GameKind.Gta4 ? _gta4.Status : _game.Classic() is not null ? _classic.Status
+            : _game == GameKind.RedDead ? _rdr.Status : _world.Status;
         int colon = status.IndexOf(" :", StringComparison.Ordinal);
         string step = colon > 0 ? status[..colon] : status.TrimEnd('.');
         return $"{step}...";
@@ -1156,6 +1169,7 @@ internal sealed partial class SplashForm : Form
             _numeralV.Dispose();
             _numeralIV.Dispose();
             _numeralIII.Dispose();
+            _numeralI.Dispose();
             _taglineFont.Dispose();
             _statusFont.Dispose();
             _wordmark.Dispose();

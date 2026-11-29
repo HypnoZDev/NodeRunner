@@ -11,8 +11,9 @@ internal readonly record struct TextureKey(string Source, uint NameHash);
 internal sealed record ResolvedTexture(TextureKey Key, TextureData? Data);
 
 // Finds the colour texture of each mesh of a model, as the game does: first in the model file itself, then in the
-// archetype's texture dictionary (.ytd), then in its parent dictionaries. Can be used by several threads at once.
-internal sealed class TextureResolver(TextureCatalog catalog, ITextureReader reader)
+// archetype's texture dictionary (.ytd), then in its parent dictionaries, then (pool) in the dictionary given for its
+// name. Can be used by several threads at once.
+internal sealed class TextureResolver(TextureCatalog catalog, ITextureReader reader, IReadOnlyDictionary<uint, string>? pool = null)
 {
     private readonly RecentFileCache<IReadOnlyDictionary<uint, TextureData>> _recentFiles = new(32);
 
@@ -47,6 +48,8 @@ internal sealed class TextureResolver(TextureCatalog catalog, ITextureReader rea
                     continue;
                 chain ??= [.. catalog.GetSearchChain(location.TextureDictionaryHash), .. fallbackDictionaries ?? []];
                 IEnumerable<string> paths = named?.GetValueOrDefault(name) is { } own ? [own, .. chain] : chain;
+                if (pool?.GetValueOrDefault(name) is { } pooled)
+                    paths = paths.Append(pooled);
                 foreach (var path in paths)
                 {
                     var key = new TextureKey(path, name);

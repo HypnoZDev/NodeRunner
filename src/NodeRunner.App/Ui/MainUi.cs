@@ -329,6 +329,8 @@ internal sealed class MainUi
             games.Add((Configuration.GameKind.Gta4, "GTA IV"));
         foreach (var classic in _state.ClassicFolders.Keys.Order())
             games.Add((Configuration.GameKinds.Kind(classic), NodeRunner.Data.Installation.ClassicInstallLocator.DisplayName(classic)));
+        if (_state.RdrFolder is not null)
+            games.Add((Configuration.GameKind.RedDead, "Red Dead Redemption"));
         if (!ImGui.BeginMenu(L($"{Icons.Globe}  Changer de jeu"), games.Count > 1 && !_state.Play.IsActive))
             return;
         foreach (var (kind, name) in games)

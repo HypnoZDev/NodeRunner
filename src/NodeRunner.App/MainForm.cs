@@ -579,7 +579,7 @@ internal sealed unsafe partial class MainForm : Form
         // Each game keeps its own camera; a first session of another game starts above its city (ShowGta4Map,
         // ShowClassicMap).
         var saved = _state.IsGta4 ? _state.Settings.Gta4Camera
-            : _state.IsClassic ? _state.Settings.ClassicCameras.GetValueOrDefault(_state.ActiveGame)
+            : _state.IsClassic || _state.IsRdr ? _state.Settings.ClassicCameras.GetValueOrDefault(_state.ActiveGame)
             : _state.Settings.Camera;
         _gta4CameraPending = _state.IsOtherGame && saved is null;
         if (saved is not null)
@@ -611,7 +611,7 @@ internal sealed unsafe partial class MainForm : Form
         };
         if (_state.IsGta4)
             _state.Settings.Gta4Camera = saved;
-        else if (_state.IsClassic)
+        else if (_state.IsClassic || _state.IsRdr)
             _state.Settings.ClassicCameras[_state.ActiveGame] = saved;
         else
             _state.Settings.Camera = saved;

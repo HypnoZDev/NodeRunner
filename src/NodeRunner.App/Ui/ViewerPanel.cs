@@ -379,7 +379,7 @@ internal sealed unsafe partial class ViewerPanel(AppState state)
             AddToHistory(item);
         }
         if (state.Other is { } other)
-            Viewer.Open(item, other.ModelReader, other.Textures, other.TextureReader);
+            Viewer.Open(item, other.ModelReader, other.Textures, other.TextureReader, other.TexturePool);
         else
             Viewer.Open(item, state.World.ModelReader, state.World.Textures, state.World.TextureReader);
     }
@@ -482,9 +482,11 @@ internal sealed unsafe partial class ViewerPanel(AppState state)
             var world = state.World;
             var scene = state.Gta4.Scene;
             var classic = state.Classic.Scene;
+            var rdr = state.Rdr.Scene;
             _building = library is null ? null
                 : IsGta4 && scene is not null ? Task.Run(() => ViewerCatalog.BuildGta4(scene))
                 : state.IsClassic && classic is not null ? Task.Run(() => ViewerCatalog.BuildClassic(classic))
+                : state.IsRdr && rdr is not null ? Task.Run(() => ViewerCatalog.BuildRdr(rdr))
                 : Task.Run(() => ViewerCatalog.Build(world));
         }
         if (_building is { IsCompleted: true } finished)
@@ -573,7 +575,7 @@ internal sealed unsafe partial class ViewerPanel(AppState state)
         {
             0 => state.IsOtherGame ? L("Véhicule (ex. infernus)") : L("Nom, marque ou hash (ex. adder, pegassi)"),
             SoundsFilter => L("Fichier de sons (ex. doors, ambience)"),
-            1 => IsGta4 ? L("Type (ex. bm_nylamp1)") : state.IsClassic ? L("Type (ex. palm)") : L("Type ou hash (ex. prop_bench)"),
+            1 => IsGta4 ? L("Type (ex. bm_nylamp1)") : state.IsClassic ? L("Type (ex. palm)") : state.IsRdr ? L("Type (ex. barrel)") : L("Type ou hash (ex. prop_bench)"),
             _ => L("Prop ou pack"),
         }, ref _search, width: ImGui.GetContentRegionAvail().X - starWidth);
         if (!sounds)

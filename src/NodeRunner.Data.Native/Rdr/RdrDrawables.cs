@@ -336,14 +336,18 @@ public sealed class RdrModelReader(RdrFileSystem files) : IModelReader
         .Distinct()
         .ToDictionary(Joaat.Hash, n => n);
 
+    // Models moved around their middle (RdrScene.Recentered), set once the map is built.
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<uint, Vector3>>? Recentered { get; set; }
+
     public IReadOnlyDictionary<uint, ModelData> ReadModels(string path)
     {
         if (files.ReadResource(path) is not { } resource)
             return new Dictionary<uint, ModelData>();
         var res = new Resource(resource.Data, resource.SystemSize);
+        Dictionary<uint, ModelData> models;
         try
         {
-            return Path.GetExtension(path).ToLowerInvariant() switch
+            models = Path.GetExtension(path).ToLowerInvariant() switch
             {
                 ".wvd" => RdrDrawables.ReadDictionary(res, ShaderNames),
                 ".wft" => Fragment(res, path),
@@ -354,6 +358,29 @@ public sealed class RdrModelReader(RdrFileSystem files) : IModelReader
         {
             throw new InvalidDataException($"{path} : modèle illisible ({ex.Message})", ex);
         }
+        if (Recentered?.GetValueOrDefault(path) is { } moved)
+        {
+            foreach (var (hash, middle) in moved)
+                if (models.TryGetValue(hash, out var model))
+                    models[hash] = Moved(model, -middle);
+        }
+        return models;
+    }
+
+    private static ModelData Moved(ModelData model, Vector3 by)
+    {
+        foreach (var mesh in model.Meshes)
+            for (int i = 0; i < mesh.Positions.Length; i++)
+                mesh.Positions[i] += by;
+        return new ModelData
+        {
+            NameHash = model.NameHash,
+            BoundsMin = model.BoundsMin + by,
+            BoundsMax = model.BoundsMax + by,
+            Meshes = model.Meshes,
+            EmbeddedTextures = model.EmbeddedTextures,
+            Skeleton = model.Skeleton,
+        };
     }
 
     private Dictionary<uint, ModelData> Fragment(Resource res, string path)

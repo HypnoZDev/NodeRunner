@@ -12,6 +12,9 @@ internal interface IOtherWorld
 {
     bool IsBusy { get; }
 
+    // The game folder, null until a load starts.
+    string? Folder { get; }
+
     string Status { get; }
 
     string? Error { get; }
@@ -31,6 +34,9 @@ internal interface IOtherWorld
     ITextureReader TextureReader { get; }
 
     WaterMap? Water { get; }
+
+    // Textures found by name alone (Red Dead Redemption's shared pool): their dictionary, by name hash.
+    IReadOnlyDictionary<uint, string>? TexturePool => null;
 
     // Short name for messages ("GTA IV", "San Andreas").
     string GameName { get; }

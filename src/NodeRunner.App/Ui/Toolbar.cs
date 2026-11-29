@@ -70,6 +70,11 @@ internal sealed class Toolbar(AppState state, Action drawProjectMenu, Action bro
         {
             DrawClassicGame();
         }
+        else if (state.IsRdr)
+        {
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted($"{Icons.Globe}  {state.Rdr.GameName}");
+        }
         else
         {
             DrawMapVersion();

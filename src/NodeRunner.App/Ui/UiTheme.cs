@@ -85,6 +85,7 @@ internal static unsafe class UiTheme
             Configuration.GameKind.Gta3 => 0x9DB4C8,
             Configuration.GameKind.ViceCity => 0xF25CA8,
             Configuration.GameKind.SanAndreas => 0x6DBF45,
+            Configuration.GameKind.RedDead => 0xD3262E,
             _ => Gta4Accent(episode),
         };
 

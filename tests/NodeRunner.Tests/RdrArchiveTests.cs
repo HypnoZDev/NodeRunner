@@ -25,6 +25,17 @@ public class RdrArchiveTests : IDisposable
     public void Dispose() => Directory.Delete(_folder, recursive: true);
 
     [Fact]
+    public void Locator_TakesTheFolderWithTheGameAndItsArchives()
+    {
+        Assert.False(NodeRunner.Data.Installation.RdrInstallLocator.IsGameFolder(_folder));
+        File.WriteAllBytes(Path.Combine(_folder, "RDR.exe"), []);
+        Assert.Null(NodeRunner.Data.Installation.RdrInstallLocator.Resolve(_folder));
+        Directory.CreateDirectory(Path.Combine(_folder, "game"));
+
+        Assert.Equal(_folder, NodeRunner.Data.Installation.RdrInstallLocator.Resolve(_folder + Path.DirectorySeparatorChar));
+    }
+
+    [Fact]
     public void Read_EncryptedArchive_ListsFilesWithTheirKind()
     {
         string path = Path.Combine(_folder, "test.rpf");

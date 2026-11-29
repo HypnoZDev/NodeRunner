@@ -107,14 +107,15 @@ internal sealed class ModelViewer : IDisposable
     // Result of the last capture (path of the image, or the error), for a message.
     public (string Text, bool Error)? CaptureResult { get; set; }
 
-    public void Open(ViewerItem item, IModelReader? reader, TextureCatalog? textures, ITextureReader? textureReader)
+    public void Open(ViewerItem item, IModelReader? reader, TextureCatalog? textures, ITextureReader? textureReader,
+        IReadOnlyDictionary<uint, string>? pool = null)
     {
         if (item != _model.Item)
         {
             HiddenMeshes.Clear();
             HighlightedMesh = -1;
         }
-        _model.Open(item, reader, textures, textureReader);
+        _model.Open(item, reader, textures, textureReader, pool);
     }
 
     private static readonly Vector4 OverlayColor = new(1f, 0.3f, 0.25f, 0.95f);

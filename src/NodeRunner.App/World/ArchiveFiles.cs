@@ -4,7 +4,8 @@ using NodeRunner.Data.Native.Resources;
 
 namespace NodeRunner.App.World;
 
-// What the archive explorer needs from a game's files, for GTA V (.rpf), GTA IV and the trilogy (.img).
+// What the archive explorer needs from a game's files, for GTA V and Red Dead Redemption (.rpf), GTA IV and the trilogy
+// (.img).
 internal interface IArchiveFiles
 {
     IEnumerable<string> EnumerateArchives();
@@ -63,4 +64,21 @@ internal sealed class ClassicArchiveFiles(NodeRunner.Data.Native.Classic.Classic
 
     // Stored as is (no compression in these archives).
     public byte[]? Extract(string path) => files.ReadFile(path);
+}
+
+internal sealed class RdrArchiveFiles(NodeRunner.Data.Native.Rdr.RdrFileSystem files) : IArchiveFiles
+{
+    public IEnumerable<string> EnumerateArchives() => files.EnumerateArchives();
+    public IReadOnlyCollection<string> AllFiles => files.AllFiles;
+    public byte[]? ReadFile(string path) => files.ReadFile(path);
+    public string ArchiveKind => L("Archive RPF");
+
+    // Scripts (.wsc) stay encrypted: NodeRunner never reads them.
+    public ArchiveFileInfo? GetInfo(string path) => files.GetEntry(path) is { } entry
+        ? new ArchiveFileInfo(entry.StoredSize, entry.Size, entry.Storage == NodeRunner.Data.Native.Rdr.RdrStorage.Resource, entry.ResourceVersion,
+            path.EndsWith(".wsc", StringComparison.OrdinalIgnoreCase))
+        : null;
+
+    // Resources stay as the archive stores them ("RSC" header and compression).
+    public byte[]? Extract(string path) => files.ReadStoredFile(path);
 }

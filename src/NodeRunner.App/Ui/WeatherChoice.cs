@@ -32,6 +32,7 @@ internal static class WeatherChoice
             GameKind.Gta3 => [Weather.Clear, Weather.Clouds, Weather.Foggy, Weather.Rain],
             GameKind.ViceCity => [Weather.ExtraSunny, Weather.Clear, Weather.Clouds, Weather.Foggy, Weather.Rain, Weather.Thunder],
             GameKind.SanAndreas => [Weather.ExtraSunny, Weather.Clear, Weather.Clouds, Weather.Smog, Weather.Foggy, Weather.Rain],
+            GameKind.RedDead => [Weather.ExtraSunny, Weather.Clear, Weather.Clouds, Weather.Foggy, Weather.Rain, Weather.Thunder, Weather.Snow],
             _ => null,
         };
         return kept is null ? All : All.Where(w => kept.Contains(w.Weather)).ToArray();

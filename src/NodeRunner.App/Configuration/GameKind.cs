@@ -12,6 +12,8 @@ public enum GameKind
     ViceCity,
 
     SanAndreas,
+
+    RedDead,
 }
 
 public static class GameKinds

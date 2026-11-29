@@ -69,7 +69,7 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
             DrawPlacementHint(position, size);
         if (state.IsGta4)
             DrawGta4Notice(position, size);
-        else if (state.IsClassic)
+        else if (state.IsClassic || state.IsRdr)
             DrawClassicNotice(position, size);
     }
 
@@ -100,8 +100,7 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
     // Trilogy session: while reading or after an error, a notice in the middle of the view.
     private void DrawClassicNotice(Vector2 position, Vector2 size)
     {
-        var classic = state.Classic;
-        if (classic.Library is not null && classic.Error is null)
+        if (state.Other is not { } classic || (classic.Library is not null && classic.Error is null))
             return;
         ImGui.SetNextWindowPos(position + size * 0.5f, ImGuiCond.Always, new Vector2(0.5f, 0.5f));
         ImGui.SetNextWindowSizeConstraints(new Vector2(0f, 0f), new Vector2(Math.Min(460f, size.X - 2f * Margin), float.MaxValue));

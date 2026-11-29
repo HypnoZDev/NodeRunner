@@ -32,6 +32,9 @@ public sealed class AppSettings
     public GameKind LastClassicGame { get; set; } = GameKind.SanAndreas;
     public Dictionary<GameKind, CameraSettings> ClassicCameras { get; set; } = new();
 
+    // Red Dead Redemption folder chosen by hand (otherwise found automatically); its camera is kept with the trilogy's.
+    public string? RdrFolder { get; set; }
+
     // Camera bookmarks of each game, slots 1 to 9 (Ctrl+Shift+digit saves, Ctrl+digit goes back).
     public Dictionary<GameKind, Dictionary<int, CameraSettings>> CameraBookmarks { get; set; } = new();
 

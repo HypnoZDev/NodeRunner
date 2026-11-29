@@ -155,6 +155,22 @@ internal sealed partial class ViewerCatalog
         return new ViewerCatalog { Vehicles = vehicles, Objects = objects };
     }
 
+    // Red Dead Redemption: every model placed on the map (the pieces of ground left out).
+    public static ViewerCatalog BuildRdr(Data.Native.Rdr.RdrScene scene)
+    {
+        var objects = new List<ViewerItem>();
+        foreach (uint hash in scene.Library.GetArchetypeHashes())
+        {
+            if (scene.Library.GetArchetype(hash) is not { } archetype || scene.Models.Locate(archetype) is not { } location
+                || location.Path.Contains(@"	errainlodres.rpf\", StringComparison.OrdinalIgnoreCase))
+                continue;
+            string name = scene.Names.Describe(hash);
+            objects.Add(new ViewerItem(name.StartsWith("0x", StringComparison.Ordinal) ? name : name.ToLowerInvariant(), ViewerKind.Object, location));
+        }
+        objects.Sort(ByName);
+        return new ViewerCatalog { Vehicles = [], Objects = objects };
+    }
+
     // The object types of the prop library, by pack then name.
     public static List<ViewerItem> LibraryItems(WorldLoader world)
     {

@@ -27,6 +27,10 @@ public sealed class RdrScene
     // Texture of the shared pool -> its dictionary.
     public required IReadOnlyDictionary<uint, string> TexturePool { get; init; }
 
+    // Models already modelled where they stand (buildings, the ground), moved by the model reader so that they sit around
+    // their own middle, as the 3D view needs to measure their distance (file -> model hash -> the middle taken away).
+    public required IReadOnlyDictionary<string, IReadOnlyDictionary<uint, Vector3>> Recentered { get; init; }
+
     // Placed objects whose model was found in no place file.
     public int MissingModels { get; private init; }
 
@@ -60,11 +64,13 @@ public sealed class RdrScene
     public static RdrScene Build(RdrFileSystem files, RdrIndex index, bool smallPlants = true)
     {
         var archetypes = new Dictionary<uint, Archetype>();
+        var offsets = new Dictionary<uint, Vector3>();
         var modelFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var dictionaries = new Dictionary<uint, string>();
         var sharedTextures = new Dictionary<uint, string>();
         var names = new HashNames();
         var maps = new List<(MapData, string)>();
+        var recentered = new Dictionary<string, Dictionary<uint, Vector3>>(StringComparer.OrdinalIgnoreCase);
         int missing = 0;
 
         var modelsByArchive = index.Models
@@ -121,17 +127,26 @@ public sealed class RdrScene
                     modelFiles.Add(model.Path);
                     dictionaries[DictionaryHash(model.Path)] = model.Path;
                     if (!archetypes.TryGetValue(placement.ModelHash, out var archetype))
-                        archetypes[placement.ModelHash] = archetype = ToArchetype(placement.ModelHash, model, textureDictionary);
+                    {
+                        // Placed where it was modelled: moved around its middle (no model is both placed so and moved).
+                        var middle = placement.Transform.IsIdentity ? (model.BoundsMin + model.BoundsMax) * 0.5f : Vector3.Zero;
+                        if (middle != Vector3.Zero)
+                            Recenter(recentered, model.Path, placement.ModelHash, middle);
+                        archetypes[placement.ModelHash] = archetype = ToArchetype(placement.ModelHash,
+                            model with { BoundsMin = model.BoundsMin - middle, BoundsMax = model.BoundsMax - middle }, textureDictionary);
+                        offsets[placement.ModelHash] = middle;
+                    }
+                    var transform = Matrix4x4.CreateTranslation(offsets[placement.ModelHash]) * placement.Transform;
                     entities.Add(new MapEntity
                     {
                         ArchetypeHash = placement.ModelHash,
-                        Position = placement.Transform.Translation,
+                        Position = transform.Translation,
                         // Stored inverted, as in the GTA V maps.
                         StoredRotation = Quaternion.Conjugate(Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(placement.Transform))),
                         LodLevel = LodLevel.OrphanHd,
                         LodDistance = archetype.LodDistance,
                     });
-                    var (boxMin, boxMax) = WorldBox(archetype, placement.Transform);
+                    var (boxMin, boxMax) = WorldBox(archetype, transform);
                     min = Vector3.Min(min, boxMin);
                     max = Vector3.Max(max, boxMax);
                 }
@@ -150,7 +165,7 @@ public sealed class RdrScene
             }
         }
 
-        AddGround(index, archetypes, dictionaries, names, maps);
+        AddGround(index, archetypes, dictionaries, names, maps, recentered);
         var fragments = new Dictionary<uint, string>();
         AddPlants(files, index, archetypes, fragments, names, maps, smallPlants);
         foreach (string path in modelFiles)
@@ -162,13 +177,14 @@ public sealed class RdrScene
             Textures = new TextureCatalog(sharedTextures, new Dictionary<uint, uint>()),
             Names = names,
             TexturePool = index.Textures,
+            Recentered = recentered.ToDictionary(r => r.Key, r => (IReadOnlyDictionary<uint, Vector3>)r.Value, StringComparer.OrdinalIgnoreCase),
             MissingModels = missing,
         };
     }
 
     // One map per ground file; a piece of an outer level only where no finer level lies.
     private static void AddGround(RdrIndex index, Dictionary<uint, Archetype> archetypes, Dictionary<uint, string> dictionaries,
-        HashNames names, List<(MapData, string)> maps)
+        HashNames names, List<(MapData, string)> maps, Dictionary<string, Dictionary<uint, Vector3>> recentered)
     {
         var covered = new HashSet<(int, int)>();
         foreach (var level in index.Terrain.GroupBy(t => t.Level).OrderBy(g => g.Key))
@@ -188,14 +204,15 @@ public sealed class RdrScene
                 {
                     uint archetypeHash = Joaat.Hash($"{name}_{piece.Hash:x8}");
                     var center = (piece.BoundsMin + piece.BoundsMax) * 0.5f;
+                    Recenter(recentered, file.Key, piece.Hash, center);
                     float lod = level.Key == 1 ? GroundLodDistance : OuterGroundLodDistance;
                     archetypes[archetypeHash] = new Archetype
                     {
                         NameHash = archetypeHash,
                         Kind = ArchetypeKind.Base,
-                        BoundsMin = piece.BoundsMin,
-                        BoundsMax = piece.BoundsMax,
-                        SphereCenter = center,
+                        BoundsMin = piece.BoundsMin - center,
+                        BoundsMax = piece.BoundsMax - center,
+                        SphereCenter = Vector3.Zero,
                         SphereRadius = (piece.BoundsMax - piece.BoundsMin).Length() * 0.5f,
                         LodDistance = lod,
                         AssetType = ArchetypeAssetType.DrawableDictionary,
@@ -205,7 +222,7 @@ public sealed class RdrScene
                     entities.Add(new MapEntity
                     {
                         ArchetypeHash = archetypeHash,
-                        Position = Vector3.Zero,
+                        Position = center,
                         StoredRotation = Quaternion.Identity,
                         LodLevel = LodLevel.OrphanHd,
                         LodDistance = lod,
@@ -283,6 +300,13 @@ public sealed class RdrScene
                 StreamingExtentsMax = max,
             }, path));
         }
+    }
+
+    private static void Recenter(Dictionary<string, Dictionary<uint, Vector3>> recentered, string path, uint model, Vector3 middle)
+    {
+        if (!recentered.TryGetValue(path, out var models))
+            recentered[path] = models = [];
+        models[model] = middle;
     }
 
     private static (int, int) Cell(Vector3 point) => ((int)MathF.Floor(point.X / CoverCell), (int)MathF.Floor(point.Y / CoverCell));

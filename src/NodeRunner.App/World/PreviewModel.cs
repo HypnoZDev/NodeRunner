@@ -73,24 +73,26 @@ internal sealed class PreviewModel : IDisposable
 
     public void Open(ViewerItem item, WorldLoader world) => Open(item, world.ModelReader, world.Textures, world.TextureReader);
 
-    // With the readers of another game (GTA IV).
-    public void Open(ViewerItem item, IModelReader? reader, TextureCatalog? textures, ITextureReader? textureReader)
+    // With the readers of another game (GTA IV); pool: textures found by name alone (Red Dead Redemption).
+    public void Open(ViewerItem item, IModelReader? reader, TextureCatalog? textures, ITextureReader? textureReader,
+        IReadOnlyDictionary<uint, string>? pool = null)
     {
         // A model that could not be read is tried again only with other readers (map loaded again), not every frame.
         if (item == Item && (Error is null || ReferenceEquals(reader, _reader)))
             return;
-        Reload(item, reader, textures, textureReader);
+        Reload(item, reader, textures, textureReader, pool);
     }
 
     private IModelReader? _reader;
 
     // Reads the model again even when it is the one shown (its data changed); the current one stays until then.
-    public void Reload(ViewerItem item, IModelReader? reader, TextureCatalog? textures, ITextureReader? textureReader)
+    public void Reload(ViewerItem item, IModelReader? reader, TextureCatalog? textures, ITextureReader? textureReader,
+        IReadOnlyDictionary<uint, string>? pool = null)
     {
         Item = item;
         Error = null;
         _reader = reader;
-        _loading = Task.Run(() => Read(item, reader, textures, textureReader));
+        _loading = Task.Run(() => Read(item, reader, textures, textureReader, pool));
     }
 
     // Forgets the model.
@@ -103,7 +105,8 @@ internal sealed class PreviewModel : IDisposable
 
     private static readonly string[] SharedVehicleTextures = ["vehshare", "vehshare_truck"];
 
-    private static Loaded Read(ViewerItem item, IModelReader? reader, TextureCatalog? catalog, ITextureReader? textureReader)
+    private static Loaded Read(ViewerItem item, IModelReader? reader, TextureCatalog? catalog, ITextureReader? textureReader,
+        IReadOnlyDictionary<uint, string>? pool)
     {
         var errors = new List<string>();
         if (reader is null)
@@ -123,7 +126,7 @@ internal sealed class PreviewModel : IDisposable
                 IReadOnlyList<string> fallback = item.Kind == ViewerKind.Vehicle
                     ? SharedVehicleTextures.Select(n => catalog.Locate(Joaat.Hash(n))).OfType<string>().ToArray()
                     : [];
-                textures = new TextureResolver(catalog, textureReader).Resolve(item.Location, model, errors, fallback,
+                textures = new TextureResolver(catalog, textureReader, pool).Resolve(item.Location, model, errors, fallback,
                     namedDictionaries: item.Ped?.Textures);
             }
             return new Loaded(item, model, textures, errors);

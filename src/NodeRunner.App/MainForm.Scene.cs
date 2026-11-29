@@ -137,8 +137,9 @@ internal sealed unsafe partial class MainForm
             var library = other.Library;
             var models = other.Models;
             var textures = other.Textures;
+            var pool = other.TexturePool;
             _modelLayer.Update(library, models, other.ModelReader,
-                () => textures is null ? null : new TextureResolver(textures, other.TextureReader), _modelRenderer, camera.Position,
+                () => textures is null ? null : new TextureResolver(textures, other.TextureReader, pool), _modelRenderer, camera.Position,
                 settings.ViewDistanceMultiplier, hour, modelsEnabled);
             _modelLayer.Doors = null;
         }
@@ -323,7 +324,7 @@ internal sealed unsafe partial class MainForm
             if (_state.IsGta4)
                 ShowGta4Map(gta4Boxes);
             else
-                ShowClassicMap(_state.Classic.Library);
+                ShowClassicMap(_state.Other?.Library, _state.IsRdr ? "armadillo" : null);
         }
         else
         {
@@ -393,7 +394,7 @@ internal sealed unsafe partial class MainForm
     private float NightLightStrength(SceneImage? image, SceneImageOptions options, SceneLighting lighting, bool modelsEnabled)
     {
         var settings = _state.Settings;
-        if (image is null || !options.Hdr || !settings.NightLights || !modelsEnabled || _state.IsClassic || lighting.NightLights < 0.01f)
+        if (image is null || !options.Hdr || !settings.NightLights || !modelsEnabled || _state.IsClassic || _state.IsRdr || lighting.NightLights < 0.01f)
             return 0f;
         _nightLights ??= new NightLights(_graphics!.Device, _graphics.Context);
         var lightsOf = _state.IsGta4 ? _state.Gta4.Scene : null;
@@ -474,18 +475,35 @@ internal sealed unsafe partial class MainForm
         _state.Camera.LookAt(new Vector3(center.X, center.Y, 0f));
     }
 
-    // A first session of a trilogy game starts above the middle of its city.
-    private void ShowClassicMap(NodeRunner.Data.Maps.MapLibrary? library)
+    // A first session of a trilogy game starts above the middle of its city, of Red Dead Redemption above a town.
+    private void ShowClassicMap(NodeRunner.Data.Maps.MapLibrary? library, string? town = null)
     {
         if (library is null || !_gta4CameraPending)
             return;
         _gta4CameraPending = false;
+        uint townHash = town is null ? 0 : NodeRunner.Data.Hashing.Joaat.Hash(town);
+        if (library.Maps.FirstOrDefault(m => town is not null && m.NameHash == townHash && m.Entities.Count > 0) is { } place)
+        {
+            // The middle of the objects placed one by one (the town's roads, already in place, reach far away).
+            var placed = place.Entities.Where(e => e.Position != Vector3.Zero).Select(e => e.Position).ToList();
+            var middle = placed.Count == 0 ? (place.EntitiesExtentsMin + place.EntitiesExtentsMax) * 0.5f
+                : new Vector3(Median(placed, p => p.X), Median(placed, p => p.Y), Median(placed, p => p.Z));
+            _state.Camera.Position = middle + new Vector3(0f, -250f, 150f);
+            _state.Camera.LookAt(middle);
+            return;
+        }
         var outside = library.Maps.Where(m => m.Entities.Count > 0).ToList();
         if (outside.Count == 0)
             return;
         var center = outside.Select(m => (m.EntitiesExtentsMin + m.EntitiesExtentsMax) * 0.5f).Aggregate((a, b) => a + b) / outside.Count;
         _state.Camera.Position = new Vector3(center.X, center.Y - 400f, 350f);
         _state.Camera.LookAt(new Vector3(center.X, center.Y, 0f));
+    }
+
+    private static float Median(List<Vector3> points, Func<Vector3, float> axis)
+    {
+        var values = points.Select(axis).Order().ToList();
+        return values[values.Count / 2];
     }
 
     // Sea, lakes and rivers, then the water meshes of the models (pools, fountains), over the solid models (whose
