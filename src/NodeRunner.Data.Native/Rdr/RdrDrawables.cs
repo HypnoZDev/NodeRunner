@@ -250,13 +250,10 @@ public static class RdrDrawables
 
         string? name = shader?.Name;
         var layers = GroundLayers(shader);
-        bool laidOnGround = name?.StartsWith("rdr2_cliffwall", StringComparison.Ordinal) == true;
-        // Roads, trails and river banks laid on the ground: their texture by the world position (their coordinates
-        // follow the game's own road layout).
-        bool track = laidOnGround && shader?.Diffuse is { } trackTexture && Tracks.Any(t => trackTexture.StartsWith(t, StringComparison.Ordinal));
-        // Cliffs may follow the second set of coordinates (see below).
-        var second = (layers is not null || laidOnGround && !track) && layout.HasTexCoord(1)
-            && shader?.Diffuse?.StartsWith(FlatGround, StringComparison.Ordinal) != true ? new Vector2[vertexCount] : null;
+        // Cliffs, rocks, roads and trails ("rdr2_cliffwall*", and the texture blended into the ground along them): laid
+        // by the world position, their coordinates being no texture coordinates (they wrap around a rock in a few metres).
+        string? projected = layers is not null ? layers.Cliff
+            : name?.StartsWith("rdr2_cliffwall", StringComparison.Ordinal) == true ? shader?.Diffuse : null;
         var positions = new Vector3[vertexCount];
         var normals = new Vector3[vertexCount];
         var texCoords = new Vector2[vertexCount];
@@ -274,13 +271,11 @@ public static class RdrDrawables
                 ? Vector3.Normalize(turned)
                 : normal);
             texCoords[v] = layout.TexCoord(vertex);
-            if (second is not null)
-                second[v] = layout.TexCoord(vertex, 1);
             colors[v] = layout.Color(vertex);
             if (layers is not null)
             {
                 maskCoords![v] = layout.TexCoord(vertex) * layers.MaskScale + layers.MaskOffset;
-                // Second colour: 1 on the cliff's side of the band joining the ground to a cliff, 0 elsewhere.
+                // Second colour: 1 on the cliff's (or road's) side of the band joining the ground to it, 0 elsewhere.
                 weights![v] = new Vector4(layers.Cliff is null ? 0f : layout.Color(vertex, second: true).X, 0f, 0f, 0f);
             }
         }
@@ -298,14 +293,6 @@ public static class RdrDrawables
             return null;
         if (!layout.HasNormal)
             Gta4Drawables.FlatNormals(positions, triangles, normals);
-        // When the first set spans the square of ground (the detailed ground's), the texture follows the second one.
-        if (second is not null && (layers is not null || MetresPerRepeat(positions, texCoords, triangles) > TileCoordinates))
-            texCoords = second;
-        if (track)
-        {
-            for (int v = 0; v < vertexCount; v++)
-                texCoords[v] = new Vector2(positions[v].X, positions[v].Y) / TrackRepeat;
-        }
 
         return new ModelMesh
         {
@@ -326,6 +313,8 @@ public static class RdrDrawables
             },
             ShaderHash = name is null ? 0 : Joaat.Hash(name),
             BlendMode = BlendModeOf(name),
+            WorldProjection = projected is null || projected.StartsWith(FlatGround, StringComparison.Ordinal) ? 0f
+                : Tracks.Any(t => projected.StartsWith(t, StringComparison.Ordinal)) ? TrackRepeat : RockRepeat,
             // The vertex colour tints the texture (white on most meshes: a building's paint, a roof's colour, the
             // shade of a road); not the ground's flattened colours, the lights or the water.
             VertexColored = tinted && layers is null && shader?.Diffuse?.StartsWith(FlatGround, StringComparison.Ordinal) != true
@@ -336,30 +325,12 @@ public static class RdrDrawables
 
     private static readonly string[] Tracks = ["road_", "terraintrails_", "rr_gravel_", "river_"];
 
-    // Size of the ground covered by one repeat of a road's texture (m).
-    private const float TrackRepeat = 8f;
-
-    // Coordinates spanning more than this per repeat of the texture are the ground square's, not the texture's own.
-    private const float TileCoordinates = 300f;
-
-    // Size of the ground covered by one repeat of the texture (from the areas of the triangles and of their coordinates).
-    private static float MetresPerRepeat(Vector3[] positions, Vector2[] coordinates, ushort[] triangles)
-    {
-        double area = 0, mapped = 0;
-        for (int t = 0; t + 2 < triangles.Length; t += 3)
-        {
-            int a = triangles[t], b = triangles[t + 1], c = triangles[t + 2];
-            area += Vector3.Cross(positions[b] - positions[a], positions[c] - positions[a]).Length();
-            var e1 = coordinates[b] - coordinates[a];
-            var e2 = coordinates[c] - coordinates[a];
-            mapped += Math.Abs(e1.X * e2.Y - e1.Y * e2.X);
-        }
-        return mapped > 0 ? (float)Math.Sqrt(area / mapped) : 0f;
-    }
+    // Size covered by one repeat of a road's texture, of a cliff's (m).
+    private const float TrackRepeat = 8f, RockRepeat = 12f;
 
     // The detailed ground (level 0 of terrainlodres.rpf): six layers ("<area>_0N_dst_x", their relief "_dst_nn*" left
     // out) weighed by two masks ("cm1_*": layers 1 to 3 in red, green, blue; "cm2_*": 4 to 6), and, where the ground
-    // meets a cliff ("rdr2_terrain_blend"), the cliff's texture ("<area>_cliff_N"). The first texture coordinates span
+    // meets a cliff or a road ("rdr2_terrain_blend"), the cliff's or road's texture (its first texture). The first texture coordinates span
     // a square of 1 024 m; the masks cover a part of it (shader values: scale (s, s), then the offset in the next
     // register), the layers repeat many times across it (shader value (n, n), about every 5 m).
     private sealed record Ground(string[] Layers, string[] Masks, string? Cliff, float MaskScale, Vector2 MaskOffset, float DetailScale);
@@ -375,8 +346,8 @@ public static class RdrDrawables
         string? cm2 = shader.Textures.FirstOrDefault(t => t.StartsWith("cm2_", StringComparison.Ordinal));
         if (layers.Length != 6 || cm1 is null || cm2 is null)
             return null;
-        string? cliff = shader.Name == "rdr2_terrain_blend"
-            ? shader.Textures.FirstOrDefault(t => t.Contains("_cliff", StringComparison.Ordinal) && !t.EndsWith("_n", StringComparison.Ordinal))
+        string? cliff = shader.Name == "rdr2_terrain_blend" && !shader.Textures[0].EndsWith("_dst_x", StringComparison.Ordinal)
+            ? shader.Textures[0]
             : null;
         float scale = 1f, repeat = DefaultDetailRepeat;
         var offset = Vector2.Zero;

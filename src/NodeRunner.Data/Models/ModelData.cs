@@ -77,6 +77,7 @@ public sealed class ModelMesh
             ClassicPrelit = ClassicPrelit,
             NightColors = PickOrNull(NightColors, vertices),
             DarkeningDecal = DarkeningDecal,
+            WorldProjection = WorldProjection,
             Terrain = Terrain is { } t ? new TerrainBlend
             {
                 LayerNames = t.LayerNames,
@@ -120,6 +121,11 @@ public sealed class ModelMesh
     public bool DarkeningDecal { get; init; }
 
     public TerrainBlend? Terrain { get; init; }
+
+    // Above 0: the colour texture (TerrainBlendMode.SixLayers: the cliff's) is laid by the world position, seen from
+    // the three axes, one repeat every WorldProjection metres, instead of by TexCoords (Red Dead Redemption's cliffs,
+    // rocks and roads).
+    public float WorldProjection { get; init; }
 
     // Hash of the shader's name (e.g. "vehicle_paint1").
     public uint ShaderHash { get; init; }

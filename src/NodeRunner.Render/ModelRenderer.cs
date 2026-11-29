@@ -56,6 +56,8 @@ cbuffer Object : register(b2)
     float4 Surface;    // x = 1 with a normal map (NormalTexture), y with a specular map (SpecularTexture): 1 for a
                        // character, 2 for anything else (also mirrors the sky), z: how bright its highlights are, w: how
                        // tight.
+    float4 Projection; // x > 0: the colour texture (six ground layers: the cliff's) is laid by the world position, seen
+                       // from the three axes, one repeat every x metres.
 };
 Texture2D ColorTexture : register(t0);
 Texture2D Layer1 : register(t1);
@@ -416,9 +418,19 @@ float4 Shade(PS_INPUT input, float4 color)
     return float4(lerp(lit, FogTowards(input.world), fog), color.a);
 }
 
+// A texture laid by the world position from the three axes, each weighed by how much the surface faces it.
+float4 Projected(Texture2D t, float3 world, float3 normal, float size)
+{
+    float3 w = pow(abs(normalize(normal)), 4.0f);
+    w /= max(w.x + w.y + w.z, 0.0001f);
+    float3 p = world / size;
+    return t.Sample(ColorSampler, p.yz) * w.x + t.Sample(ColorSampler, p.xz) * w.y + t.Sample(ColorSampler, p.xy) * w.z;
+}
+
 float4 Shade(PS_INPUT input)
 {
-    float4 color = ColorTexture.Sample(ColorSampler, input.uv);
+    float4 color = Projection.x > 0.0f ? Projected(ColorTexture, input.world, input.normal, Projection.x)
+        : ColorTexture.Sample(ColorSampler, input.uv);
     if (Terrain.z > 0.5f)
         color.rgb *= input.color.rgb;
     if (Terrain.w > 1.5f)
@@ -462,7 +474,9 @@ float4 PSTerrain(PS_INPUT input) : SV_Target
             + Layer4.Sample(ColorSampler, uv).rgb * m2.g + Layer5.Sample(ColorSampler, uv).rgb * m2.b;
         // Darkened as the game's own flattened colours of the same ground (the far ground, measured on the map).
         ground *= float3(0.64f, 0.61f, 0.55f) / max(sum, 1.0f);
-        float3 rock = Cliff.Sample(ColorSampler, input.uv).rgb;
+        // Tinted by the vertex colour, as the cliffs and roads drawn on their own.
+        float3 rock = (Projection.x > 0.0f ? Projected(Cliff, input.world, input.normal, Projection.x) : Cliff.Sample(ColorSampler, input.uv)).rgb
+            * input.color.rgb;
         return float4(Shade(input, float4(lerp(ground, rock, input.weights.x), 1.0f)).rgb, 1.0f);
     }
     float4 w = input.weights;
@@ -607,6 +621,7 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
         public Vector4 Emission;
         public Vector4 Terrain;
         public Vector4 Surface;
+        public Vector4 Projection;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -949,7 +964,8 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
             ranges.Add(new PreparedModel.Range(m, x, mesh.Indices.Length, v, mesh.BlendMode, mesh.Emission, terrain is not null,
                 terrain?.Mode ?? TerrainBlendMode.VertexOnly, mesh.VertexColored, VehiclePaints.SlotOf(mesh.DiffuseColor),
                 terrain is null && mesh.TintTextureName is not null, mesh.ClassicPrelit ? 2 : mesh.BakedLighting ? 1 : 0, mesh.DarkeningDecal, mesh.IsCharacter,
-                new Vector2(mesh.SpecularIntensity, mesh.SpecularFalloff), mesh.HasPalette, terrain?.DetailScale ?? 1f));
+                new Vector2(mesh.SpecularIntensity, mesh.SpecularFalloff), mesh.HasPalette, terrain?.DetailScale ?? 1f,
+                mesh.WorldProjection));
             for (int i = 0; i < mesh.Positions.Length; i++)
             {
                 vertices[v++] = new ModelVertex(mesh.Positions[i], mesh.Normals[i], mesh.TexCoords[i], mesh.Colors[i],
@@ -1070,7 +1086,7 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
             parts[i] = new GpuModel.Part(r.FirstIndex, r.IndexCount, r.BaseVertex, texture, r.BlendMode, r.Emission, layers,
                 r.TerrainMode, r.VertexColored, r.PaintSlot, r.Mesh, r.Tinted && textures.Length > 1 ? textures[1] : null, r.BakedLighting,
                 r.DarkeningDecal, r.Character, surface && textures.Length > 1 ? textures[1] : null,
-                surface && textures.Length > 2 ? textures[2] : null, r.Shine, palette, r.DetailScale);
+                surface && textures.Length > 2 ? textures[2] : null, r.Shine, palette, r.DetailScale, r.Projection);
         }
         return new GpuModel(prepared.TakeVertexBuffer(), prepared.TakeIndexBuffer(), parts, prepared.TriangleCount, prepared.ByteSize)
         {
@@ -1264,7 +1280,7 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
                 : part.Texture ?? (part.VertexColored || painted ? _white : translucent ? _untexturedTranslucent : _untextured);
             if (terrain && part.TerrainMode == TerrainBlendMode.SixLayers)
             {
-                SetMesh(emission, part.BakedLighting, false, part.Character, new Vector4(0f, part.DetailScale, 2f, 0f));
+                SetMesh(emission, part.BakedLighting, false, part.Character, new Vector4(0f, part.DetailScale, 2f, 0f), part.Projection);
                 var layers = part.Layers!;
                 for (int l = 0; l < 3; l++)
                     _context.PSSetShaderResource((uint)l + 1, (layers[l] ?? baseTexture).View);
@@ -1288,7 +1304,8 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
             else
             {
                 SetMesh(emission, part.BakedLighting, part.DarkeningDecal, part.Character,
-                    new Vector4(0f, 0f, part.VertexColored ? 1f : 0f, part.TintTexture is not null ? 1f : part.Palette is not null ? 2f : 0f));
+                    new Vector4(0f, 0f, part.VertexColored ? 1f : 0f, part.TintTexture is not null ? 1f : part.Palette is not null ? 2f : 0f),
+                    part.Projection);
                 if (part.TintTexture is not null)
                     _context.PSSetShaderResource(1, part.TintTexture.View);
             }
@@ -1432,13 +1449,15 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
     }
 
     // bakedLighting: 0 none, 1 GTA IV (darkens nooks), 2 first trilogy pre-lit.
-    private void SetMesh(float emission, int bakedLighting, bool darkeningDecal, bool character, Vector4 terrain)
+    private void SetMesh(float emission, int bakedLighting, bool darkeningDecal, bool character, Vector4 terrain, float projection = 0f)
     {
         var value = new Vector4(emission, bakedLighting, darkeningDecal ? 1f : 0f, character ? 1f : 0f);
-        if (_constants.Emission == value && _constants.Terrain == terrain)
+        var projected = new Vector4(projection, 0f, 0f, 0f);
+        if (_constants.Emission == value && _constants.Terrain == terrain && _constants.Projection == projected)
             return;
         _constants.Emission = value;
         _constants.Terrain = terrain;
+        _constants.Projection = projected;
         _constantsDirty = true;
     }
 
@@ -1511,7 +1530,8 @@ public sealed class GpuModel : IDisposable
     internal readonly record struct Part(int FirstIndex, int IndexCount, int BaseVertex, GpuTexture? Texture, MeshBlendMode BlendMode,
         MeshEmission Emission, GpuTexture?[]? Layers, TerrainBlendMode TerrainMode, bool VertexColored, VehiclePaintSlot PaintSlot,
         int Mesh, GpuTexture? TintTexture, int BakedLighting, bool DarkeningDecal, bool Character, GpuTexture? NormalTexture = null,
-        GpuTexture? SpecularTexture = null, Vector2 Shine = default, GpuTexture? Palette = null, float DetailScale = 1f);
+        GpuTexture? SpecularTexture = null, Vector2 Shine = default, GpuTexture? Palette = null, float DetailScale = 1f,
+        float Projection = 0f);
 
     internal GpuModel(ID3D11Buffer vertexBuffer, ID3D11Buffer indexBuffer, Part[] parts, int triangleCount, long byteSize)
     {
@@ -1574,7 +1594,8 @@ public sealed class PreparedModel : IDisposable
 {
     internal readonly record struct Range(int Mesh, int FirstIndex, int IndexCount, int BaseVertex, MeshBlendMode BlendMode,
         MeshEmission Emission, bool Terrain, TerrainBlendMode TerrainMode, bool VertexColored, VehiclePaintSlot PaintSlot, bool Tinted,
-        int BakedLighting, bool DarkeningDecal, bool Character, Vector2 Shine, bool Palette = false, float DetailScale = 1f);
+        int BakedLighting, bool DarkeningDecal, bool Character, Vector2 Shine, bool Palette = false, float DetailScale = 1f,
+        float Projection = 0f);
 
     private ID3D11Buffer? _vertexBuffer;
     private ID3D11Buffer? _indexBuffer;
