@@ -64,6 +64,7 @@ public class RdrPlacementTests
                 [2] = new(@"game\a.rpf\a\b.wvd", Vector3.Zero, Vector3.One),
             },
             Textures = new Dictionary<uint, string> { [7] = @"game\mapres.rpf\mapres\smic_x.wtd" },
+            Terrain = [new(@"game\terrainlodres.rpf\terrainlodres\territory_swall_noid\resource_1\tile_1_2.wvd", 1, 9, -Vector3.One, Vector3.One)],
         };
         var file = new MemoryStream();
         index.Save(file);
@@ -78,6 +79,7 @@ public class RdrPlacementTests
         Assert.Equal(index.Models[1], read.Models[1]);
         Assert.Equal(index.Models[2], read.Models[2]);
         Assert.Equal(@"game\mapres.rpf\mapres\smic_x.wtd", read.Textures[7]);
+        Assert.Equal(index.Terrain[0], Assert.Single(read.Terrain));
         Assert.Null(other);
         Assert.Null(damaged);
     }
@@ -95,4 +97,11 @@ public class RdrPlacementTests
     [InlineData(@"game\redemption\territory_swall\armadillo.rpf\armadillo\arm_saloon01x\arm_saloon01x_med.wvd", false)]
     [InlineData(@"game\fragments.rpf\fragments\wagon02x.wvd", false)]
     public void Index_TakesThePlaceModelFiles(string path, bool taken) => Assert.Equal(taken, RdrIndex.IsPlaceModelFile(path));
+
+    [Theory]
+    [InlineData(@"game\terrainlodres.rpf\terrainlodres\territory_swall_noid\resource_1\tile_100_-8.wvd", 1)]
+    [InlineData(@"game\terrainlodres.rpf\terrainlodres\territory_swall_noid\resource_3\tile_1_1.wvd", 3)]
+    [InlineData(@"game\terrainlodres.rpf\terrainlodres\territory_swall_noid\resource_0\tile_100_-8.wvd", -1)]
+    [InlineData(@"game\terrainlodres.rpf\terrainlodres\territory_swall_noid\lod.wtl", -1)]
+    public void Index_TakesTheGroundLevels(string path, int level) => Assert.Equal(level, RdrIndex.TerrainLevel(path));
 }

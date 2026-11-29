@@ -149,6 +149,9 @@ public static class RdrDrawables
     // Y-up to Z-up.
     internal static Vector3 ToZUp(Vector3 v) => new(v.X, -v.Z, v.Y);
 
+    private const string FlatGround = "fdtile_";
+    private static readonly string[] NotColour = ["fbtile_", "cm1_", "cm2_"];
+
     // Shader (0x20 bytes): parameters at 0, type hash at 4, parameter count in byte 8. Parameter (8 bytes): kind in its
     // first byte (0 = texture), then a pointer to the value; the first texture is the colour texture. Texture reference:
     // name at 0x18.
@@ -167,14 +170,24 @@ public static class RdrDrawables
             int parameters = res.Pointer(shader);
             int count = shader + 8 < res.Data.Length ? res.Data[shader + 8] : 0;
             string? diffuse = null;
-            for (int i = 0; i < count && parameters >= 0 && diffuse is null; i++)
+            for (int i = 0; i < count && parameters >= 0; i++)
             {
                 uint head = res.UInt(parameters + i * 8);
                 if ((head & 0xFF) != 0)
                     continue;
                 int texture = res.Pointer(parameters + i * 8 + 4);
-                if (texture >= 0 && res.String(res.Pointer(texture + 0x18)) is { Length: > 0 } text)
-                    diffuse = Gta4Textures.BareName(text).ToLowerInvariant();
+                if (texture < 0 || res.String(res.Pointer(texture + 0x18)) is not { Length: > 0 } text)
+                    continue;
+                string name = Gta4Textures.BareName(text).ToLowerInvariant();
+                // The far ground's colour, flattened by the game ("fdtile_*"), wins; its light and relief ("fbtile_*")
+                // and the near ground's blend maps ("cm1_*", "cm2_*") are no colour.
+                if (name.StartsWith(FlatGround, StringComparison.Ordinal))
+                {
+                    diffuse = name;
+                    break;
+                }
+                if (!NotColour.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal)))
+                    diffuse ??= name;
             }
             shaders.Add(new Shader(names.GetValueOrDefault(res.UInt(shader + 4)), diffuse));
         }
@@ -198,8 +211,10 @@ public static class RdrDrawables
         }
     }
 
-    // Geometry: vertex buffer at 0x0C, index buffer at 0x1C. Vertex buffer: vertex count at 4, stride at 0x0C, data at
-    // 0x10, declaration at 0x18. Index buffer: count at 4, data at 8 (ushort triangle list).
+    // Geometry: vertex buffer at 0x0C, index buffer at 0x1C, kind of primitive (ushort) at 0x36: 3 triangle list, 4
+    // triangle strip (the ground's far tiles). Vertex buffer: vertex count at 4, stride at 0x0C, data at 0x10,
+    // declaration at 0x18. Index buffer: count at 4, data at 8 (ushort).
+    private const int GeometryPrimitive = 0x36, TriangleStrip = 4;
     private static ModelMesh? ReadGeometry(Resource res, int geometry, Shader? shader, Matrix4x4 pose)
     {
         if (geometry < 0 || IsHidden(shader))
@@ -240,15 +255,17 @@ public static class RdrDrawables
             colors[v] = layout.Color(vertex);
         }
 
-        indexCount -= indexCount % 3;
-        var triangles = new ushort[indexCount];
+        var list = new ushort[indexCount];
         for (int i = 0; i < indexCount; i++)
         {
             ushort value = res.UShort(indices + i * 2);
             if (value >= vertexCount)
                 return null;
-            triangles[i] = value;
+            list[i] = value;
         }
+        var triangles = res.UShort(geometry + GeometryPrimitive) == TriangleStrip ? StripToList(list) : list[..(indexCount - indexCount % 3)];
+        if (triangles.Length == 0)
+            return null;
         if (!layout.HasNormal)
             Gta4Drawables.FlatNormals(positions, triangles, normals);
 
@@ -265,6 +282,24 @@ public static class RdrDrawables
             BlendMode = BlendModeOf(name),
             Emission = name is not null && name.Contains("glow", StringComparison.Ordinal) ? MeshEmission.Night : MeshEmission.None,
         };
+    }
+
+    // Each index after the first two makes a triangle with the two before it, turned every other time; triangles with
+    // a repeated corner only join the strips.
+    private static ushort[] StripToList(ushort[] strip)
+    {
+        var list = new List<ushort>(Math.Max(0, strip.Length - 2) * 3);
+        for (int i = 0; i + 2 < strip.Length; i++)
+        {
+            ushort a = strip[i], b = strip[i + 1], c = strip[i + 2];
+            if (a == b || b == c || a == c)
+                continue;
+            if ((i & 1) == 0)
+                list.AddRange([a, b, c]);
+            else
+                list.AddRange([b, a, c]);
+        }
+        return [.. list];
     }
 
     // Surfaces only for the game's own passes (shadows), and the blurred wheels it swaps in at speed.

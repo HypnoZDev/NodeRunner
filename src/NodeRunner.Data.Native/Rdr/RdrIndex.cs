@@ -9,14 +9,18 @@ namespace NodeRunner.Data.Native.Rdr;
 // A model of a place's ".wvd" file: the file and its bounds (Z-up, around the model's own origin).
 public readonly record struct RdrModelEntry(string Path, Vector3 BoundsMin, Vector3 BoundsMax);
 
+// A piece of ground (".wvd" of terrainlodres.rpf, already where it stands): its file, its level of detail (the folder
+// "resource_<level>"), its name hash in the file (the same in every level) and its bounds.
+public readonly record struct RdrTerrainEntry(string Path, int Level, uint Hash, Vector3 BoundsMin, Vector3 BoundsMax);
+
 // What the names alone do not tell: the ".wvd" file holding each model of the places (a file holds many, under their
-// name hashes only), and the shared dictionary holding each texture of the pool ("mapres.rpf\mapres\smic_*.wtd",
-// "swall.wtd", the characters' "fragmenttexturelist.wtd"). Built by opening those files (a few seconds), so kept in a
-// file and rebuilt only when the archives change.
+// name hashes only), the pieces of ground and their bounds, and the shared dictionary holding each texture of the pool
+// ("mapres.rpf\mapres\smic_*.wtd", "swall.wtd", the characters' "fragmenttexturelist.wtd"). Built by opening those
+// files (a few seconds), so kept in a file and rebuilt only when the archives change.
 public sealed class RdrIndex
 {
     private const uint Magic = 0x49524E52; // "RNRI"
-    private const int Version = 1;
+    private const int Version = 2;
     // Drawable: bounds of the model at 0x20 / 0x30 (game axes).
     private const int DrawableBoundsMin = 0x20, DrawableBoundsMax = 0x30;
 
@@ -26,6 +30,8 @@ public sealed class RdrIndex
 
     public required IReadOnlyDictionary<uint, string> Textures { get; init; }
 
+    public IReadOnlyList<RdrTerrainEntry> Terrain { get; init; } = [];
+
     // The models of a place file (".wvd" inside "game\redemption\territory_swall\*.rpf", not its "_med" / "_vlow"
     // versions).
     public static bool IsPlaceModelFile(string path) =>
@@ -33,6 +39,17 @@ public sealed class RdrIndex
         && path.Contains(@"\territory_swall\", StringComparison.OrdinalIgnoreCase)
         && !path.EndsWith("_med.wvd", StringComparison.OrdinalIgnoreCase)
         && !path.EndsWith("_vlow.wvd", StringComparison.OrdinalIgnoreCase);
+
+    // Ground files of the levels of detail 1 to 3 (level 0 needs its layers blended, level 4 is a placeholder).
+    public static int TerrainLevel(string path)
+    {
+        const string Folder = @"\terrainlodres.rpf\terrainlodres\territory_swall_noid\resource_";
+        int at = path.IndexOf(Folder, StringComparison.OrdinalIgnoreCase);
+        if (at < 0 || !path.EndsWith(".wvd", StringComparison.OrdinalIgnoreCase) || at + Folder.Length >= path.Length)
+            return -1;
+        int level = path[at + Folder.Length] - '0';
+        return level is >= 1 and <= 3 ? level : -1;
+    }
 
     public static bool IsPoolTextureFile(string path) =>
         path.EndsWith(".wtd", StringComparison.OrdinalIgnoreCase)
@@ -54,7 +71,7 @@ public sealed class RdrIndex
 
     public static RdrIndex Build(RdrFileSystem files, ulong stamp, IProgress<string>? progress = null, CancellationToken cancel = default)
     {
-        var modelFiles = files.AllFiles.Where(IsPlaceModelFile).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        var modelFiles = files.AllFiles.Where(p => IsPlaceModelFile(p) || TerrainLevel(p) > 0).Order(StringComparer.OrdinalIgnoreCase).ToList();
         var textureFiles = files.AllFiles.Where(IsPoolTextureFile).Order(StringComparer.OrdinalIgnoreCase).ToList();
         var modelsOf = new List<(uint Hash, Vector3 Min, Vector3 Max)>?[modelFiles.Count];
         var texturesOf = new uint[]?[textureFiles.Count];
@@ -83,10 +100,17 @@ public sealed class RdrIndex
         });
 
         var models = new Dictionary<uint, RdrModelEntry>();
+        var terrain = new List<RdrTerrainEntry>();
         for (int i = 0; i < modelFiles.Count; i++)
         {
+            int level = TerrainLevel(modelFiles[i]);
             foreach (var (hash, min, max) in modelsOf[i] ?? [])
-                models.TryAdd(hash, new RdrModelEntry(modelFiles[i], min, max));
+            {
+                if (level > 0)
+                    terrain.Add(new RdrTerrainEntry(modelFiles[i], level, hash, min, max));
+                else
+                    models.TryAdd(hash, new RdrModelEntry(modelFiles[i], min, max));
+            }
         }
         var textures = new Dictionary<uint, string>();
         for (int i = 0; i < textureFiles.Count; i++)
@@ -94,7 +118,7 @@ public sealed class RdrIndex
             foreach (uint hash in texturesOf[i] ?? [])
                 textures.TryAdd(hash, textureFiles[i]);
         }
-        return new RdrIndex { Stamp = stamp, Models = models, Textures = textures };
+        return new RdrIndex { Stamp = stamp, Models = models, Textures = textures, Terrain = terrain };
     }
 
     private static List<(uint, Vector3, Vector3)> ReadModels(RdrFileSystem files, string path)
@@ -139,7 +163,7 @@ public sealed class RdrIndex
         writer.Write(Magic);
         writer.Write(Version);
         writer.Write(Stamp);
-        var paths = Models.Values.Select(m => m.Path).Concat(Textures.Values).Distinct().ToList();
+        var paths = Models.Values.Select(m => m.Path).Concat(Textures.Values).Concat(Terrain.Select(t => t.Path)).Distinct().ToList();
         var pathIndex = paths.Select((p, i) => (p, i)).ToDictionary(x => x.p, x => x.i);
         writer.Write(paths.Count);
         foreach (string path in paths)
@@ -161,6 +185,19 @@ public sealed class RdrIndex
         {
             writer.Write(hash);
             writer.Write(pathIndex[path]);
+        }
+        writer.Write(Terrain.Count);
+        foreach (var piece in Terrain)
+        {
+            writer.Write(pathIndex[piece.Path]);
+            writer.Write(piece.Level);
+            writer.Write(piece.Hash);
+            foreach (var v in new[] { piece.BoundsMin, piece.BoundsMax })
+            {
+                writer.Write(v.X);
+                writer.Write(v.Y);
+                writer.Write(v.Z);
+            }
         }
     }
 
@@ -199,7 +236,20 @@ public sealed class RdrIndex
                 uint hash = reader.ReadUInt32();
                 textures[hash] = paths[reader.ReadInt32()];
             }
-            return new RdrIndex { Stamp = stamp, Models = models, Textures = textures };
+            int terrainCount = reader.ReadInt32();
+            if (terrainCount < 0 || terrainCount > 10_000_000)
+                return null;
+            var terrain = new List<RdrTerrainEntry>(terrainCount);
+            for (int i = 0; i < terrainCount; i++)
+            {
+                string path = paths[reader.ReadInt32()];
+                int level = reader.ReadInt32();
+                uint hash = reader.ReadUInt32();
+                var min = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+                var max = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+                terrain.Add(new RdrTerrainEntry(path, level, hash, min, max));
+            }
+            return new RdrIndex { Stamp = stamp, Models = models, Textures = textures, Terrain = terrain };
         }
         catch (Exception ex) when (ex is EndOfStreamException or IndexOutOfRangeException or IOException or FormatException)
         {

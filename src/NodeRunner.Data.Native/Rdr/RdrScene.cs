@@ -10,7 +10,8 @@ namespace NodeRunner.Data.Native.Rdr;
 // The map of Red Dead Redemption in the form the 3D view draws (the GTA V one): each sector file (".wsi") of a place
 // ("game\redemption\territory_swall\<place>.rpf") becomes a map of the objects it places, each model an archetype found
 // in the place's ".wvd" files, textured by the sector's shared dictionary (the ".wvd" beside it), then by the pool of
-// shared textures (TexturePool). Left out like GTA V's online map: the multiplayer places and objects ("dlc*"
+// shared textures (TexturePool). The ground is made of the pieces of terrainlodres.rpf, already where they stand: level
+// 1 (colours flattened by the game) wherever it exists, levels 2 and 3 around it. Left out like GTA V's online map: the multiplayer places and objects ("dlc*"
 // archives, "mp_*" names), and the second state of the places that have two ("*after", kept: "*before").
 public sealed class RdrScene
 {
@@ -33,6 +34,12 @@ public sealed class RdrScene
     // Small objects disappear sooner than buildings, as in the game.
     private const float LodPerRadius = 40f, MinLodDistance = 80f, MaxLodDistance = 2000f;
 
+    // The ground stays in view far away; the outer levels (mountains, sea around the map) even further.
+    private const float GroundLodDistance = 4000f, OuterGroundLodDistance = 9000f;
+
+    // Grid of the ground already covered by a finer level.
+    private const float CoverCell = 64f;
+
     public static bool IsPlaceArchive(string archive)
     {
         if (!archive.StartsWith(PlacesFolder, StringComparison.OrdinalIgnoreCase)
@@ -49,6 +56,7 @@ public sealed class RdrScene
     {
         var archetypes = new Dictionary<uint, Archetype>();
         var modelFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var dictionaries = new Dictionary<uint, string>();
         var sharedTextures = new Dictionary<uint, string>();
         var names = new HashNames();
         var maps = new List<(MapData, string)>();
@@ -106,6 +114,7 @@ public sealed class RdrScene
                     if (placement.Name.Length > 0)
                         names.Add(placement.Name);
                     modelFiles.Add(model.Path);
+                    dictionaries[DictionaryHash(model.Path)] = model.Path;
                     if (!archetypes.TryGetValue(placement.ModelHash, out var archetype))
                         archetypes[placement.ModelHash] = archetype = ToArchetype(placement.ModelHash, model, textureDictionary);
                     entities.Add(new MapEntity
@@ -136,18 +145,94 @@ public sealed class RdrScene
             }
         }
 
+        AddGround(index, archetypes, dictionaries, names, maps);
         foreach (string path in modelFiles)
             names.Add(Path.GetFileNameWithoutExtension(path));
         return new RdrScene
         {
             Library = MapLibrary.FromMaps(archetypes.Values, maps),
-            Models = ModelCatalog.FromFiles([], modelFiles, []),
+            Models = ModelCatalog.FromIndex(new Dictionary<uint, string>(), dictionaries, new Dictionary<uint, string>()),
             Textures = new TextureCatalog(sharedTextures, new Dictionary<uint, uint>()),
             Names = names,
             TexturePool = index.Textures,
             MissingModels = missing,
         };
     }
+
+    // One map per ground file; a piece of an outer level only where no finer level lies.
+    private static void AddGround(RdrIndex index, Dictionary<uint, Archetype> archetypes, Dictionary<uint, string> dictionaries,
+        HashNames names, List<(MapData, string)> maps)
+    {
+        var covered = new HashSet<(int, int)>();
+        foreach (var level in index.Terrain.GroupBy(t => t.Level).OrderBy(g => g.Key))
+        {
+            var kept = level.Where(t => !covered.Contains(Cell((t.BoundsMin + t.BoundsMax) * 0.5f))).ToList();
+            foreach (var piece in kept)
+                Cover(covered, piece.BoundsMin, piece.BoundsMax);
+            foreach (var file in kept.GroupBy(t => t.Path, StringComparer.OrdinalIgnoreCase))
+            {
+                string name = $"ground{level.Key}_{Path.GetFileNameWithoutExtension(file.Key).ToLowerInvariant()}";
+                uint dictionary = DictionaryHash(file.Key);
+                dictionaries[dictionary] = file.Key;
+                var entities = new List<MapEntity>();
+                var min = new Vector3(float.MaxValue);
+                var max = new Vector3(float.MinValue);
+                foreach (var piece in file)
+                {
+                    uint archetypeHash = Joaat.Hash($"{name}_{piece.Hash:x8}");
+                    var center = (piece.BoundsMin + piece.BoundsMax) * 0.5f;
+                    float lod = level.Key == 1 ? GroundLodDistance : OuterGroundLodDistance;
+                    archetypes[archetypeHash] = new Archetype
+                    {
+                        NameHash = archetypeHash,
+                        Kind = ArchetypeKind.Base,
+                        BoundsMin = piece.BoundsMin,
+                        BoundsMax = piece.BoundsMax,
+                        SphereCenter = center,
+                        SphereRadius = (piece.BoundsMax - piece.BoundsMin).Length() * 0.5f,
+                        LodDistance = lod,
+                        AssetType = ArchetypeAssetType.DrawableDictionary,
+                        DrawableDictionaryHash = dictionary,
+                        AssetNameHash = piece.Hash,
+                    };
+                    entities.Add(new MapEntity
+                    {
+                        ArchetypeHash = archetypeHash,
+                        Position = Vector3.Zero,
+                        StoredRotation = Quaternion.Identity,
+                        LodLevel = LodLevel.OrphanHd,
+                        LodDistance = lod,
+                    });
+                    min = Vector3.Min(min, piece.BoundsMin);
+                    max = Vector3.Max(max, piece.BoundsMax);
+                }
+                names.Add(name);
+                maps.Add((new MapData
+                {
+                    NameHash = Joaat.Hash(name),
+                    Entities = entities,
+                    EntitiesExtentsMin = min,
+                    EntitiesExtentsMax = max,
+                    StreamingExtentsMin = min,
+                    StreamingExtentsMax = max,
+                }, file.Key));
+            }
+        }
+    }
+
+    private static (int, int) Cell(Vector3 point) => ((int)MathF.Floor(point.X / CoverCell), (int)MathF.Floor(point.Y / CoverCell));
+
+    private static void Cover(HashSet<(int, int)> covered, Vector3 min, Vector3 max)
+    {
+        var (x0, y0) = Cell(min);
+        var (x1, y1) = Cell(max);
+        for (int x = x0; x <= x1; x++)
+            for (int y = y0; y <= y1; y++)
+                covered.Add((x, y));
+    }
+
+    // Files are found by their whole path: names repeat across folders (the ground's levels, multiplayer copies).
+    private static uint DictionaryHash(string path) => Joaat.Hash(path.ToLowerInvariant());
 
     private static List<RdrPlacement> ReadSector(RdrFileSystem files, string path)
     {
@@ -193,7 +278,7 @@ public sealed class RdrScene
             LodDistance = Math.Clamp(radius * LodPerRadius, MinLodDistance, MaxLodDistance),
             TextureDictionaryHash = textureDictionary,
             AssetType = ArchetypeAssetType.DrawableDictionary,
-            DrawableDictionaryHash = Joaat.Hash(Path.GetFileNameWithoutExtension(model.Path)),
+            DrawableDictionaryHash = DictionaryHash(model.Path),
             AssetNameHash = hash,
         };
     }

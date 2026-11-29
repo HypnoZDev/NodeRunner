@@ -537,7 +537,8 @@ public static class Gta4Drawables
             return layout._offsets[PositionElement] >= 0 && offset <= stride ? layout : null;
         }
 
-        // Type codes: 0-3 half floats (1 to 4), 4-7 floats (1 to 4), 8 four bytes, 9 colour (BGRA), 10 packed normal.
+        // Type codes: 0-3 half floats (1 to 4), 4-7 floats (1 to 4), 8 four bytes, 9 colour (BGRA), 10 packed normal,
+        // 14 two unsigned 16-bit values from 0 to 1 (Red Dead Redemption terrain).
         private static int Size(int type) => type switch
         {
             0 => 2,
@@ -548,7 +549,7 @@ public static class Gta4Drawables
             5 => 8,
             6 => 12,
             7 => 16,
-            8 or 9 or 10 => 4,
+            8 or 9 or 10 or 14 => 4,
             _ => 0,
         };
 
@@ -572,6 +573,7 @@ public static class Gta4Drawables
             return _types[element] switch
             {
                 1 or 3 => new Vector2(Half(v, at), Half(v, at + 2)),
+                14 => new Vector2(BinaryPrimitives.ReadUInt16LittleEndian(v[at..]), BinaryPrimitives.ReadUInt16LittleEndian(v[(at + 2)..])) / 65535f,
                 5 or 6 or 7 => new Vector2(Single(v, at), Single(v, at + 4)),
                 _ => Vector2.Zero,
             };
