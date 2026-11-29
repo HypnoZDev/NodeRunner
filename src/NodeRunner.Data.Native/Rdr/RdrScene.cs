@@ -1,0 +1,218 @@
+using System.Numerics;
+using NodeRunner.Data.Hashing;
+using NodeRunner.Data.Maps;
+using NodeRunner.Data.Models;
+using NodeRunner.Data.Textures;
+using Resource = NodeRunner.Data.Native.Gta4.Gta4Drawables.Resource;
+
+namespace NodeRunner.Data.Native.Rdr;
+
+// The map of Red Dead Redemption in the form the 3D view draws (the GTA V one): each sector file (".wsi") of a place
+// ("game\redemption\territory_swall\<place>.rpf") becomes a map of the objects it places, each model an archetype found
+// in the place's ".wvd" files, textured by the sector's shared dictionary (the ".wvd" beside it), then by the pool of
+// shared textures (TexturePool). Left out like GTA V's online map: the multiplayer places and objects ("dlc*"
+// archives, "mp_*" names), and the second state of the places that have two ("*after", kept: "*before").
+public sealed class RdrScene
+{
+    public required MapLibrary Library { get; init; }
+
+    public required ModelCatalog Models { get; init; }
+
+    public required TextureCatalog Textures { get; init; }
+
+    public required HashNames Names { get; init; }
+
+    // Texture of the shared pool -> its dictionary.
+    public required IReadOnlyDictionary<uint, string> TexturePool { get; init; }
+
+    // Placed objects whose model was found in no place file.
+    public int MissingModels { get; private init; }
+
+    private const string PlacesFolder = @"game\redemption\territory_swall\";
+
+    // Small objects disappear sooner than buildings, as in the game.
+    private const float LodPerRadius = 40f, MinLodDistance = 80f, MaxLodDistance = 2000f;
+
+    public static bool IsPlaceArchive(string archive)
+    {
+        if (!archive.StartsWith(PlacesFolder, StringComparison.OrdinalIgnoreCase)
+            || !archive.EndsWith(".rpf", StringComparison.OrdinalIgnoreCase))
+            return false;
+        string name = Path.GetFileNameWithoutExtension(archive);
+        return !name.StartsWith("dlc", StringComparison.OrdinalIgnoreCase)
+            && !name.EndsWith("after", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsMultiplayer(string name) => name.StartsWith("mp_", StringComparison.OrdinalIgnoreCase);
+
+    public static RdrScene Build(RdrFileSystem files, RdrIndex index)
+    {
+        var archetypes = new Dictionary<uint, Archetype>();
+        var modelFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var sharedTextures = new Dictionary<uint, string>();
+        var names = new HashNames();
+        var maps = new List<(MapData, string)>();
+        int missing = 0;
+
+        var modelsByArchive = index.Models
+            .GroupBy(m => ArchiveOf(m.Value.Path), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Select(m => m.Key).ToList(), StringComparer.OrdinalIgnoreCase);
+        var sectorsByArchive = files.EnumerateFiles(".wsi")
+            .GroupBy(ArchiveOf, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Order(StringComparer.OrdinalIgnoreCase).ToList(), StringComparer.OrdinalIgnoreCase);
+        foreach (string archive in files.EnumerateArchives().Where(IsPlaceArchive).Order(StringComparer.OrdinalIgnoreCase))
+        {
+            string place = Path.GetFileNameWithoutExtension(archive).ToLowerInvariant();
+            // Each sector file of the place (a town has one, the wilderness one per square) is a map; the models no
+            // record places, already where they stand (a town's ground), join the map named after the place.
+            var sectors = new List<(string Name, string Path, uint Textures, List<RdrPlacement> Placements)>();
+            var placed = new HashSet<uint>();
+            foreach (string sectorPath in sectorsByArchive.GetValueOrDefault(archive) ?? [])
+            {
+                string name = Path.GetFileNameWithoutExtension(sectorPath).ToLowerInvariant();
+                var placements = ReadSector(files, sectorPath);
+                placed.UnionWith(placements.Select(p => p.ModelHash));
+                sectors.Add((name, sectorPath, SharedTextures(files, Path.ChangeExtension(sectorPath, ".wvd"), name, sharedTextures), placements));
+            }
+            var unplaced = (modelsByArchive.GetValueOrDefault(archive) ?? []).Where(h => !placed.Contains(h)).ToList();
+            if (unplaced.Count > 0)
+            {
+                int own = sectors.FindIndex(s => s.Name == place);
+                if (own < 0)
+                {
+                    string folder = Path.Combine(archive, place, place);
+                    sectors.Add((place, folder, SharedTextures(files, Path.Combine(folder, place + ".wvd"), place, sharedTextures), []));
+                    own = sectors.Count - 1;
+                }
+                sectors[own].Placements.AddRange(unplaced.Select(h => new RdrPlacement(h, "", Matrix4x4.Identity, Vector3.Zero, 0f)));
+            }
+
+            foreach (var (name, path, textureDictionary, placements) in sectors)
+            {
+                var entities = new List<MapEntity>();
+                var min = new Vector3(float.MaxValue);
+                var max = new Vector3(float.MinValue);
+                foreach (var placement in placements)
+                {
+                    if (IsMultiplayer(placement.Name))
+                        continue;
+                    if (!index.Models.TryGetValue(placement.ModelHash, out var model))
+                    {
+                        missing++;
+                        continue;
+                    }
+                    if (IsMultiplayer(Path.GetFileName(model.Path)))
+                        continue;
+                    if (placement.Name.Length > 0)
+                        names.Add(placement.Name);
+                    modelFiles.Add(model.Path);
+                    if (!archetypes.TryGetValue(placement.ModelHash, out var archetype))
+                        archetypes[placement.ModelHash] = archetype = ToArchetype(placement.ModelHash, model, textureDictionary);
+                    entities.Add(new MapEntity
+                    {
+                        ArchetypeHash = placement.ModelHash,
+                        Position = placement.Transform.Translation,
+                        // Stored inverted, as in the GTA V maps.
+                        StoredRotation = Quaternion.Conjugate(Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(placement.Transform))),
+                        LodLevel = LodLevel.OrphanHd,
+                        LodDistance = archetype.LodDistance,
+                    });
+                    var (boxMin, boxMax) = WorldBox(archetype, placement.Transform);
+                    min = Vector3.Min(min, boxMin);
+                    max = Vector3.Max(max, boxMax);
+                }
+                if (entities.Count == 0)
+                    continue;
+                names.Add(name);
+                maps.Add((new MapData
+                {
+                    NameHash = Joaat.Hash(name),
+                    Entities = entities,
+                    EntitiesExtentsMin = min,
+                    EntitiesExtentsMax = max,
+                    StreamingExtentsMin = min,
+                    StreamingExtentsMax = max,
+                }, path));
+            }
+        }
+
+        foreach (string path in modelFiles)
+            names.Add(Path.GetFileNameWithoutExtension(path));
+        return new RdrScene
+        {
+            Library = MapLibrary.FromMaps(archetypes.Values, maps),
+            Models = ModelCatalog.FromFiles([], modelFiles, []),
+            Textures = new TextureCatalog(sharedTextures, new Dictionary<uint, uint>()),
+            Names = names,
+            TexturePool = index.Textures,
+            MissingModels = missing,
+        };
+    }
+
+    private static List<RdrPlacement> ReadSector(RdrFileSystem files, string path)
+    {
+        try
+        {
+            return files.ReadResource(path) is { } sector ? RdrSector.Read(new Resource(sector.Data, sector.SystemSize)) : [];
+        }
+        catch (InvalidDataException)
+        {
+            return [];
+        }
+    }
+
+    // The ".wvd" beside a sector holds the textures its models share: their texture dictionary (0 if none).
+    private static uint SharedTextures(RdrFileSystem files, string path, string name, Dictionary<uint, string> dictionaries)
+    {
+        if (!files.FileExists(path))
+            return 0;
+        uint hash = Joaat.Hash(name);
+        dictionaries[hash] = path;
+        return hash;
+    }
+
+    // "game\redemption\territory_swall\armadillo.rpf\..." -> "game\redemption\territory_swall\armadillo.rpf".
+    private static string ArchiveOf(string path)
+    {
+        int end = path.IndexOf(".rpf" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        return end < 0 ? path : path[..(end + 4)];
+    }
+
+    private static Archetype ToArchetype(uint hash, RdrModelEntry model, uint textureDictionary)
+    {
+        var center = (model.BoundsMin + model.BoundsMax) * 0.5f;
+        float radius = (model.BoundsMax - model.BoundsMin).Length() * 0.5f;
+        return new Archetype
+        {
+            NameHash = hash,
+            Kind = ArchetypeKind.Base,
+            BoundsMin = model.BoundsMin,
+            BoundsMax = model.BoundsMax,
+            SphereCenter = center,
+            SphereRadius = radius,
+            LodDistance = Math.Clamp(radius * LodPerRadius, MinLodDistance, MaxLodDistance),
+            TextureDictionaryHash = textureDictionary,
+            AssetType = ArchetypeAssetType.DrawableDictionary,
+            DrawableDictionaryHash = Joaat.Hash(Path.GetFileNameWithoutExtension(model.Path)),
+            AssetNameHash = hash,
+        };
+    }
+
+    // The archetype's box moved to where the object stands (a box around the turned box).
+    private static (Vector3 Min, Vector3 Max) WorldBox(Archetype archetype, Matrix4x4 transform)
+    {
+        var min = new Vector3(float.MaxValue);
+        var max = new Vector3(float.MinValue);
+        for (int corner = 0; corner < 8; corner++)
+        {
+            var p = new Vector3(
+                (corner & 1) == 0 ? archetype.BoundsMin.X : archetype.BoundsMax.X,
+                (corner & 2) == 0 ? archetype.BoundsMin.Y : archetype.BoundsMax.Y,
+                (corner & 4) == 0 ? archetype.BoundsMin.Z : archetype.BoundsMax.Z);
+            var world = Vector3.Transform(p, transform);
+            min = Vector3.Min(min, world);
+            max = Vector3.Max(max, world);
+        }
+        return (min, max);
+    }
+}

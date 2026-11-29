@@ -284,14 +284,12 @@ public static class RdrDrawables
     };
 }
 
-// Models of a Red Dead Redemption installation: ".wvd" visual dictionaries give every model they hold, by name hash,
-// with the textures their place shares ("x.rpf\place\place\place.wvd"); ".wft" fragments one model named after the
-// file, with the textures of the dictionary beside it ("name_hilod.wtd").
+// Models of a Red Dead Redemption installation: ".wvd" visual dictionaries give every model they hold, by name hash (a
+// place's shared textures, "<place>.wvd", are its texture dictionary: RdrScene); ".wft" fragments one model named after
+// the file, with the textures of the dictionary beside it ("name_hilod.wtd").
 public sealed class RdrModelReader(RdrFileSystem files) : IModelReader
 {
     private IReadOnlyDictionary<uint, string>? _shaderNames;
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyDictionary<uint, TextureData>> _shared =
-        new(StringComparer.OrdinalIgnoreCase);
 
     // Shader names by hash, from the file names of shaders.rpf.
     public IReadOnlyDictionary<uint, string> ShaderNames => _shaderNames ??= files.AllFiles
@@ -309,7 +307,7 @@ public sealed class RdrModelReader(RdrFileSystem files) : IModelReader
         {
             return Path.GetExtension(path).ToLowerInvariant() switch
             {
-                ".wvd" => RdrDrawables.ReadDictionary(res, ShaderNames, SharedTextures(path)),
+                ".wvd" => RdrDrawables.ReadDictionary(res, ShaderNames),
                 ".wft" => Fragment(res, path),
                 _ => new Dictionary<uint, ModelData>(),
             };
@@ -328,35 +326,5 @@ public sealed class RdrModelReader(RdrFileSystem files) : IModelReader
         return RdrDrawables.ReadFragment(res, hash, ShaderNames, shared) is { } model
             ? new Dictionary<uint, ModelData> { [hash] = model }
             : new Dictionary<uint, ModelData>();
-    }
-
-    // Textures shared by the place of a model: the first folder inside its archive names the place.
-    public IReadOnlyDictionary<uint, TextureData>? SharedTextures(string path)
-    {
-        int archive = path.IndexOf(".rpf" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
-        if (archive < 0)
-            return null;
-        int start = archive + 5;
-        int end = path.IndexOf(Path.DirectorySeparatorChar, start);
-        if (end < 0)
-            return null;
-        string place = path[start..end];
-        char s = Path.DirectorySeparatorChar;
-        string shared = $"{path[..start]}{place}{s}{place}{s}{place}.wvd";
-        if (shared.Equals(path, StringComparison.OrdinalIgnoreCase) || !files.FileExists(shared))
-            return null;
-        return _shared.GetOrAdd(shared, p =>
-        {
-            try
-            {
-                return files.ReadResource(p) is { } resource
-                    ? RdrDrawables.ReadDictionaryTextures(new Resource(resource.Data, resource.SystemSize))
-                    : new Dictionary<uint, TextureData>();
-            }
-            catch (InvalidDataException)
-            {
-                return new Dictionary<uint, TextureData>();
-            }
-        });
     }
 }
