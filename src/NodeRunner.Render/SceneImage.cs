@@ -266,7 +266,8 @@ float4 PSResolve(VS_OUTPUT input) : SV_Target
     float3 low = m1 - 1.25f * spread, high = m1 + 1.25f * spread;
 
     float3 result = center;
-    float2 ndc = (input.uv * 2.0f - 1.0f) * float2(1.0f, -1.0f) - Jitter.xy;
+    // The result is kept without the shift: a still camera reads the previous result at the same place.
+    float2 ndc = (input.uv * 2.0f - 1.0f) * float2(1.0f, -1.0f);
     float4 previous = mul(Reprojection, float4(ndc, nearest, 1.0f));
     if (Jitter.z > 0.5f && previous.w > 0.0f)
     {
