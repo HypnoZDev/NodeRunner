@@ -454,11 +454,14 @@ float4 PSTerrain(PS_INPUT input) : SV_Target
         float2 uv = input.world.xy * Terrain.y;
         float3 m1 = BlendMask.Sample(ColorSampler, input.maskUv).rgb;
         float3 m2 = BlendMask2.Sample(ColorSampler, input.maskUv).rgb;
-        float3 ground = ColorTexture.Sample(ColorSampler, uv).rgb * m1.r + Layer1.Sample(ColorSampler, uv).rgb * m1.g
+        // Where the masks are empty (ground hidden under a town's own), the first layer.
+        float sum = dot(m1, 1.0f) + dot(m2, 1.0f);
+        float3 first = ColorTexture.Sample(ColorSampler, uv).rgb;
+        float3 ground = first * (m1.r + saturate(1.0f - sum)) + Layer1.Sample(ColorSampler, uv).rgb * m1.g
             + Layer2.Sample(ColorSampler, uv).rgb * m1.b + Layer3.Sample(ColorSampler, uv).rgb * m2.r
             + Layer4.Sample(ColorSampler, uv).rgb * m2.g + Layer5.Sample(ColorSampler, uv).rgb * m2.b;
         // Darkened as the game's own flattened colours of the same ground (the far ground, measured on the map).
-        ground *= float3(0.64f, 0.61f, 0.55f) / max(dot(m1, 1.0f) + dot(m2, 1.0f), 0.05f);
+        ground *= float3(0.64f, 0.61f, 0.55f) / max(sum, 1.0f);
         float3 rock = Cliff.Sample(ColorSampler, input.uv).rgb;
         return float4(Shade(input, float4(lerp(ground, rock, input.weights.x), 1.0f)).rgb, 1.0f);
     }

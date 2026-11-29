@@ -51,8 +51,10 @@ public static class RdrDrawables
         return models;
     }
 
+    // tinted: the vertex colour tints the textures (the places' models; not the fragments, plants among them, whose
+    // vertex colours hold something else).
     public static ModelData? ReadDrawable(Resource res, int drawable, uint nameHash, IReadOnlyDictionary<uint, string> shaderNames,
-        IReadOnlyDictionary<uint, TextureData> textures)
+        IReadOnlyDictionary<uint, TextureData> textures, bool tinted = true)
     {
         if (drawable < 0)
             return null;
@@ -69,7 +71,7 @@ public static class RdrDrawables
             foreach (int model in res.Pointers(lod))
             {
                 int bone = model >= 0 && model + ModelBone < res.Data.Length ? res.Data[model + ModelBone] : 0;
-                ReadModel(res, model, shaders, bone < poses.Length ? poses[bone] : Matrix4x4.Identity, meshes);
+                ReadModel(res, model, shaders, bone < poses.Length ? poses[bone] : Matrix4x4.Identity, meshes, tinted);
             }
         }
         if (meshes.Count == 0)
@@ -111,7 +113,7 @@ public static class RdrDrawables
         var textures = Gta4Textures.ReadDictionary(res, res.Pointer(FragmentTextures), TextureFields.Rdr);
         foreach (var (hash, texture) in sharedTextures ?? new Dictionary<uint, TextureData>())
             textures.TryAdd(hash, texture);
-        return ReadDrawable(res, res.Pointer(FragmentDrawable), nameHash, shaderNames, textures);
+        return ReadDrawable(res, res.Pointer(FragmentDrawable), nameHash, shaderNames, textures, tinted: false);
     }
 
     // Pose of each bone in the model (game axes): its matrix, relative to its parent, times the parent's pose.
@@ -204,7 +206,7 @@ public static class RdrDrawables
     }
 
     // Model: geometries at 4, shader of each geometry (ushort) at 0x10.
-    private static void ReadModel(Resource res, int model, List<Shader> shaders, Matrix4x4 pose, List<ModelMesh> meshes)
+    private static void ReadModel(Resource res, int model, List<Shader> shaders, Matrix4x4 pose, List<ModelMesh> meshes, bool tinted)
     {
         if (model < 0)
             return;
@@ -215,7 +217,7 @@ public static class RdrDrawables
             int shaderIndex = shaderMap >= 0 ? res.UShort(shaderMap + index * 2) : 0;
             index++;
             var shader = shaderIndex < shaders.Count ? shaders[shaderIndex] : null;
-            if (ReadGeometry(res, geometry, shader, pose) is { } mesh)
+            if (ReadGeometry(res, geometry, shader, pose, tinted) is { } mesh)
                 meshes.Add(mesh);
         }
     }
@@ -224,7 +226,7 @@ public static class RdrDrawables
     // triangle strip (the ground's far tiles). Vertex buffer: vertex count at 4, stride at 0x0C, data at 0x10,
     // declaration at 0x18. Index buffer: count at 4, data at 8 (ushort).
     private const int GeometryPrimitive = 0x36, TriangleStrip = 4;
-    private static ModelMesh? ReadGeometry(Resource res, int geometry, Shader? shader, Matrix4x4 pose)
+    private static ModelMesh? ReadGeometry(Resource res, int geometry, Shader? shader, Matrix4x4 pose, bool tinted)
     {
         if (geometry < 0 || IsHidden(shader))
             return null;
@@ -248,8 +250,12 @@ public static class RdrDrawables
 
         string? name = shader?.Name;
         var layers = GroundLayers(shader);
-        // Cliffs, roads and trails laid on the ground may follow the second set of coordinates (see below).
-        var second = (layers is not null || name?.StartsWith("rdr2_cliffwall", StringComparison.Ordinal) == true) && layout.HasTexCoord(1)
+        bool laidOnGround = name?.StartsWith("rdr2_cliffwall", StringComparison.Ordinal) == true;
+        // Roads, trails and river banks laid on the ground: their texture by the world position (their coordinates
+        // follow the game's own road layout).
+        bool track = laidOnGround && shader?.Diffuse is { } trackTexture && Tracks.Any(t => trackTexture.StartsWith(t, StringComparison.Ordinal));
+        // Cliffs may follow the second set of coordinates (see below).
+        var second = (layers is not null || laidOnGround && !track) && layout.HasTexCoord(1)
             && shader?.Diffuse?.StartsWith(FlatGround, StringComparison.Ordinal) != true ? new Vector2[vertexCount] : null;
         var positions = new Vector3[vertexCount];
         var normals = new Vector3[vertexCount];
@@ -295,6 +301,11 @@ public static class RdrDrawables
         // When the first set spans the square of ground (the detailed ground's), the texture follows the second one.
         if (second is not null && (layers is not null || MetresPerRepeat(positions, texCoords, triangles) > TileCoordinates))
             texCoords = second;
+        if (track)
+        {
+            for (int v = 0; v < vertexCount; v++)
+                texCoords[v] = new Vector2(positions[v].X, positions[v].Y) / TrackRepeat;
+        }
 
         return new ModelMesh
         {
@@ -315,9 +326,18 @@ public static class RdrDrawables
             },
             ShaderHash = name is null ? 0 : Joaat.Hash(name),
             BlendMode = BlendModeOf(name),
+            // The vertex colour tints the texture (white on most meshes: a building's paint, a roof's colour, the
+            // shade of a road); not the ground's flattened colours, the lights or the water.
+            VertexColored = tinted && layers is null && shader?.Diffuse?.StartsWith(FlatGround, StringComparison.Ordinal) != true
+                && name?.Contains("glow", StringComparison.Ordinal) != true && BlendModeOf(name) != MeshBlendMode.Water,
             Emission = name is not null && name.Contains("glow", StringComparison.Ordinal) ? MeshEmission.Night : MeshEmission.None,
         };
     }
+
+    private static readonly string[] Tracks = ["road_", "terraintrails_", "rr_gravel_", "river_"];
+
+    // Size of the ground covered by one repeat of a road's texture (m).
+    private const float TrackRepeat = 8f;
 
     // Coordinates spanning more than this per repeat of the texture are the ground square's, not the texture's own.
     private const float TileCoordinates = 300f;

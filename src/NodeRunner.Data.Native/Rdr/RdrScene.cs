@@ -40,6 +40,15 @@ public sealed class RdrScene
     // Small objects disappear sooner than buildings, as in the game.
     private const float LodPerRadius = 40f, MinLodDistance = 80f, MaxLodDistance = 2000f;
 
+    // Stand-ins of the places, seen from afar.
+    private const float StandInLodDistance = 6000f;
+
+    private static bool IsStandIn(string modelPath) =>
+        Path.GetFileName(modelPath).Contains("ultralowlod", StringComparison.OrdinalIgnoreCase);
+
+    private static float LodDistanceOf(RdrModelEntry model) =>
+        Math.Clamp((model.BoundsMax - model.BoundsMin).Length() * 0.5f * LodPerRadius, MinLodDistance, MaxLodDistance);
+
     // The ground stays in view far away; the outer levels (mountains, sea around the map) even further.
     private const float GroundLodDistance = 4000f, OuterGroundLodDistance = 9000f;
 
@@ -110,6 +119,11 @@ public sealed class RdrScene
                 sectors[own].Placements.AddRange(unplaced.Select(h => new RdrPlacement(h, "", Matrix4x4.Identity, Vector3.Zero, 0f)));
             }
 
+            // A place's stand-in seen from afar ("*_ultralowlod*": the whole town in a few boxes) shows only beyond the
+            // distance at which its objects all disappear.
+            float farthest = sectors.SelectMany(s => s.Placements)
+                .Select(p => index.Models.TryGetValue(p.ModelHash, out var m) && !IsStandIn(m.Path) ? LodDistanceOf(m) : 0f)
+                .DefaultIfEmpty(0f).Max();
             foreach (var (name, path, textureDictionary, placements) in sectors)
             {
                 var entities = new List<MapEntity>();
@@ -141,14 +155,16 @@ public sealed class RdrScene
                         offsets[placement.ModelHash] = middle;
                     }
                     var transform = Matrix4x4.CreateTranslation(offsets[placement.ModelHash]) * placement.Transform;
+                    bool standIn = IsStandIn(model.Path) && farthest > 0f;
                     entities.Add(new MapEntity
                     {
                         ArchetypeHash = placement.ModelHash,
                         Position = transform.Translation,
                         // Stored inverted, as in the GTA V maps.
                         StoredRotation = Quaternion.Conjugate(Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(placement.Transform))),
-                        LodLevel = LodLevel.OrphanHd,
-                        LodDistance = archetype.LodDistance,
+                        LodLevel = standIn ? LodLevel.Lod : LodLevel.OrphanHd,
+                        LodDistance = standIn ? StandInLodDistance : archetype.LodDistance,
+                        ChildLodDistance = standIn ? farthest : 0f,
                     });
                     var (boxMin, boxMax) = WorldBox(archetype, transform);
                     min = Vector3.Min(min, boxMin);
@@ -393,7 +409,7 @@ public sealed class RdrScene
             BoundsMax = model.BoundsMax,
             SphereCenter = center,
             SphereRadius = radius,
-            LodDistance = Math.Clamp(radius * LodPerRadius, MinLodDistance, MaxLodDistance),
+            LodDistance = LodDistanceOf(model),
             TextureDictionaryHash = textureDictionary,
             AssetType = fragment ? ArchetypeAssetType.Fragment : ArchetypeAssetType.DrawableDictionary,
             DrawableDictionaryHash = fragment ? 0 : DictionaryHash(model.Path),
