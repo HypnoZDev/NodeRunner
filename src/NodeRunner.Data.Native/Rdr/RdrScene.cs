@@ -40,8 +40,11 @@ public sealed class RdrScene
     // Small objects disappear sooner than buildings, as in the game.
     private const float LodPerRadius = 40f, MinLodDistance = 80f, MaxLodDistance = 2000f;
 
-    // Stand-ins of the places, seen from afar.
-    private const float StandInLodDistance = 6000f;
+    // Stand-ins of the places, seen from afar; how far around its box a stand-in takes the buildings it stands for.
+    private const float StandInLodDistance = 6000f, StandInMargin = 30f;
+
+    // MapEntity.Flags: the parent is in the map's parent map.
+    private const uint LodInParentMap = 8;
 
     private static bool IsStandIn(string modelPath) =>
         Path.GetFileName(modelPath).Contains("ultralowlod", StringComparison.OrdinalIgnoreCase);
@@ -119,18 +122,97 @@ public sealed class RdrScene
                 sectors[own].Placements.AddRange(unplaced.Select(h => new RdrPlacement(h, "", Matrix4x4.Identity, Vector3.Zero, 0f)));
             }
 
-            // A place's stand-in seen from afar ("*_ultralowlod*": the whole town in a few boxes) shows only beyond the
-            // distance at which its objects all disappear.
+            // A place's stand-ins seen from afar ("*_ultralowlod*": a part of the town in a few boxes) are the parents of
+            // the buildings they stand for (those modelled where they stand, whose middle lies in the stand-in's box):
+            // drawn while their buildings load, as the lower-detail models of GTA V. They make a map of their own.
+            var standIns = new List<(RdrPlacement Placement, RdrModelEntry Model, uint Textures)>();
+            foreach (var sector in sectors)
+            {
+                foreach (var placement in sector.Placements)
+                {
+                    if (index.Models.TryGetValue(placement.ModelHash, out var model) && IsStandIn(model.Path)
+                        && !IsMultiplayer(Path.GetFileName(model.Path)))
+                        standIns.Add((placement, model, sector.Textures));
+                }
+            }
+            var parentOf = new Dictionary<(int Sector, int Placement), int>();
+            var childLod = new float[standIns.Count];
+            var childCount = new int[standIns.Count];
+            for (int s = 0; s < sectors.Count && standIns.Count > 0; s++)
+            {
+                for (int i = 0; i < sectors[s].Placements.Count; i++)
+                {
+                    var placement = sectors[s].Placements[i];
+                    if (!placement.Transform.IsIdentity || IsMultiplayer(placement.Name)
+                        || !index.Models.TryGetValue(placement.ModelHash, out var model) || IsStandIn(model.Path)
+                        || IsMultiplayer(Path.GetFileName(model.Path)))
+                        continue;
+                    var middle = (model.BoundsMin + model.BoundsMax) * 0.5f;
+                    int best = -1;
+                    float bestArea = float.MaxValue;
+                    for (int k = 0; k < standIns.Count; k++)
+                    {
+                        var (min, max) = (standIns[k].Model.BoundsMin, standIns[k].Model.BoundsMax);
+                        float area = (max.X - min.X) * (max.Y - min.Y);
+                        if (middle.X >= min.X - StandInMargin && middle.X <= max.X + StandInMargin
+                            && middle.Y >= min.Y - StandInMargin && middle.Y <= max.Y + StandInMargin && area < bestArea)
+                            (best, bestArea) = (k, area);
+                    }
+                    if (best < 0)
+                        continue;
+                    parentOf[(s, i)] = best;
+                    childLod[best] = Math.Max(childLod[best], LodDistanceOf(model));
+                    childCount[best]++;
+                }
+            }
+            // A stand-in standing for no building shows only beyond the distance at which the place's objects all
+            // disappear.
             float farthest = sectors.SelectMany(s => s.Placements)
                 .Select(p => index.Models.TryGetValue(p.ModelHash, out var m) && !IsStandIn(m.Path) ? LodDistanceOf(m) : 0f)
                 .DefaultIfEmpty(0f).Max();
-            foreach (var (name, path, textureDictionary, placements) in sectors)
+            string standInMap = place + "_lod";
+            if (standIns.Count > 0)
             {
                 var entities = new List<MapEntity>();
                 var min = new Vector3(float.MaxValue);
                 var max = new Vector3(float.MinValue);
-                foreach (var placement in placements)
+                for (int k = 0; k < standIns.Count; k++)
                 {
+                    var (entity, boxMin, boxMax) = Place(standIns[k].Placement, standIns[k].Model, standIns[k].Textures);
+                    entities.Add(new MapEntity
+                    {
+                        ArchetypeHash = entity.ArchetypeHash,
+                        Position = entity.Position,
+                        StoredRotation = entity.StoredRotation,
+                        LodLevel = LodLevel.Lod,
+                        LodDistance = StandInLodDistance,
+                        ChildLodDistance = childCount[k] > 0 ? childLod[k] : farthest,
+                        ChildCount = childCount[k],
+                    });
+                    min = Vector3.Min(min, boxMin);
+                    max = Vector3.Max(max, boxMax);
+                }
+                names.Add(standInMap);
+                maps.Add((new MapData
+                {
+                    NameHash = Joaat.Hash(standInMap),
+                    Entities = entities,
+                    EntitiesExtentsMin = min,
+                    EntitiesExtentsMax = max,
+                    StreamingExtentsMin = min,
+                    StreamingExtentsMax = max,
+                }, Path.Combine(archive, place)));
+            }
+
+            for (int s = 0; s < sectors.Count; s++)
+            {
+                var (name, path, textureDictionary, placements) = sectors[s];
+                var entities = new List<MapEntity>();
+                var min = new Vector3(float.MaxValue);
+                var max = new Vector3(float.MinValue);
+                for (int i = 0; i < placements.Count; i++)
+                {
+                    var placement = placements[i];
                     if (IsMultiplayer(placement.Name))
                         continue;
                     if (!index.Models.TryGetValue(placement.ModelHash, out var model))
@@ -138,35 +220,23 @@ public sealed class RdrScene
                         missing++;
                         continue;
                     }
-                    if (IsMultiplayer(Path.GetFileName(model.Path)))
+                    if (IsMultiplayer(Path.GetFileName(model.Path)) || IsStandIn(model.Path))
                         continue;
-                    if (placement.Name.Length > 0)
-                        names.Add(placement.Name);
-                    modelFiles.Add(model.Path);
-                    dictionaries[DictionaryHash(model.Path)] = model.Path;
-                    if (!archetypes.TryGetValue(placement.ModelHash, out var archetype))
+                    var (entity, boxMin, boxMax) = Place(placement, model, textureDictionary);
+                    if (parentOf.TryGetValue((s, i), out int parent))
                     {
-                        // Placed where it was modelled: moved around its middle (no model is both placed so and moved).
-                        var middle = placement.Transform.IsIdentity ? (model.BoundsMin + model.BoundsMax) * 0.5f : Vector3.Zero;
-                        if (middle != Vector3.Zero)
-                            Recenter(recentered, model.Path, placement.ModelHash, middle);
-                        archetypes[placement.ModelHash] = archetype = ToArchetype(placement.ModelHash,
-                            model with { BoundsMin = model.BoundsMin - middle, BoundsMax = model.BoundsMax - middle }, textureDictionary);
-                        offsets[placement.ModelHash] = middle;
+                        entity = new MapEntity
+                        {
+                            ArchetypeHash = entity.ArchetypeHash,
+                            Position = entity.Position,
+                            StoredRotation = entity.StoredRotation,
+                            LodLevel = LodLevel.Hd,
+                            LodDistance = entity.LodDistance,
+                            ParentIndex = parent,
+                            Flags = LodInParentMap,
+                        };
                     }
-                    var transform = Matrix4x4.CreateTranslation(offsets[placement.ModelHash]) * placement.Transform;
-                    bool standIn = IsStandIn(model.Path) && farthest > 0f;
-                    entities.Add(new MapEntity
-                    {
-                        ArchetypeHash = placement.ModelHash,
-                        Position = transform.Translation,
-                        // Stored inverted, as in the GTA V maps.
-                        StoredRotation = Quaternion.Conjugate(Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(placement.Transform))),
-                        LodLevel = standIn ? LodLevel.Lod : LodLevel.OrphanHd,
-                        LodDistance = standIn ? StandInLodDistance : archetype.LodDistance,
-                        ChildLodDistance = standIn ? farthest : 0f,
-                    });
-                    var (boxMin, boxMax) = WorldBox(archetype, transform);
+                    entities.Add(entity);
                     min = Vector3.Min(min, boxMin);
                     max = Vector3.Max(max, boxMax);
                 }
@@ -176,6 +246,7 @@ public sealed class RdrScene
                 maps.Add((new MapData
                 {
                     NameHash = Joaat.Hash(name),
+                    ParentHash = entities.Any(e => e.ParentIndex >= 0) ? Joaat.Hash(standInMap) : 0,
                     Entities = entities,
                     EntitiesExtentsMin = min,
                     EntitiesExtentsMax = max,
@@ -183,6 +254,37 @@ public sealed class RdrScene
                     StreamingExtentsMax = max,
                 }, path));
             }
+        }
+
+        // An object of a place as the 3D view draws it (an orphan detailed object), with its box in the world.
+        (MapEntity Entity, Vector3 Min, Vector3 Max) Place(RdrPlacement placement, RdrModelEntry model, uint textureDictionary)
+        {
+            if (placement.Name.Length > 0)
+                names.Add(placement.Name);
+            modelFiles.Add(model.Path);
+            dictionaries[DictionaryHash(model.Path)] = model.Path;
+            if (!archetypes.TryGetValue(placement.ModelHash, out var archetype))
+            {
+                // Placed where it was modelled: moved around its middle (no model is both placed so and moved).
+                var middle = placement.Transform.IsIdentity ? (model.BoundsMin + model.BoundsMax) * 0.5f : Vector3.Zero;
+                if (middle != Vector3.Zero)
+                    Recenter(recentered, model.Path, placement.ModelHash, middle);
+                archetypes[placement.ModelHash] = archetype = ToArchetype(placement.ModelHash,
+                    model with { BoundsMin = model.BoundsMin - middle, BoundsMax = model.BoundsMax - middle }, textureDictionary);
+                offsets[placement.ModelHash] = middle;
+            }
+            var transform = Matrix4x4.CreateTranslation(offsets[placement.ModelHash]) * placement.Transform;
+            var entity = new MapEntity
+            {
+                ArchetypeHash = placement.ModelHash,
+                Position = transform.Translation,
+                // Stored inverted, as in the GTA V maps.
+                StoredRotation = Quaternion.Conjugate(Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(placement.Transform))),
+                LodLevel = LodLevel.OrphanHd,
+                LodDistance = archetype.LodDistance,
+            };
+            var (boxMin, boxMax) = WorldBox(archetype, transform);
+            return (entity, boxMin, boxMax);
         }
 
         AddGround(index, archetypes, dictionaries, names, maps, recentered);
