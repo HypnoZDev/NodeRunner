@@ -21,7 +21,7 @@ public readonly record struct RdrTerrainEntry(string Path, int Level, uint Hash,
 public sealed class RdrIndex
 {
     private const uint Magic = 0x49524E52; // "RNRI"
-    private const int Version = 3;
+    private const int Version = 4;
     // Drawable: bounds of the model at 0x20 / 0x30 (game axes).
     private const int DrawableBoundsMin = 0x20, DrawableBoundsMax = 0x30;
 
@@ -48,7 +48,7 @@ public sealed class RdrIndex
         && !path.EndsWith("_med.wvd", StringComparison.OrdinalIgnoreCase)
         && !path.EndsWith("_vlow.wvd", StringComparison.OrdinalIgnoreCase);
 
-    // Ground files of the levels of detail 1 to 3 (level 0 needs its layers blended, level 4 is a placeholder).
+    // Ground files of the levels of detail 0 to 3 (level 4 is a placeholder), -1 for any other file.
     public static int TerrainLevel(string path)
     {
         const string Folder = @"\terrainlodres.rpf\terrainlodres\territory_swall_noid\resource_";
@@ -56,7 +56,7 @@ public sealed class RdrIndex
         if (at < 0 || !path.EndsWith(".wvd", StringComparison.OrdinalIgnoreCase) || at + Folder.Length >= path.Length)
             return -1;
         int level = path[at + Folder.Length] - '0';
-        return level is >= 1 and <= 3 ? level : -1;
+        return level is >= 0 and <= 3 ? level : -1;
     }
 
     public static bool IsPoolTextureFile(string path) =>
@@ -79,7 +79,7 @@ public sealed class RdrIndex
 
     public static RdrIndex Build(RdrFileSystem files, ulong stamp, IProgress<string>? progress = null, CancellationToken cancel = default)
     {
-        var modelFiles = files.AllFiles.Where(p => IsPlaceModelFile(p) || TerrainLevel(p) > 0).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        var modelFiles = files.AllFiles.Where(p => IsPlaceModelFile(p) || TerrainLevel(p) >= 0).Order(StringComparer.OrdinalIgnoreCase).ToList();
         var textureFiles = files.AllFiles.Where(IsPoolTextureFile).Order(StringComparer.OrdinalIgnoreCase).ToList();
         var modelsOf = new List<(uint Hash, Vector3 Min, Vector3 Max)>?[modelFiles.Count];
         var texturesOf = new uint[]?[textureFiles.Count];
@@ -114,7 +114,7 @@ public sealed class RdrIndex
             int level = TerrainLevel(modelFiles[i]);
             foreach (var (hash, min, max) in modelsOf[i] ?? [])
             {
-                if (level > 0)
+                if (level >= 0)
                     terrain.Add(new RdrTerrainEntry(modelFiles[i], level, hash, min, max));
                 else
                     models.TryAdd(hash, new RdrModelEntry(modelFiles[i], min, max));

@@ -579,11 +579,15 @@ public static class Gta4Drawables
             };
         }
 
-        public Vector4 Color(ReadOnlySpan<byte> v)
+        public bool HasTexCoord(int set) => set is >= 0 and < 8 && _offsets[TexCoordElement + set] >= 0;
+
+        // First vertex colour, or the second (second: true; zero when the vertex has none).
+        public Vector4 Color(ReadOnlySpan<byte> v, bool second = false)
         {
-            int at = _offsets[ColorElement];
-            if (at < 0 || _types[ColorElement] is not (8 or 9))
-                return Vector4.One;
+            int element = second ? ColorElement + 1 : ColorElement;
+            int at = _offsets[element];
+            if (at < 0 || _types[element] is not (8 or 9))
+                return second ? Vector4.Zero : Vector4.One;
             return new Vector4(v[at + 2], v[at + 1], v[at], v[at + 3]) / 255f;
         }
 

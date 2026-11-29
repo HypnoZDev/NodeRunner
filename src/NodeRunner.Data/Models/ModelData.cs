@@ -84,6 +84,7 @@ public sealed class ModelMesh
                 Mode = t.Mode,
                 Weights = Pick(t.Weights, vertices),
                 MaskTexCoords = Pick(t.MaskTexCoords, vertices),
+                DetailScale = t.DetailScale,
             } : null,
             ShaderHash = ShaderHash,
             ShaderTextures = ShaderTextures,
@@ -196,6 +197,9 @@ public sealed class TerrainBlend
 
     public required Vector2[] MaskTexCoords { get; init; }
 
+    // SixLayers: how many times the layers repeat per metre.
+    public float DetailScale { get; init; } = 1f;
+
     public IReadOnlyList<string?> TextureNames => [.. LayerNames, MaskName];
 }
 
@@ -210,6 +214,11 @@ public enum TerrainBlendMode
 
     // GTA IV: each layer laid over the previous ones by its own weight (Weights x, y, z for layers 1 to 3).
     Layered,
+
+    // Red Dead Redemption: six layers (the colour texture, then LayerNames 0 to 4, laid by the world position times
+    // DetailScale) weighed by the red, green and blue of two masks (MaskName, then LayerNames 5, read with
+    // MaskTexCoords). Over them, the cliff texture (LayerNames 6, read with TexCoords) by the weight Weights.x.
+    SixLayers,
 }
 
 // Whether a mesh gives off its own light (decided by its shader in the game files).

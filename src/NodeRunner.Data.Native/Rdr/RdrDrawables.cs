@@ -23,8 +23,9 @@ public static class RdrDrawables
     // bytes): parent at 0x10.
     private const int SkeletonBones = 0x00, SkeletonMatrices = 0x10, SkeletonBoneCount = 0x18, BoneSize = 0xE0, BoneParent = 0x10;
 
-    // A shader: its name (from the hash of its file name in shaders.rpf) and its colour texture.
-    private sealed record Shader(string? Name, string? Diffuse);
+    // A shader: its name (from the hash of its file name in shaders.rpf), its colour texture, all its textures and its
+    // vector values (by register).
+    private sealed record Shader(string? Name, string? Diffuse, IReadOnlyList<string> Textures, IReadOnlyDictionary<int, Vector4> Vectors);
 
     // Textures of the dictionary itself, without its models (a place's "<place>.wvd" holds only the textures its
     // buildings share).
@@ -153,8 +154,8 @@ public static class RdrDrawables
     private static readonly string[] NotColour = ["fbtile_", "cm1_", "cm2_"];
 
     // Shader (0x20 bytes): parameters at 0, type hash at 4, parameter count in byte 8. Parameter (8 bytes): kind in its
-    // first byte (0 = texture), then a pointer to the value; the first texture is the colour texture. Texture reference:
-    // name at 0x18.
+    // first byte (0 = texture, 1 = one vector), register in the second, then a pointer to the value; the first texture
+    // is the colour texture. Texture reference: name at 0x18.
     private static List<Shader> ReadShaders(Resource res, int group, IReadOnlyDictionary<uint, string> names)
     {
         var shaders = new List<Shader>();
@@ -164,32 +165,40 @@ public static class RdrDrawables
         {
             if (shader < 0)
             {
-                shaders.Add(new Shader(null, null));
+                shaders.Add(new Shader(null, null, [], new Dictionary<int, Vector4>()));
                 continue;
             }
             int parameters = res.Pointer(shader);
             int count = shader + 8 < res.Data.Length ? res.Data[shader + 8] : 0;
             string? diffuse = null;
+            var all = new List<string>();
+            var vectors = new Dictionary<int, Vector4>();
             for (int i = 0; i < count && parameters >= 0; i++)
             {
                 uint head = res.UInt(parameters + i * 8);
+                if ((head & 0xFF) == 1)
+                {
+                    int value = res.Pointer(parameters + i * 8 + 4);
+                    if (value >= 0 && value + 16 <= res.Data.Length)
+                        vectors[(int)(head >> 8) & 0xFF] = new Vector4(res.Float(value), res.Float(value + 4), res.Float(value + 8), res.Float(value + 12));
+                    continue;
+                }
                 if ((head & 0xFF) != 0)
                     continue;
                 int texture = res.Pointer(parameters + i * 8 + 4);
                 if (texture < 0 || res.String(res.Pointer(texture + 0x18)) is not { Length: > 0 } text)
                     continue;
                 string name = Gta4Textures.BareName(text).ToLowerInvariant();
+                all.Add(name);
                 // The far ground's colour, flattened by the game ("fdtile_*"), wins; its light and relief ("fbtile_*")
                 // and the near ground's blend maps ("cm1_*", "cm2_*") are no colour.
                 if (name.StartsWith(FlatGround, StringComparison.Ordinal))
-                {
                     diffuse = name;
-                    break;
-                }
-                if (!NotColour.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal)))
+                else if (!NotColour.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal))
+                    && diffuse?.StartsWith(FlatGround, StringComparison.Ordinal) != true)
                     diffuse ??= name;
             }
-            shaders.Add(new Shader(names.GetValueOrDefault(res.UInt(shader + 4)), diffuse));
+            shaders.Add(new Shader(names.GetValueOrDefault(res.UInt(shader + 4)), diffuse, all, vectors));
         }
         return shaders;
     }
@@ -237,10 +246,17 @@ public static class RdrDrawables
         if (layout is null)
             return null;
 
+        string? name = shader?.Name;
+        var layers = GroundLayers(shader);
+        // Cliffs, roads and trails laid on the ground may follow the second set of coordinates (see below).
+        var second = (layers is not null || name?.StartsWith("rdr2_cliffwall", StringComparison.Ordinal) == true) && layout.HasTexCoord(1)
+            && shader?.Diffuse?.StartsWith(FlatGround, StringComparison.Ordinal) != true ? new Vector2[vertexCount] : null;
         var positions = new Vector3[vertexCount];
         var normals = new Vector3[vertexCount];
         var texCoords = new Vector2[vertexCount];
         var colors = new Vector4[vertexCount];
+        var maskCoords = layers is null ? null : new Vector2[vertexCount];
+        var weights = layers is null ? null : new Vector4[vertexCount];
         var span = res.Data.AsSpan(vertices, vertexCount * stride);
         bool posed = !pose.IsIdentity;
         for (int v = 0; v < vertexCount; v++)
@@ -252,7 +268,15 @@ public static class RdrDrawables
                 ? Vector3.Normalize(turned)
                 : normal);
             texCoords[v] = layout.TexCoord(vertex);
+            if (second is not null)
+                second[v] = layout.TexCoord(vertex, 1);
             colors[v] = layout.Color(vertex);
+            if (layers is not null)
+            {
+                maskCoords![v] = layout.TexCoord(vertex) * layers.MaskScale + layers.MaskOffset;
+                // Second colour: 1 on the cliff's side of the band joining the ground to a cliff, 0 elsewhere.
+                weights![v] = new Vector4(layers.Cliff is null ? 0f : layout.Color(vertex, second: true).X, 0f, 0f, 0f);
+            }
         }
 
         var list = new ushort[indexCount];
@@ -268,8 +292,10 @@ public static class RdrDrawables
             return null;
         if (!layout.HasNormal)
             Gta4Drawables.FlatNormals(positions, triangles, normals);
+        // When the first set spans the square of ground (the detailed ground's), the texture follows the second one.
+        if (second is not null && (layers is not null || MetresPerRepeat(positions, texCoords, triangles) > TileCoordinates))
+            texCoords = second;
 
-        string? name = shader?.Name;
         return new ModelMesh
         {
             Positions = positions,
@@ -277,11 +303,73 @@ public static class RdrDrawables
             TexCoords = texCoords,
             Colors = colors,
             Indices = triangles,
-            DiffuseTextureName = shader?.Diffuse,
+            DiffuseTextureName = layers?.Layers[0] ?? shader?.Diffuse,
+            Terrain = layers is null ? null : new TerrainBlend
+            {
+                LayerNames = [.. layers.Layers[1..], layers.Masks[1], layers.Cliff],
+                MaskName = layers.Masks[0],
+                Mode = TerrainBlendMode.SixLayers,
+                Weights = weights!,
+                MaskTexCoords = maskCoords!,
+                DetailScale = layers.DetailScale,
+            },
             ShaderHash = name is null ? 0 : Joaat.Hash(name),
             BlendMode = BlendModeOf(name),
             Emission = name is not null && name.Contains("glow", StringComparison.Ordinal) ? MeshEmission.Night : MeshEmission.None,
         };
+    }
+
+    // Coordinates spanning more than this per repeat of the texture are the ground square's, not the texture's own.
+    private const float TileCoordinates = 300f;
+
+    // Size of the ground covered by one repeat of the texture (from the areas of the triangles and of their coordinates).
+    private static float MetresPerRepeat(Vector3[] positions, Vector2[] coordinates, ushort[] triangles)
+    {
+        double area = 0, mapped = 0;
+        for (int t = 0; t + 2 < triangles.Length; t += 3)
+        {
+            int a = triangles[t], b = triangles[t + 1], c = triangles[t + 2];
+            area += Vector3.Cross(positions[b] - positions[a], positions[c] - positions[a]).Length();
+            var e1 = coordinates[b] - coordinates[a];
+            var e2 = coordinates[c] - coordinates[a];
+            mapped += Math.Abs(e1.X * e2.Y - e1.Y * e2.X);
+        }
+        return mapped > 0 ? (float)Math.Sqrt(area / mapped) : 0f;
+    }
+
+    // The detailed ground (level 0 of terrainlodres.rpf): six layers ("<area>_0N_dst_x", their relief "_dst_nn*" left
+    // out) weighed by two masks ("cm1_*": layers 1 to 3 in red, green, blue; "cm2_*": 4 to 6), and, where the ground
+    // meets a cliff ("rdr2_terrain_blend"), the cliff's texture ("<area>_cliff_N"). The first texture coordinates span
+    // a square of 1 024 m; the masks cover a part of it (shader values: scale (s, s), then the offset in the next
+    // register), the layers repeat many times across it (shader value (n, n), about every 5 m).
+    private sealed record Ground(string[] Layers, string[] Masks, string? Cliff, float MaskScale, Vector2 MaskOffset, float DetailScale);
+
+    private const float GroundSquare = 1024f, DefaultDetailRepeat = 192f;
+
+    private static Ground? GroundLayers(Shader? shader)
+    {
+        if (shader?.Name is not ("rdr2_terrain" or "rdr2_terrain_blend"))
+            return null;
+        var layers = shader.Textures.Where(t => t.EndsWith("_dst_x", StringComparison.Ordinal)).ToArray();
+        string? cm1 = shader.Textures.FirstOrDefault(t => t.StartsWith("cm1_", StringComparison.Ordinal));
+        string? cm2 = shader.Textures.FirstOrDefault(t => t.StartsWith("cm2_", StringComparison.Ordinal));
+        if (layers.Length != 6 || cm1 is null || cm2 is null)
+            return null;
+        string? cliff = shader.Name == "rdr2_terrain_blend"
+            ? shader.Textures.FirstOrDefault(t => t.Contains("_cliff", StringComparison.Ordinal) && !t.EndsWith("_n", StringComparison.Ordinal))
+            : null;
+        float scale = 1f, repeat = DefaultDetailRepeat;
+        var offset = Vector2.Zero;
+        foreach (var (register, value) in shader.Vectors.OrderBy(v => v.Key))
+        {
+            if (value.X != value.Y || value.Z != 0f || value.W != 0f)
+                continue;
+            if (value.X >= 16f)
+                repeat = value.X;
+            else if (value.X > 1.5f && shader.Vectors.TryGetValue(register + 1, out var next))
+                (scale, offset) = (value.X, new Vector2(next.X, next.Y));
+        }
+        return new Ground(layers, [cm1, cm2], cliff, scale, offset, repeat / GroundSquare);
     }
 
     // Each index after the first two makes a triangle with the two before it, turned every other time; triangles with

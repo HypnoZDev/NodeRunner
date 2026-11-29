@@ -11,7 +11,8 @@ namespace NodeRunner.Data.Native.Rdr;
 // ("game\redemption\territory_swall\<place>.rpf") becomes a map of the objects it places, each model an archetype found
 // in the place's ".wvd" files, textured by the sector's shared dictionary (the ".wvd" beside it), then by the pool of
 // shared textures (TexturePool). The ground is made of the pieces of terrainlodres.rpf, already where they stand: level
-// 1 (colours flattened by the game) wherever it exists, levels 2 and 3 around it. The plants of the vegetation files
+// 1 (colours flattened by the game) wherever it exists, replaced up close by level 0 (its layers blended), levels 2 and
+// 3 around it. The plants of the vegetation files
 // (treeres.rpf) make one map per file. Left out like GTA V's online map: the multiplayer places and objects ("dlc*"
 // archives, "mp_*" names), and the second state of the places that have two ("*after", kept: "*before").
 public sealed class RdrScene
@@ -41,6 +42,9 @@ public sealed class RdrScene
 
     // The ground stays in view far away; the outer levels (mountains, sea around the map) even further.
     private const float GroundLodDistance = 4000f, OuterGroundLodDistance = 9000f;
+
+    // The detailed ground (level 0) takes over from level 1 within this distance.
+    private const float DetailedGroundDistance = 400f;
 
     // Grid of the ground already covered by a finer level.
     private const float CoverCell = 64f;
@@ -182,12 +186,15 @@ public sealed class RdrScene
         };
     }
 
-    // One map per ground file; a piece of an outer level only where no finer level lies.
+    // One map per ground file; a piece of an outer level only where no finer level lies. A piece of level 1 (128 m) is
+    // the parent of the pieces of level 0 (64 m, in other files) whose middle lies on it, drawn instead of it up close.
     private static void AddGround(RdrIndex index, Dictionary<uint, Archetype> archetypes, Dictionary<uint, string> dictionaries,
         HashNames names, List<(MapData, string)> maps, Dictionary<string, Dictionary<uint, Vector3>> recentered)
     {
+        var detailed = index.Terrain.Where(t => t.Level == 0)
+            .ToLookup(t => DetailCell((t.BoundsMin + t.BoundsMax) * 0.5f));
         var covered = new HashSet<(int, int)>();
-        foreach (var level in index.Terrain.GroupBy(t => t.Level).OrderBy(g => g.Key))
+        foreach (var level in index.Terrain.Where(t => t.Level > 0).GroupBy(t => t.Level).OrderBy(g => g.Key))
         {
             var kept = level.Where(t => !covered.Contains(Cell((t.BoundsMin + t.BoundsMax) * 0.5f))).ToList();
             foreach (var piece in kept)
@@ -195,40 +202,18 @@ public sealed class RdrScene
             foreach (var file in kept.GroupBy(t => t.Path, StringComparer.OrdinalIgnoreCase))
             {
                 string name = $"ground{level.Key}_{Path.GetFileNameWithoutExtension(file.Key).ToLowerInvariant()}";
-                uint dictionary = DictionaryHash(file.Key);
-                dictionaries[dictionary] = file.Key;
                 var entities = new List<MapEntity>();
                 var min = new Vector3(float.MaxValue);
                 var max = new Vector3(float.MinValue);
+                float lod = level.Key == 1 ? GroundLodDistance : OuterGroundLodDistance;
                 foreach (var piece in file)
                 {
-                    uint archetypeHash = Joaat.Hash($"{name}_{piece.Hash:x8}");
-                    var center = (piece.BoundsMin + piece.BoundsMax) * 0.5f;
-                    Recenter(recentered, file.Key, piece.Hash, center);
-                    float lod = level.Key == 1 ? GroundLodDistance : OuterGroundLodDistance;
-                    archetypes[archetypeHash] = new Archetype
-                    {
-                        NameHash = archetypeHash,
-                        Kind = ArchetypeKind.Base,
-                        BoundsMin = piece.BoundsMin - center,
-                        BoundsMax = piece.BoundsMax - center,
-                        SphereCenter = Vector3.Zero,
-                        SphereRadius = (piece.BoundsMax - piece.BoundsMin).Length() * 0.5f,
-                        LodDistance = lod,
-                        AssetType = ArchetypeAssetType.DrawableDictionary,
-                        DrawableDictionaryHash = dictionary,
-                        AssetNameHash = piece.Hash,
-                    };
-                    entities.Add(new MapEntity
-                    {
-                        ArchetypeHash = archetypeHash,
-                        Position = center,
-                        StoredRotation = Quaternion.Identity,
-                        LodLevel = LodLevel.OrphanHd,
-                        LodDistance = lod,
-                    });
-                    min = Vector3.Min(min, piece.BoundsMin);
-                    max = Vector3.Max(max, piece.BoundsMax);
+                    var finer = level.Key == 1 ? detailed[DetailCell((piece.BoundsMin + piece.BoundsMax) * 0.5f)].Where(c => Holds(piece, c)).ToList() : [];
+                    AddPiece(piece, name, lod, finer.Count == 0 ? LodLevel.OrphanHd : LodLevel.Lod, -1, finer.Count);
+                    int parent = entities.Count - 1;
+                    foreach (var child in finer)
+                        AddPiece(child, $"ground0_{Path.GetFileNameWithoutExtension(child.Path).ToLowerInvariant()}", DetailedGroundDistance,
+                            LodLevel.Hd, parent, 0);
                 }
                 names.Add(name);
                 maps.Add((new MapData
@@ -240,6 +225,42 @@ public sealed class RdrScene
                     StreamingExtentsMin = min,
                     StreamingExtentsMax = max,
                 }, file.Key));
+
+                void AddPiece(RdrTerrainEntry piece, string prefix, float distance, LodLevel lodLevel, int parentIndex, int children)
+                {
+                    uint dictionary = DictionaryHash(piece.Path);
+                    dictionaries[dictionary] = piece.Path;
+                    uint archetypeHash = Joaat.Hash($"{prefix}_{piece.Hash:x8}");
+                    var center = (piece.BoundsMin + piece.BoundsMax) * 0.5f;
+                    Recenter(recentered, piece.Path, piece.Hash, center);
+                    archetypes[archetypeHash] = new Archetype
+                    {
+                        NameHash = archetypeHash,
+                        Kind = ArchetypeKind.Base,
+                        BoundsMin = piece.BoundsMin - center,
+                        BoundsMax = piece.BoundsMax - center,
+                        SphereCenter = Vector3.Zero,
+                        SphereRadius = (piece.BoundsMax - piece.BoundsMin).Length() * 0.5f,
+                        LodDistance = distance,
+                        AssetType = ArchetypeAssetType.DrawableDictionary,
+                        DrawableDictionaryHash = dictionary,
+                        AssetNameHash = piece.Hash,
+                    };
+                    var entity = new MapEntity
+                    {
+                        ArchetypeHash = archetypeHash,
+                        Position = center,
+                        StoredRotation = Quaternion.Identity,
+                        LodLevel = lodLevel,
+                        LodDistance = distance,
+                        ParentIndex = parentIndex,
+                        ChildLodDistance = lodLevel == LodLevel.Lod ? DetailedGroundDistance : 0f,
+                        ChildCount = children,
+                    };
+                    entities.Add(entity);
+                    min = Vector3.Min(min, piece.BoundsMin);
+                    max = Vector3.Max(max, piece.BoundsMax);
+                }
             }
         }
     }
@@ -307,6 +328,14 @@ public sealed class RdrScene
         if (!recentered.TryGetValue(path, out var models))
             recentered[path] = models = [];
         models[model] = middle;
+    }
+
+    private static (int, int) DetailCell(Vector3 point) => ((int)MathF.Floor(point.X / 128f), (int)MathF.Floor(point.Y / 128f));
+
+    private static bool Holds(RdrTerrainEntry piece, RdrTerrainEntry finer)
+    {
+        var middle = (finer.BoundsMin + finer.BoundsMax) * 0.5f;
+        return middle.X >= piece.BoundsMin.X && middle.X < piece.BoundsMax.X && middle.Y >= piece.BoundsMin.Y && middle.Y < piece.BoundsMax.Y;
     }
 
     private static (int, int) Cell(Vector3 point) => ((int)MathF.Floor(point.X / CoverCell), (int)MathF.Floor(point.Y / CoverCell));

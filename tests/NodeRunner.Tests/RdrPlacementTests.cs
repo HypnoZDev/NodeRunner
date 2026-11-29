@@ -103,7 +103,8 @@ public class RdrPlacementTests
     [Theory]
     [InlineData(@"game\terrainlodres.rpf\terrainlodres\territory_swall_noid\resource_1\tile_100_-8.wvd", 1)]
     [InlineData(@"game\terrainlodres.rpf\terrainlodres\territory_swall_noid\resource_3\tile_1_1.wvd", 3)]
-    [InlineData(@"game\terrainlodres.rpf\terrainlodres\territory_swall_noid\resource_0\tile_100_-8.wvd", -1)]
+    [InlineData(@"game\terrainlodres.rpf\terrainlodres\territory_swall_noid\resource_0\tile_100_-8.wvd", 0)]
+    [InlineData(@"game\terrainlodres.rpf\terrainlodres\territory_swall_noid\resource_4\tile_1_1.wvd", -1)]
     [InlineData(@"game\terrainlodres.rpf\terrainlodres\territory_swall_noid\lod.wtl", -1)]
     public void Index_TakesTheGroundLevels(string path, int level) => Assert.Equal(level, RdrIndex.TerrainLevel(path));
 

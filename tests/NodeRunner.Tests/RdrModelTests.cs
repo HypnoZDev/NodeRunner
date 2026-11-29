@@ -96,6 +96,61 @@ public class RdrModelTests
         Assert.Equal(MeshBlendMode.Water, Assert.Single(model.Meshes).BlendMode);
     }
 
+    [Fact]
+    public void ReadDictionary_BlendsTheDetailedGroundLayers()
+    {
+        var data = new Builder(0x1000);
+        data.UInt(0x18, Base + 0x100);
+        data.UShort(0x1C, 1);
+        data.UInt(0x20, Base + 0x110);
+        data.UShort(0x24, 1);
+        data.UInt(0x110, Base + 0x200);
+        WriteDrawable(data, 0x200, skeleton: 0, modelBone: 0, shader: "rdr2_terrain");
+        // Vertices: three floats, then two 16-bit coordinates from 0 to 1 (type 14).
+        data.UInt(0x600 + 0x0C, 16);
+        data.UInt(0x6C0, 1 | 1 << 6);
+        data.UInt(0x6C0 + 0x08, 6 | 14 << 24);
+        for (int v = 0; v < 3; v++)
+        {
+            data.Float(0x700 + v * 16, v);
+            data.UShort(0x700 + v * 16 + 12, 32768);
+            data.UShort(0x700 + v * 16 + 14, 65535);
+        }
+        // Six layers and two masks, then the masks' scale (register 5), offset (6) and the layers' repeat (7).
+        string[] textures = ["gri_01_dst_x", "gri_02_dst_x", "gri_03_dst_x", "gri_04_dst_x", "gri_05_dst_x", "gri_06_dst_x", "cm1_l_15_x", "cm2_l_15_x"];
+        Vector4[] vectors = [new(2f, 2f, 0f, 0f), new(-1f, -0.5f, 0f, 0f), new(256f, 256f, 0f, 0f)];
+        data.Bytes[0x340 + 0x08] = (byte)(textures.Length + vectors.Length);
+        for (int i = 0; i < textures.Length; i++)
+        {
+            data.UInt(0x380 + i * 8, 0);
+            data.UInt(0x384 + i * 8, Base + 0x800 + (uint)i * 0x40);
+            data.UInt(0x800 + i * 0x40 + 0x18, Base + 0x820 + (uint)i * 0x40);
+            data.Text(0x820 + i * 0x40, textures[i] + ".dds");
+        }
+        for (int j = 0; j < vectors.Length; j++)
+        {
+            int at = 0x380 + (textures.Length + j) * 8;
+            data.UInt(at, 1 | (uint)(5 + j) << 8);
+            data.UInt(at + 4, Base + 0xC00 + (uint)j * 16);
+            data.Float(0xC00 + j * 16, vectors[j].X);
+            data.Float(0xC04 + j * 16, vectors[j].Y);
+        }
+        var names = new Dictionary<uint, string>(ShaderNames) { [Joaat.Hash("rdr2_terrain")] = "rdr2_terrain" };
+
+        var mesh = Assert.Single(Assert.Single(RdrDrawables.ReadDictionary(new Gta4Drawables.Resource(data.Bytes, data.Bytes.Length), names)).Value.Meshes);
+
+        Assert.Equal("gri_01_dst_x", mesh.DiffuseTextureName);
+        var ground = Assert.IsType<TerrainBlend>(mesh.Terrain);
+        Assert.Equal(TerrainBlendMode.SixLayers, ground.Mode);
+        Assert.Equal(new string?[] { "gri_02_dst_x", "gri_03_dst_x", "gri_04_dst_x", "gri_05_dst_x", "gri_06_dst_x", "cm2_l_15_x", null }, ground.LayerNames);
+        Assert.Equal("cm1_l_15_x", ground.MaskName);
+        // (0.5, 1) times 2, moved by (-1, -0.5).
+        Assert.Equal(0f, ground.MaskTexCoords[0].X, 3);
+        Assert.Equal(1.5f, ground.MaskTexCoords[0].Y, 3);
+        Assert.Equal(0.25f, ground.DetailScale);
+        Assert.Equal(Vector4.Zero, ground.Weights[0]);
+    }
+
     // Drawable -> one model -> one geometry: a triangle of float positions, its shader "rdr2_alpha" with a number then
     // the texture "Wood".
     private static void WriteDrawable(Builder data, int at, int skeleton, byte modelBone, string shader = "rdr2_alpha")
