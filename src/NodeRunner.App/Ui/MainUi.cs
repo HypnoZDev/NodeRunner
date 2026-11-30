@@ -277,6 +277,8 @@ internal sealed class MainUi
     }
 
     private readonly ArchivePanel _archivePanel;
+
+    public TextureFileWindow ArchiveTextures => _archivePanel.Textures;
     private readonly ProjectPanel _projectPanel;
     private readonly HistoryPanel _historyPanel;
     private readonly PropertiesPanel _propertiesPanel;

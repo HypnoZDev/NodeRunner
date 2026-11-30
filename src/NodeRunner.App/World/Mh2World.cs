@@ -37,7 +37,7 @@ internal sealed class Mh2World : IOtherWorld
 
     public IModelReader ModelReader { get; } = new NoModels();
 
-    public ITextureReader TextureReader { get; } = new NoTextures();
+    public ITextureReader TextureReader { get; private set; } = new NoTextures();
 
     public WaterMap? Water => null;
 
@@ -53,6 +53,7 @@ internal sealed class Mh2World : IOtherWorld
         _error = null;
         Folder = folder;
         var files = Files = new Mh2FileSystem();
+        TextureReader = new Mh2TextureReader(files);
         Task.Run(() =>
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();

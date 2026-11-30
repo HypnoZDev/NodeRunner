@@ -15,6 +15,9 @@ internal sealed unsafe class ArchivePanel(AppState state, Action<string> openInV
 {
     private readonly TypesWindow _typesWindow = new(state, openTypeInViewer);
 
+    // Textures of a texture file (Manhunt 2's .tex).
+    public TextureFileWindow Textures { get; } = new();
+
     public const string Title = $"{Icons.HardDrive}  Explorateur d'archives###Archives";
     private const string TextTitle = $"{Icons.File}  Texte###ArchiveText";
     private const int MaxSearchResults = 5000;
@@ -56,6 +59,7 @@ internal sealed unsafe class ArchivePanel(AppState state, Action<string> openInV
         if (_showText)
             DrawTextWindow();
         _typesWindow.Draw();
+        Textures.Draw();
     }
 
     private void UpdateTree()
@@ -242,6 +246,8 @@ internal sealed unsafe class ArchivePanel(AppState state, Action<string> openInV
                 GoToMap(node);
             if (extension == ".ytyp" && ImGui.MenuItem(L($"{Icons.Boxes}  Voir les types")))
                 ShowTypes(node);
+            if (IsTextureFile(node.Name) && ImGui.MenuItem(L($"{Icons.Layers}  Voir les textures")))
+                ShowTextures(node);
             if (IsTextFile(node.Name) && ImGui.MenuItem(L($"{Icons.File}  Afficher le texte")))
                 ShowText(node);
             if (state.CanExportXml(node.Path)
@@ -277,6 +283,9 @@ internal sealed unsafe class ArchivePanel(AppState state, Action<string> openInV
             case ".ytyp":
                 ShowTypes(node);
                 break;
+            case var _ when IsTextureFile(node.Name):
+                ShowTextures(node);
+                break;
             default:
                 if (IsTextFile(node.Name))
                     ShowText(node);
@@ -298,9 +307,19 @@ internal sealed unsafe class ArchivePanel(AppState state, Action<string> openInV
     }
 
     private static readonly HashSet<string> TextExtensions =
-        [".xml", ".meta", ".txt", ".dat", ".ini", ".lua", ".json", ".csv", ".cfg", ".ide", ".ipl", ".log", ".pso.xml"];
+        [".xml", ".meta", ".txt", ".dat", ".ini", ".lua", ".json", ".csv", ".cfg", ".ide", ".ipl", ".log", ".pso.xml", ".glg", ".lst"];
 
     private static bool IsTextFile(string name) => TextExtensions.Contains(Path.GetExtension(name).ToLowerInvariant());
+
+    private bool IsTextureFile(string name) => state.IsManhunt2 && name.EndsWith(".tex", StringComparison.OrdinalIgnoreCase);
+
+    private void ShowTextures(Node node)
+    {
+        var files = _tree!.Files;
+        string path = node.Path;
+        Textures.Open(path, errors => files.ReadFile(path) is { } data
+            ? NodeRunner.Data.Native.Manhunt2.Mh2TextureReader.Read(data, path, errors) : []);
+    }
 
     private void ShowTypes(Node node)
     {
@@ -470,6 +489,14 @@ internal sealed unsafe class ArchivePanel(AppState state, Action<string> openInV
         ".wad" => L("Animations"),
         ".sco" => L("Script"),
         ".img" => L("Archive IMG"),
+        ".tex" => L("Textures"),
+        ".mdl" => L("Modèles"),
+        ".bsp" => L("Décor du niveau"),
+        ".inst" => L("Placements (INST)"),
+        ".col" => L("Collision"),
+        ".glg" => L("Données (GLG)"),
+        ".ifp" => L("Animations"),
+        ".gxt" => L("Textes du jeu"),
         "" => L("Fichier"),
         var other => other[1..].ToUpperInvariant(),
     };

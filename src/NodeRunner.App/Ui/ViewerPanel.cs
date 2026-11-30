@@ -2468,7 +2468,7 @@ internal sealed unsafe partial class ViewerPanel(AppState state)
     }
 
     // Grey squares behind a texture, to see its transparent parts.
-    private static void DrawChecker(ImDrawListPtr drawList, Vector2 min, Vector2 size)
+    internal static void DrawChecker(ImDrawListPtr drawList, Vector2 min, Vector2 size)
     {
         drawList.AddRectFilled(min, min + size, Widgets.Col(new Vector4(0.32f, 0.32f, 0.34f, 1f)));
         float cell = 8f;

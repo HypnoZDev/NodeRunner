@@ -506,6 +506,7 @@ internal sealed unsafe partial class MainForm : Form
         _state.WorkshopViewer.Render(_modelRenderer!, imguiRenderer, graphics, _lineRenderer);
         _state.PedViewer.Render(_modelRenderer!, imguiRenderer, graphics, _lineRenderer);
         _state.Thumbnails.Render(_modelRenderer!, imguiRenderer, graphics, _state.World);
+        _ui.ArchiveTextures.Upload(imguiRenderer, graphics);
         _timings?.Mark(Diagnostics.FrameTimings.Phase.Viewers);
         var scene = SceneViewport();
         ToggleClickedDoor(scene);
