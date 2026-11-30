@@ -316,6 +316,14 @@ public sealed class RdrScene
     {
         var detailed = index.Terrain.Where(t => t.Level == 0)
             .ToLookup(t => DetailCell((t.BoundsMin + t.BoundsMax) * 0.5f));
+        // Each piece is named after its file and its number in it ("ground0_tile_136_-28_2").
+        var numbers = new Dictionary<(string, uint), int>();
+        foreach (var file in index.Terrain.GroupBy(t => t.Path.ToLowerInvariant()))
+        {
+            int number = 0;
+            foreach (var piece in file)
+                numbers.TryAdd((file.Key, piece.Hash), number++);
+        }
         var covered = new HashSet<(int, int)>();
         foreach (var level in index.Terrain.Where(t => t.Level > 0).GroupBy(t => t.Level).OrderBy(g => g.Key))
         {
@@ -353,7 +361,9 @@ public sealed class RdrScene
                 {
                     uint dictionary = DictionaryHash(piece.Path);
                     dictionaries[dictionary] = piece.Path;
-                    uint archetypeHash = Joaat.Hash($"{prefix}_{piece.Hash:x8}");
+                    string pieceName = $"{prefix}_{numbers[(piece.Path.ToLowerInvariant(), piece.Hash)]}";
+                    names.Add(pieceName);
+                    uint archetypeHash = Joaat.Hash(pieceName);
                     var center = (piece.BoundsMin + piece.BoundsMax) * 0.5f;
                     Recenter(recentered, piece.Path, piece.Hash, center);
                     archetypes[archetypeHash] = new Archetype
@@ -478,6 +488,7 @@ public sealed class RdrScene
                     continue;
                 var (middle, boxMin, boxMax) = RdrGrass.Bounds(patches[i]);
                 uint hash = RdrGrass.ModelHash(path, i);
+                names.Add(RdrGrass.ModelName(path, i));
                 var archetype = ToArchetype(hash, new RdrModelEntry(path, boxMin, boxMax), 0, lodDistance: GrassLodDistance);
                 archetypes[hash] = archetype;
                 entities.Add(new MapEntity

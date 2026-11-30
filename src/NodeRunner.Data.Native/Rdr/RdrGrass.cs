@@ -39,9 +39,10 @@ public static class RdrGrass
     public static bool IsLookFile(string path) =>
         path.EndsWith(@"\grassres\patches.txt", StringComparison.OrdinalIgnoreCase);
 
-    // Hash of the model of a patch: the file's name and the patch's number.
-    public static uint ModelHash(string path, int patch) =>
-        Joaat.Hash($"{Path.GetFileNameWithoutExtension(path).ToLowerInvariant()}_{patch}");
+    // Name of the model of a patch: the file's name and the patch's number.
+    public static string ModelName(string path, int patch) => $"{Path.GetFileNameWithoutExtension(path).ToLowerInvariant()}_{patch}";
+
+    public static uint ModelHash(string path, int patch) => Joaat.Hash(ModelName(path, patch));
 
     public static List<RdrGrassPatch> Read(Resource res)
     {
