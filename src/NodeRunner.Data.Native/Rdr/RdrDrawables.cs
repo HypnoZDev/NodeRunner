@@ -10,7 +10,7 @@ namespace NodeRunner.Data.Native.Rdr;
 // Reads Red Dead Redemption models. Drawables, models and geometries are laid out as in GTA IV, except that vertex
 // buffers keep their data at 0x10 and their declaration at 0x18, and that shaders are compact (see ReadShaders). The
 // game's world is Y-up: positions and normals are turned to NodeRunner's Z-up, (x, y, z) -> (x, -z, y).
-public static class RdrDrawables
+public static partial class RdrDrawables
 {
     private const int MaxVertices = 0x10000;
     // Visual dictionary (".wvd"): drawable name hashes at 0x18, drawables at 0x20, their texture dictionary at 0x28.
@@ -54,7 +54,7 @@ public static class RdrDrawables
     // tinted: the vertex colour tints the textures (the places' models; not the fragments, plants among them, whose
     // vertex colours hold something else).
     public static ModelData? ReadDrawable(Resource res, int drawable, uint nameHash, IReadOnlyDictionary<uint, string> shaderNames,
-        IReadOnlyDictionary<uint, TextureData> textures, bool tinted = true)
+        IReadOnlyDictionary<uint, TextureData> textures, bool tinted = true, bool horse = false)
     {
         if (drawable < 0)
             return null;
@@ -62,6 +62,8 @@ public static class RdrDrawables
         var shaders = ReadShaders(res, group, shaderNames);
         var poses = BonePoses(res, res.Pointer(drawable + DrawableSkeleton));
         var meshes = new List<ModelMesh>();
+        HashSet<int>? hidden = horse ? [] : null;
+        var firstGeometries = new HashSet<(uint Vertices, uint Stride)>();
         // The most detailed level the drawable has ("_med" files start at the second one).
         int lod = -1;
         for (int level = 0; level < 4 && lod < 0; level++)
@@ -71,7 +73,11 @@ public static class RdrDrawables
             foreach (int model in res.Pointers(lod))
             {
                 int bone = model >= 0 && model + ModelBone < res.Data.Length ? res.Data[model + ModelBone] : 0;
+                int before = meshes.Count;
                 ReadModel(res, model, shaders, bone < poses.Length ? poses[bone] : Matrix4x4.Identity, meshes, tinted);
+                if (hidden is not null && IsHorseAlternative(res, model, firstGeometries, meshes, before))
+                    for (int i = before; i < meshes.Count; i++)
+                        hidden.Add(i);
             }
         }
         if (meshes.Count == 0)
@@ -84,7 +90,25 @@ public static class RdrDrawables
             textures = merged;
         }
         var (min, max) = Bounds(meshes);
-        return new ModelData { NameHash = nameHash, BoundsMin = min, BoundsMax = max, Meshes = meshes, EmbeddedTextures = textures };
+        return new ModelData
+        {
+            NameHash = nameHash, BoundsMin = min, BoundsMax = max, Meshes = meshes, EmbeddedTextures = textures,
+            HiddenAtFirst = hidden is { Count: > 0 } ? hidden : null,
+        };
+    }
+
+    // A horse's file holds every piece the game may put on it, one model each: a second piece the same size as an
+    // earlier one is its other version (the western saddle beside the plain one, the hooves with the unicorn's horn
+    // beside those without), and the harness is for a wagon's horses only. A ridden horse shows neither.
+    private static bool IsHorseAlternative(Resource res, int model, HashSet<(uint, uint)> firstGeometries, List<ModelMesh> meshes, int from)
+    {
+        bool harness = false;
+        for (int i = from; i < meshes.Count; i++)
+            harness |= meshes[i].DiffuseTextureName?.StartsWith("p_hor_wagonharness", StringComparison.Ordinal) == true;
+        int geometry = model >= 0 ? res.Pointers(model + 0x04).FirstOrDefault(-1) : -1;
+        int vertexBuffer = geometry >= 0 ? res.Pointer(geometry + 0x0C) : -1;
+        bool repeated = vertexBuffer >= 0 && !firstGeometries.Add((res.UInt(vertexBuffer + 4), res.UInt(vertexBuffer + 0x0C)));
+        return harness || repeated;
     }
 
     internal static (Vector3 Min, Vector3 Max) Bounds(IEnumerable<ModelMesh> meshes)
@@ -108,12 +132,12 @@ public static class RdrDrawables
 
     // sharedTextures: textures the model may also use, after its own.
     public static ModelData? ReadFragment(Resource res, uint nameHash, IReadOnlyDictionary<uint, string> shaderNames,
-        IReadOnlyDictionary<uint, TextureData>? sharedTextures = null)
+        IReadOnlyDictionary<uint, TextureData>? sharedTextures = null, bool horse = false)
     {
         var textures = Gta4Textures.ReadDictionary(res, res.Pointer(FragmentTextures), TextureFields.Rdr);
         foreach (var (hash, texture) in sharedTextures ?? new Dictionary<uint, TextureData>())
             textures.TryAdd(hash, texture);
-        return ReadDrawable(res, res.Pointer(FragmentDrawable), nameHash, shaderNames, textures, tinted: false);
+        return ReadDrawable(res, res.Pointer(FragmentDrawable), nameHash, shaderNames, textures, tinted: false, horse);
     }
 
     // Pose of each bone in the model (game axes): its matrix, relative to its parent, times the parent's pose.
@@ -154,6 +178,15 @@ public static class RdrDrawables
 
     private const string FlatGround = "fdtile_";
     private static readonly string[] NotColour = ["fbtile_", "cm1_", "cm2_"];
+
+    // Some character shaders list a relief or mask map before the colour: the horses' hair ("horsestandard01_n3",
+    // colour in the 6th slot) and the cutscene faces ("wrinklemap1_n1").
+    private static bool IsReliefOrMask(string name) =>
+        name.StartsWith("wrinklemap", StringComparison.Ordinal) || name.StartsWith("maskmap", StringComparison.Ordinal)
+        || ReliefSuffix().IsMatch(name);
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"_n\d+$")]
+    private static partial System.Text.RegularExpressions.Regex ReliefSuffix();
 
     // Shader (0x20 bytes): parameters at 0, type hash at 4, parameter count in byte 8. Parameter (8 bytes): kind in its
     // first byte (0 = texture, 1 = one vector), register in the second, then a pointer to the value; the first texture
@@ -196,7 +229,7 @@ public static class RdrDrawables
                 // and the near ground's blend maps ("cm1_*", "cm2_*") are no colour.
                 if (name.StartsWith(FlatGround, StringComparison.Ordinal))
                     diffuse = name;
-                else if (!NotColour.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal))
+                else if (!NotColour.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal)) && !IsReliefOrMask(name)
                     && diffuse?.StartsWith(FlatGround, StringComparison.Ordinal) != true)
                     diffuse ??= name;
             }
@@ -468,7 +501,7 @@ public static class RdrDrawables
 // Models of a Red Dead Redemption installation: ".wvd" visual dictionaries give every model they hold, by name hash (a
 // place's shared textures, "<place>.wvd", are its texture dictionary: RdrScene); ".wft" fragments one model named after
 // the file, with the textures of the dictionary beside it ("name_hilod.wtd").
-public sealed class RdrModelReader(RdrFileSystem files) : IModelReader
+public sealed partial class RdrModelReader(RdrFileSystem files) : IModelReader
 {
     private IReadOnlyDictionary<uint, string>? _shaderNames;
 
@@ -502,6 +535,7 @@ public sealed class RdrModelReader(RdrFileSystem files) : IModelReader
             {
                 ".wvd" => RdrDrawables.ReadDictionary(res, ShaderNames),
                 ".wft" => Fragment(res, path),
+                ".wfd" => DetailedFragment(res, path),
                 ".wsg" => RdrGrass.Models(res, path, GrassLooks),
                 _ => new Dictionary<uint, ModelData>(),
             };
@@ -532,15 +566,47 @@ public sealed class RdrModelReader(RdrFileSystem files) : IModelReader
             Meshes = model.Meshes,
             EmbeddedTextures = model.EmbeddedTextures,
             Skeleton = model.Skeleton,
+            HiddenAtFirst = model.HiddenAtFirst,
         };
+    }
+
+    // The horses (and the unicorn of Undead Nightmare), not the props named after them (p_gen_horseshoe01x...).
+    public static bool IsHorse(string name) => HorseName().IsMatch(name);
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^(horse|saddlehorse|unicorn)[a-z]*\d+[a-z]?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex HorseName();
+
+    // The detailed version of a fragment whose ".wft" holds only a far one (trains, characters): "<name>_hilod.wfd",
+    // its drawable at 8 and its textures at 0xC. The model is named after the fragment.
+    public static string? DetailedFragmentPath(RdrFileSystem files, string fragmentPath)
+    {
+        string path = Path.ChangeExtension(fragmentPath, null) + "_hilod.wfd";
+        return files.FileExists(path) ? path : null;
+    }
+
+    private Dictionary<uint, ModelData> DetailedFragment(Resource res, string path)
+    {
+        string name = Path.GetFileNameWithoutExtension(path);
+        if (name.EndsWith("_hilod", StringComparison.OrdinalIgnoreCase) || name.EndsWith("_medlod", StringComparison.OrdinalIgnoreCase))
+            name = name[..name.LastIndexOf('_')];
+        uint hash = Joaat.Hash(name);
+        var textures = Gta4Textures.ReadDictionary(res, res.Pointer(0x0C), TextureFields.Rdr);
+        string beside = Path.Combine(Path.GetDirectoryName(path) ?? "", name + "_hilod.wtd");
+        if (files.FileExists(beside))
+            foreach (var (textureHash, texture) in new RdrTextureReader(files).ReadTextures(beside))
+                textures.TryAdd(textureHash, texture);
+        return RdrDrawables.ReadDrawable(res, res.Pointer(0x08), hash, ShaderNames, textures, tinted: false, IsHorse(name)) is { } model
+            ? new Dictionary<uint, ModelData> { [hash] = model }
+            : new Dictionary<uint, ModelData>();
     }
 
     private Dictionary<uint, ModelData> Fragment(Resource res, string path)
     {
-        uint hash = Joaat.Hash(Path.GetFileNameWithoutExtension(path));
+        string name = Path.GetFileNameWithoutExtension(path);
+        uint hash = Joaat.Hash(name);
         string textures = Path.ChangeExtension(path, null) + "_hilod.wtd";
         var shared = files.FileExists(textures) ? new RdrTextureReader(files).ReadTextures(textures) : null;
-        return RdrDrawables.ReadFragment(res, hash, ShaderNames, shared) is { } model
+        return RdrDrawables.ReadFragment(res, hash, ShaderNames, shared, IsHorse(name)) is { } model
             ? new Dictionary<uint, ModelData> { [hash] = model }
             : new Dictionary<uint, ModelData>();
     }

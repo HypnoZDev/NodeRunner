@@ -213,7 +213,11 @@ internal sealed class ModelViewer : IDisposable
             _center = (_model.BoundsMin + _model.BoundsMax) * 0.5f;
             _radius = Math.Max(0.05f, Size.Length() * 0.5f);
             if (!_keepView)
+            {
                 ResetView();
+                if (_model.Data?.HiddenAtFirst is { } hidden)
+                    HiddenMeshes.UnionWith(hidden);
+            }
             _keepView = false;
         }
         UpdateThumbnails(imgui);

@@ -19,6 +19,9 @@ public sealed class ModelData
     // The bones the meshes with BoneIndices follow (peds: the skeleton of their .yft), null when none do.
     public SkeletonData? Skeleton { get; init; }
 
+    // Meshes the viewer hides until asked (other versions of a piece the game shows only sometimes), null when none.
+    public IReadOnlySet<int>? HiddenAtFirst { get; init; }
+
     public int TriangleCount => Meshes.Sum(m => m.Indices.Length / 3);
 }
 

@@ -18,6 +18,9 @@ internal sealed record ViewerItem(string Name, ViewerKind Kind, ModelLocation Lo
     // A ped: the files of its parts and how it is dressed.
     public PedFiles? Ped { get; init; }
 
+    // Icon of the row in the list, instead of the kind's.
+    public string? Icon { get; init; }
+
     // A .ydr read with its own skeleton, its parts following its bones when animated (cutscene props).
     public bool OwnBones { get; init; }
 
@@ -155,9 +158,44 @@ internal sealed partial class ViewerCatalog
         return new ViewerCatalog { Vehicles = vehicles, Objects = objects };
     }
 
-    // Red Dead Redemption: every model placed on the map (the pieces of ground left out).
-    public static ViewerCatalog BuildRdr(Data.Native.Rdr.RdrScene scene)
+    // Red Dead Redemption: the vehicles the game describes (tune\vehicle\<name>.vehmodel, model "<name>.wft"), its horses,
+    // and every model placed on the map (the pieces of ground left out).
+    public static ViewerCatalog BuildRdr(Data.Native.Rdr.RdrScene scene, Data.Native.Rdr.RdrFileSystem files)
     {
+        var fragments = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var vehicleNames = new List<string>();
+        foreach (string path in files.AllFiles)
+        {
+            string extension = Path.GetExtension(path);
+            if (extension.Equals(".wft", StringComparison.OrdinalIgnoreCase))
+            {
+                string name = Path.GetFileNameWithoutExtension(path);
+                if (!fragments.TryGetValue(name, out var known) || path.Length < known.Length)
+                    fragments[name] = path;
+            }
+            else if (extension.Equals(".vehmodel", StringComparison.OrdinalIgnoreCase))
+            {
+                vehicleNames.Add(Path.GetFileNameWithoutExtension(path).ToLowerInvariant());
+            }
+        }
+        var vehicles = new List<ViewerItem>();
+        foreach (string name in vehicleNames.Distinct())
+        {
+            if (fragments.TryGetValue(name, out var path))
+                vehicles.Add(new ViewerItem(name, ViewerKind.Vehicle, Detailed(path, name)));
+        }
+        foreach (var (file, path) in fragments)
+        {
+            string name = file.ToLowerInvariant();
+            if (Data.Native.Rdr.RdrModelReader.IsHorse(name))
+                vehicles.Add(new ViewerItem(name, ViewerKind.Vehicle, Detailed(path, name)) { Icon = Ui.Icons.PawPrint });
+        }
+
+        // Trains (like characters) keep their detailed model beside the fragment.
+        ModelLocation Detailed(string path, string name) =>
+            new(Data.Native.Rdr.RdrModelReader.DetailedFragmentPath(files, path) ?? path, Joaat.Hash(name), 0);
+        vehicles.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
+
         var objects = new List<ViewerItem>();
         foreach (uint hash in scene.Library.GetArchetypeHashes())
         {
@@ -168,9 +206,8 @@ internal sealed partial class ViewerCatalog
             objects.Add(new ViewerItem(name.StartsWith("0x", StringComparison.Ordinal) ? name : name.ToLowerInvariant(), ViewerKind.Object, location));
         }
         objects.Sort(ByName);
-        return new ViewerCatalog { Vehicles = [], Objects = objects };
+        return new ViewerCatalog { Vehicles = vehicles, Objects = objects };
     }
-
     // The object types of the prop library, by pack then name.
     public static List<ViewerItem> LibraryItems(WorldLoader world)
     {

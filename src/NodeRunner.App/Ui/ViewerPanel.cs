@@ -483,10 +483,11 @@ internal sealed unsafe partial class ViewerPanel(AppState state)
             var scene = state.Gta4.Scene;
             var classic = state.Classic.Scene;
             var rdr = state.Rdr.Scene;
+            var rdrFiles = state.Rdr.Files;
             _building = library is null ? null
                 : IsGta4 && scene is not null ? Task.Run(() => ViewerCatalog.BuildGta4(scene))
                 : state.IsClassic && classic is not null ? Task.Run(() => ViewerCatalog.BuildClassic(classic))
-                : state.IsRdr && rdr is not null ? Task.Run(() => ViewerCatalog.BuildRdr(rdr))
+                : state.IsRdr && rdr is not null ? Task.Run(() => ViewerCatalog.BuildRdr(rdr, rdrFiles))
                 : Task.Run(() => ViewerCatalog.Build(world));
         }
         if (_building is { IsCompleted: true } finished)
@@ -559,7 +560,9 @@ internal sealed unsafe partial class ViewerPanel(AppState state)
             // No prop library in the other games.
             _filter = Math.Min(_filter, 1);
             Widgets.Segmented("viewer_filter_gta4", labels[..2], ref _filter,
-                [IsGta4 ? L("Tous les véhicules du jeu ou de l'épisode choisi (vehicles.img)") : L("Tous les véhicules du jeu (sections cars des .ide)"),
+                [IsGta4 ? L("Tous les véhicules du jeu ou de l'épisode choisi (vehicles.img)")
+                    : state.IsRdr ? L("Les véhicules du jeu (diligences, chariots, wagons, bateaux) et ses chevaux")
+                    : L("Tous les véhicules du jeu (sections cars des .ide)"),
                  L("Tous les types d'objets de la carte (définitions .ide)")]);
         }
         else
@@ -573,7 +576,7 @@ internal sealed unsafe partial class ViewerPanel(AppState state)
         float starWidth = sounds ? 0f : ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X;
         Widgets.SearchField("##viewer_search", _filter switch
         {
-            0 => state.IsOtherGame ? L("Véhicule (ex. infernus)") : L("Nom, marque ou hash (ex. adder, pegassi)"),
+            0 => state.IsRdr ? L("Véhicule ou cheval (ex. stagecoach, horse)") : state.IsOtherGame ? L("Véhicule (ex. infernus)") :L("Nom, marque ou hash (ex. adder, pegassi)"),
             SoundsFilter => L("Fichier de sons (ex. doors, ambience)"),
             1 => IsGta4 ? L("Type (ex. bm_nylamp1)") : state.IsClassic ? L("Type (ex. palm)") : state.IsRdr ? L("Type (ex. barrel)") : L("Type ou hash (ex. prop_bench)"),
             _ => L("Prop ou pack"),
@@ -646,7 +649,7 @@ internal sealed unsafe partial class ViewerPanel(AppState state)
             {
                 var item = _rows[i];
                 ImGui.PushID(i);
-                string icon = item.Kind == ViewerKind.Vehicle ? Icons.Car : item.Pack is null ? Icons.Box : Icons.Package;
+                string icon = item.Icon ?? (item.Kind == ViewerKind.Vehicle ? Icons.Car : item.Pack is null ? Icons.Box : Icons.Package);
                 if (ImGui.Selectable($"{icon}  {item.Name}", item.Location == Viewer.Item?.Location))
                     Open(item);
                 DrawFavoriteMenu(item);
@@ -1281,7 +1284,7 @@ internal sealed unsafe partial class ViewerPanel(AppState state)
         }
         if (!ImGui.BeginTabBar("##viewer_tabs"))
             return;
-        if (item.Kind == ViewerKind.Vehicle && ImGui.BeginTabItem(L("Peinture")))
+        if (item.Kind == ViewerKind.Vehicle && !state.IsRdr && ImGui.BeginTabItem(L("Peinture")))
         {
             Scroll("paint", DrawPaintTab);
             ImGui.EndTabItem();
@@ -1302,6 +1305,8 @@ internal sealed unsafe partial class ViewerPanel(AppState state)
             {
                 if (item.Kind == ViewerKind.Vehicle && IsGta4)
                     DrawGta4VehicleSheet(item);
+                else if (item.Kind == ViewerKind.Vehicle && state.IsRdr)
+                    Widgets.Hint(L("Pas de fiche lue pour les véhicules et chevaux de Red Dead Redemption : le fichier du modèle est dans l'onglet Fichier."), wrap: true);
                 else if (item.Kind == ViewerKind.Vehicle)
                     DrawVehicleSheet(item);
                 else
