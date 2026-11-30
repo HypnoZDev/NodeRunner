@@ -13,6 +13,16 @@ public sealed class Mh2ModelReader(Mh2FileSystem files) : IModelReader
     // Models drawn see-through (TRANSPARENT in the .glg files), by name hash; set before the first read.
     public IReadOnlySet<uint> Translucent { get; set; } = new HashSet<uint>();
 
+    // For the map: the other versions of an object (ModelData.HiddenAtFirst) are left out, the 3D view drawing every
+    // mesh it is given, and so are the effect volumes (fog, light beams, lightning), drawn by the game with its own
+    // effects.
+    public bool OnlyShownVersion { get; init; }
+
+    private static readonly HashSet<string> EffectTextures = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Fog", "0LightNoise", "lightingflash",
+    };
+
     public IReadOnlyDictionary<uint, ModelData> ReadModels(string path) =>
         _read.GetOrAdd(path, p => new Lazy<IReadOnlyDictionary<uint, ModelData>>(() => Load(p))).Value;
 
@@ -29,10 +39,29 @@ public sealed class Mh2ModelReader(Mh2FileSystem files) : IModelReader
         }
         else
         {
-            foreach (var model in Mh2Models.Read(data, path).Values)
+            foreach (var read in Mh2Models.Read(data, path).Values)
+            {
+                var model = OnlyShownVersion ? ShownVersion(read) : read;
                 models.TryAdd(model.NameHash, Translucent.Contains(model.NameHash) ? SeeThrough(model) : model);
+            }
         }
         return models;
+    }
+
+    private static ModelData ShownVersion(ModelData model)
+    {
+        var hidden = model.HiddenAtFirst;
+        bool Kept(ModelMesh mesh, int i) => hidden?.Contains(i) != true
+            && (mesh.DiffuseTextureName is not { } texture || !EffectTextures.Contains(texture));
+        if (model.Meshes.Select(Kept).All(k => k))
+            return model;
+        return new ModelData
+        {
+            NameHash = model.NameHash,
+            BoundsMin = model.BoundsMin,
+            BoundsMax = model.BoundsMax,
+            Meshes = model.Meshes.Where(Kept).ToList(),
+        };
     }
 
     private static ModelData SeeThrough(ModelData model) => new()

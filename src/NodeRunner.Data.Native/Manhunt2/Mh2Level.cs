@@ -17,6 +17,12 @@ public sealed class Mh2Level
         "EC_HUNTER", "EC_PEDHEAD", "EC_PLAYER", "EC_PED",
     };
 
+    // Helpers the game never draws: particle effect points, invisible blockers, trigger boxes.
+    private static readonly HashSet<string> HelperModels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "PFX", "BoxBlocker", "collisionbox", "triangle",
+    };
+
     private const float DrawDistance = 400f;
 
     public required string Name { get; init; }
@@ -192,7 +198,12 @@ public sealed class Mh2Level
                     if (start is null && placement.Class.Equals("Player_Inst", StringComparison.OrdinalIgnoreCase))
                         start = (placement.Position, placement.Rotation);
                     if (!records.TryGetValue(placement.Record, out var record) || record.Model is null
-                        || record.Class is { } kind && CharacterClasses.Contains(kind) || record.Flags.Contains("ADDITIVEBLEND"))
+                        || record.Class is { } kind && CharacterClasses.Contains(kind) || record.Flags.Contains("ADDITIVEBLEND")
+                        || HelperModels.Contains(record.Model)
+                        // The level's own sky, a box around it: NodeRunner draws its sky.
+                        || record.Model.StartsWith("skybox", StringComparison.OrdinalIgnoreCase)
+                        // Placed by the level's scripts while playing: the file leaves them at the origin.
+                        || placement.Position == Vector3.Zero)
                         continue;
                     uint hash = Joaat.Hash(record.Model);
                     if (!known.TryGetValue(hash, out var source))

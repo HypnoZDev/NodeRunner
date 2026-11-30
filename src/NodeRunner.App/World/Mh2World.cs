@@ -126,7 +126,7 @@ internal sealed class Mh2World : IOtherWorld
     {
         _status = L($"Lecture du niveau {level}...");
         // A new reader for each level: it keeps the models it read, those of the previous level are let go.
-        var reader = new Mh2ModelReader(files);
+        var reader = new Mh2ModelReader(files) { OnlyShownVersion = true };
         var built = Mh2Level.Build(files, level, reader);
         foreach (string error in built.Errors)
             Diagnostics.ErrorLog.Add(GameName, error);
