@@ -116,6 +116,7 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
                 PathTestDrive.Halt.OnlyBack => L($"Arrêté au nœud {where} : le seul lien repart en arrière (cul-de-sac)."),
                 PathTestDrive.Halt.Unloaded => L($"Arrêté au nœud {where} : la suite est dans une zone de nœuds non chargée."),
                 PathTestDrive.Halt.NodeGone => L($"Arrêté : le nœud {where} a été supprimé ou renuméroté."),
+                PathTestDrive.Halt.SwitchedOff => L($"Arrêté au nœud {where} : la suite n'a que des nœuds désactivés (ruelles, parkings), que le trafic ne prend pas."),
                 _ => L($"En route : {test.Passed} nœud(s) passé(s)."),
             };
             if (test.Stopped == PathTestDrive.Halt.None)

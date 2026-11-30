@@ -17,14 +17,27 @@ internal sealed class PathTestDrive : IDisposable
     private const float WalkSpeed = 1.5f;
     // Metres per second for the node speeds slow, normal, fast, very fast.
     private static readonly float[] Speeds = [8f, 13f, 19f, 26f];
-    private const float LaneOffset = 2.5f;
-    private const int MaxTrail = 400;
+    // Lane widths of the game (normal, narrow road).
+    private const float LaneWidth = 5.4f;
+    private const float NarrowLaneWidth = 4f;
+    private const float Acceleration = 4f;
+    private const float Braking = 6f;
+    private const int MaxTrail = 600;
 
-    public enum Halt { None, DeadEnd, OnlyBack, Unloaded, NodeGone }
+    public enum Halt { None, DeadEnd, OnlyBack, Unloaded, NodeGone, SwitchedOff }
 
     private PathNetwork? _network;
-    private PathNode? _from, _to, _previous;
-    private float _along;
+    private int _revision;
+    private Leg? _previousLeg, _leg;
+    // The legs already picked after the current one, enough to brake in time; _pending says why none follows the last.
+    private readonly List<Leg> _ahead = [];
+    private Halt _pending;
+    private const float LookAhead = 80f;
+    // Sideways grip for the speed in a turn (m/s²).
+    private const float Grip = 5f;
+    private int _lane;
+    private float _along, _speed;
+    private bool _placed;
     private readonly Random _random = new();
     private readonly List<Vector3> _trail = [];
     private PreviewModel? _model;
@@ -61,21 +74,32 @@ internal sealed class PathTestDrive : IDisposable
     public void Start(PathNetwork network, PathNode node)
     {
         _network = network;
+        _revision = network.Revision;
         StartNode = node;
-        _previous = null;
-        _from = node;
-        _to = null;
+        _previousLeg = _leg = null;
+        _ahead.Clear();
         _along = 0f;
+        _speed = 0f;
+        _placed = false;
         _trail.Clear();
-        _trail.Add(node.Position);
         Passed = 0;
         Stopped = Halt.None;
         StoppedAt = null;
         IsWalker = node.IsPedestrian;
         Position = node.Position;
-        _to = Next(node, null);
-        if (_to is not null)
-            _rotation = Facing(node.Position, _to.Position);
+        // A lane at random, kept as long as the road has it.
+        _lane = _random.Next(8);
+        var (leg, why) = Choose(node, null);
+        if (leg is null)
+        {
+            Stopped = why;
+            StoppedAt = node;
+            World = Matrix4x4.CreateTranslation(node.Position);
+            return;
+        }
+        _leg = leg;
+        FillAhead();
+        Place(0f);
     }
 
     public void Stop()
@@ -83,7 +107,8 @@ internal sealed class PathTestDrive : IDisposable
         _network = null;
         Following = false;
         StartNode = null;
-        _from = _to = _previous = null;
+        _previousLeg = _leg = null;
+        _ahead.Clear();
         _trail.Clear();
         Stopped = Halt.None;
         StoppedAt = null;
@@ -145,97 +170,268 @@ internal sealed class PathTestDrive : IDisposable
         _followedLook = new Vector2(camera.Yaw, camera.Pitch);
     }
 
-    // Moves on by that time along the links.
+    // Moves on by that time along the legs, speeding up, slowing down in the turns and before a stop.
     public void Advance(float seconds)
     {
-        if (Stopped == Halt.None && _from is { } from && _to is { } to)
+        if (_network is { } network && network.Revision != _revision)
         {
-            float speed = IsWalker ? WalkSpeed : Speeds[Math.Clamp(from.Values.Speed, 0, 3)];
-            float step = speed * Math.Clamp(seconds, 0f, 0.1f);
-            while (step > 0f && Stopped == Halt.None && _from is { } a && _to is { } b)
+            // Links changed meanwhile: the next way is picked again.
+            _revision = network.Revision;
+            _ahead.Clear();
+            if (Stopped == Halt.None)
+                FillAhead();
+        }
+        float dt = Math.Clamp(seconds, 0f, 0.1f);
+        if (Stopped == Halt.None && _leg is { } first)
+        {
+            _speed = IsWalker ? WalkSpeed : MoveToward(_speed, WantedSpeed(first), dt);
+            // In a corner the curve is longer or shorter than the node line: the same speed along the curve.
+            float step = _speed * dt * CornerStretch();
+            while (step > 0f && Stopped == Halt.None && _leg is { } leg)
             {
-                float length = Vector3.Distance(a.Position, b.Position);
-                if (_along + step < length)
+                if (_along + step < leg.Length)
                 {
                     _along += step;
                     break;
                 }
-                step -= length - _along;
-                _along = 0f;
+                step -= leg.Length - _along;
                 Passed++;
-                AddTrail(b.Position);
-                _previous = a;
-                _from = b;
-                _to = Next(b, a);
+                if (_next is not { } next)
+                {
+                    _along = leg.Length;
+                    Stopped = _pending;
+                    StoppedAt = leg.To;
+                    break;
+                }
+                _along = 0f;
+                _previousLeg = leg;
+                _leg = next;
+                _ahead.RemoveAt(0);
+                FillAhead();
             }
         }
-        Place(seconds);
+        Place(dt);
     }
 
-    // The node to go to from node (coming from previous): a link whose lanes go that way (any link on foot), not back
-    // where it came from, at random; null when there is none (Stopped says why).
-    private PathNode? Next(PathNode node, PathNode? previous)
+    private Leg? _next => _ahead.Count > 0 ? _ahead[0] : null;
+
+    // Picks the way on until LookAhead metres past the current leg, or until no link leads on.
+    private void FillAhead()
+    {
+        if (_leg is not { } leg)
+            return;
+        float length = _ahead.Sum(l => l.Length);
+        var last = _ahead.Count > 0 ? _ahead[^1] : leg;
+        _pending = Halt.None;
+        while (length < LookAhead)
+        {
+            var (next, why) = Choose(last.To, last);
+            if (next is null)
+            {
+                _pending = why;
+                return;
+            }
+            _ahead.Add(next);
+            length += next.Length;
+            last = next;
+        }
+    }
+
+    // A leg: from a node to the next, with the side offset of the lane taken (metres to the right of the way).
+    private sealed record Leg(PathNode From, PathNode To, float Offset)
+    {
+        public float Length { get; } = MathF.Max(Vector3.Distance(From.Position, To.Position), 0.01f);
+        public Vector3 Direction => Vector3.Normalize(To.Position - From.Position + new Vector3(0f, 0f, 1e-6f));
+        public Vector3 Right
+        {
+            get
+            {
+                var d = To.Position - From.Position;
+                var side = new Vector3(d.Y, -d.X, 0f);
+                return side.LengthSquared() > 1e-8f ? Vector3.Normalize(side) : Vector3.UnitX;
+            }
+        }
+    }
+
+    // The way on from node (reached by the leg "from", null at the start), the way the game's traffic picks it: by a
+    // link whose lanes go that way (any link on foot), not a lane change (shortcut), not back nor in a hairpin, and not
+    // into nodes switched off by default (alleys, car parks) unless it already drives on them; at random among the rest.
+    private (Leg? Leg, Halt Why) Choose(PathNode node, Leg? from)
     {
         if (_network is not { } network)
-            return null;
+            return (null, Halt.NodeGone);
         if (network.GetArea(node.Id.AreaId) is not { } area || network.GetNode(node.Id) != node)
-            return StopAt(Halt.NodeGone, node);
-        var ways = new List<PathNode>();
-        bool back = false, unloaded = false;
+            return (null, Halt.NodeGone);
+        var ways = new List<(PathLink Link, PathNode Target)>();
+        bool back = false, unloaded = false, switchedOff = false;
         foreach (var link in area.LinksOf(node))
         {
-            if (!IsWalker && link.LanesForward == 0)
+            if (!IsWalker && (link.LanesForward == 0 || link.IsShortcut))
                 continue;
             if (network.GetNode(link.Target) is not { } target)
             {
                 unloaded = true;
                 continue;
             }
-            if (target == previous)
+            if (target == from?.From || (!IsWalker && from is not null && IsHairpin(from, node, target)))
             {
                 back = true;
                 continue;
             }
-            ways.Add(target);
+            if (!IsWalker && target.IsSwitchedOff && !node.IsSwitchedOff)
+            {
+                switchedOff = true;
+                continue;
+            }
+            ways.Add((link, target));
         }
-        if (ways.Count > 0)
-            return ways[_random.Next(ways.Count)];
-        return StopAt(unloaded ? Halt.Unloaded : back ? Halt.OnlyBack : Halt.DeadEnd, node);
+        if (ways.Count == 0)
+            return (null, unloaded ? Halt.Unloaded : switchedOff ? Halt.SwitchedOff : back ? Halt.OnlyBack : Halt.DeadEnd);
+        var (chosen, to) = ways[_random.Next(ways.Count)];
+        if (!IsWalker && chosen.LanesForward > 0)
+            _lane = Math.Min(_lane, chosen.LanesForward - 1);
+        return (new Leg(node, to, IsWalker ? 0f : LaneCentre(chosen, _lane)), Halt.None);
     }
 
-    private PathNode? StopAt(Halt why, PathNode node)
+    // Sharper than 120°: the link of the other way of a divided road, or a U-turn through the central reservation.
+    private static bool IsHairpin(Leg from, PathNode node, PathNode target)
     {
-        Stopped = why;
-        StoppedAt = node;
-        return null;
+        var a = from.Direction with { Z = 0f };
+        var b = (target.Position - node.Position) with { Z = 0f };
+        if (a.LengthSquared() < 1e-6f || b.LengthSquared() < 1e-6f)
+            return false;
+        return Vector3.Dot(Vector3.Normalize(a), Vector3.Normalize(b)) < -0.5f;
     }
+
+    // Distance from the node line to the middle of the lane, to the right: lanes of a one-way link spread around the
+    // line, those of a two-way link start past half the central reservation; a single track keeps to the middle.
+    public static float LaneCentre(PathLink link, int lane)
+    {
+        float width = link.IsNarrowRoad ? NarrowLaneWidth : LaneWidth;
+        lane = Math.Clamp(lane, 0, Math.Max(link.LanesForward - 1, 0));
+        if (link.LanesBackward == 0)
+            return (lane - (link.LanesForward - 1) * 0.5f) * width;
+        if (link.IsSingleTrack)
+            return 0f;
+        return link.CentreWidth * 0.5f + (lane + 0.5f) * width;
+    }
+
+    // The speed of the node, low enough for the turns ahead (braking in time) and down to a crawl at the stop.
+    private float WantedSpeed(Leg leg)
+    {
+        float speed = Speeds[Math.Clamp(leg.From.Values.Speed, 0, 3)];
+        if (_previousLeg is { } previous && _along < CornerRadius(previous, leg))
+            speed = MathF.Min(speed, CornerSpeed(previous, leg));
+        float distance = leg.Length - _along;
+        var from = leg;
+        foreach (var next in _ahead)
+        {
+            float r = CornerRadius(from, next);
+            float corner = MathF.Min(CornerSpeed(from, next), Speeds[Math.Clamp(next.From.Values.Speed, 0, 3)]);
+            speed = MathF.Min(speed, MathF.Sqrt(corner * corner + 2f * Braking * MathF.Max(0f, distance - r)));
+            distance += next.Length;
+            from = next;
+        }
+        if (_pending != Halt.None)
+            speed = MathF.Min(speed, MathF.Max(1.5f, MathF.Sqrt(2f * Braking * distance)));
+        return speed;
+    }
+
+    // Fastest through the corner from a to b: the turn over its curve gives its radius, the grip the speed.
+    private float CornerSpeed(Leg a, Leg b)
+    {
+        var u = new Vector2(a.Direction.X, a.Direction.Y);
+        var v = new Vector2(b.Direction.X, b.Direction.Y);
+        if (u.LengthSquared() < 1e-6f || v.LengthSquared() < 1e-6f)
+            return float.MaxValue;
+        float half = MathF.Acos(Math.Clamp(Vector2.Dot(Vector2.Normalize(u), Vector2.Normalize(v)), -1f, 1f)) * 0.5f;
+        if (half < 0.01f)
+            return float.MaxValue;
+        float radius = CornerRadius(a, b) / MathF.Tan(half);
+        return MathF.Max(3f, MathF.Sqrt(Grip * radius));
+    }
+
+    private static float MoveToward(float speed, float wanted, float dt) =>
+        speed < wanted ? MathF.Min(wanted, speed + Acceleration * dt) : MathF.Max(wanted, speed - Braking * dt);
+
+    private float CornerRadius(Leg a, Leg b) => MathF.Min(IsWalker ? 1.5f : 9f, MathF.Min(a.Length, b.Length) * 0.5f);
 
     private void AddTrail(Vector3 point)
     {
+        if (_trail.Count > 0 && Vector3.DistanceSquared(_trail[^1], point) < 4f)
+            return;
         _trail.Add(point);
         if (_trail.Count > MaxTrail)
             _trail.RemoveAt(0);
     }
 
-    private void Place(float seconds)
+    // On its lane along the leg, rounding the corners from one lane line to the next (a curve that starts and ends
+    // along both), turned along the way.
+    private void Place(float dt)
     {
-        if (_from is not { } from)
+        if (_leg is not { } leg)
             return;
-        var position = from.Position;
-        if (_to is { } to)
+        var (position, tangent) = PointOn(leg, _along);
+        if (_next is { } next && leg.Length - _along < CornerRadius(leg, next))
         {
-            float length = Vector3.Distance(from.Position, to.Position);
-            position = Vector3.Lerp(from.Position, to.Position, length > 0.01f ? _along / length : 0f);
-            var turn = Facing(from.Position, to.Position);
-            _rotation = Quaternion.Slerp(_rotation, turn, Math.Clamp(seconds * 6f, 0f, 1f));
-            // On the right-hand side of a road that has lanes both ways.
-            if (!IsWalker && _network?.GetArea(from.Id.AreaId)?.LinksOf(from).FirstOrDefault(l => l.Target == to.Id) is { LanesBackward: > 0 })
-                position += Vector3.Transform(Vector3.UnitX, turn) * LaneOffset;
+            float r = CornerRadius(leg, next);
+            (position, tangent) = Corner(leg, next, r, (_along - (leg.Length - r)) / (2f * r));
+        }
+        else if (_previousLeg is { } previous && _along < CornerRadius(previous, leg))
+        {
+            float r = CornerRadius(previous, leg);
+            (position, tangent) = Corner(previous, leg, r, 0.5f + _along / (2f * r));
         }
         Position = position;
+        AddTrail(position);
+        var turn = Facing(Vector3.Zero, tangent);
+        _rotation = _placed ? Quaternion.Slerp(_rotation, turn, Math.Clamp(dt * 12f, 0f, 1f)) : turn;
+        _placed = true;
         // Wheels or feet on the node's height.
         float lift = _model?.Model is not null ? -_model.BoundsMin.Z : IsWalker ? 1f : 0.7f;
         World = Matrix4x4.CreateFromQuaternion(_rotation) * Matrix4x4.CreateTranslation(position + new Vector3(0f, 0f, lift));
+    }
+
+    private static (Vector3 Point, Vector3 Tangent) PointOn(Leg leg, float along) =>
+        (leg.From.Position + leg.Direction * along + leg.Right * leg.Offset, leg.Direction);
+
+    // The curve from r before the node on leg a to r after it on leg b, at t (0 to 1): leaves and joins both lane
+    // lines along them, also when only the lane moves aside.
+    private static (Vector3 Point, Vector3 Tangent) Corner(Leg a, Leg b, float r, float t)
+    {
+        var start = PointOn(a, a.Length - r).Point;
+        var end = PointOn(b, r).Point;
+        float handle = Vector3.Distance(start, end) / 3f;
+        var c1 = start + a.Direction * handle;
+        var c2 = end - b.Direction * handle;
+        t = Math.Clamp(t, 0f, 1f);
+        float s = 1f - t;
+        var point = s * s * s * start + 3f * s * s * t * c1 + 3f * s * t * t * c2 + t * t * t * end;
+        var tangent = 3f * s * s * (c1 - start) + 6f * s * t * (c2 - c1) + 3f * t * t * (end - c2);
+        return (point, tangent.LengthSquared() > 1e-8f ? tangent : b.Direction);
+    }
+
+    // Node line covered for one metre along the curve of the corner it is in (1 out of the corners).
+    private float CornerStretch()
+    {
+        if (_leg is not { } leg)
+            return 1f;
+        Leg a, b;
+        if (_next is { } next && leg.Length - _along < CornerRadius(leg, next))
+            (a, b) = (leg, next);
+        else if (_previousLeg is { } previous && _along < CornerRadius(previous, leg))
+            (a, b) = (previous, leg);
+        else
+            return 1f;
+        float r = CornerRadius(a, b), length = 0f;
+        var last = Corner(a, b, r, 0f).Point;
+        for (int i = 1; i <= 8; i++)
+        {
+            var point = Corner(a, b, r, i / 8f).Point;
+            length += Vector3.Distance(last, point);
+            last = point;
+        }
+        return length > 0.01f ? Math.Clamp(2f * r / length, 0.2f, 2f) : 1f;
     }
 
     // Turned so that its front (+Y) looks from a to b, level.

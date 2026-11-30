@@ -1254,6 +1254,7 @@ public static partial class English
             "Number of lanes from this node to the other (there) and from the other to this one (back), 0 to 7.\nThe link the other way is set the same (swapped). Undo with Ctrl+Z."),
         ("Supprimer le nœud {0}:{1}", "Delete node {0}:{1}"),
         ("Arrêté : le nœud {0} a été supprimé ou renuméroté.", "Stopped: node {0} was deleted or renumbered."),
+        ("Arrêté au nœud {0} : la suite n'a que des nœuds désactivés (ruelles, parkings), que le trafic ne prend pas.", "Stopped at node {0}: the way on only has switched-off nodes (alleys, car parks), which traffic does not take."),
         ("Arrêté au nœud {0} : aucun lien ne continue (cul-de-sac, ou lien sans voie dans ce sens).", "Stopped at node {0}: no link goes on (dead end, or a link without a lane this way)."),
         ("Arrêté au nœud {0} : la suite est dans une zone de nœuds non chargée.", "Stopped at node {0}: the way on is in an area of nodes that is not loaded."),
         ("Arrêté au nœud {0} : le seul lien repart en arrière (cul-de-sac).", "Stopped at node {0}: the only link goes back (dead end)."),
