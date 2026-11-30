@@ -143,6 +143,10 @@ public sealed class AppSettings
     // also what is off screen. Needs the HDR rendering.
     public bool RayTracedReflections { get; set; }
 
+    // Vehicles of the road node test and the model viewer with their clear coat, chrome and glass mirroring what is
+    // around (the reflections of the screen and the ray tracing when on, else the sky).
+    public bool VehicleFinish { get; set; } = true;
+
     // The sea's surface moves with the waves of the game's water file (otherwise flat, only its look follows them).
     public bool WaterWaves { get; set; }
 
@@ -319,6 +323,7 @@ public sealed class AppSettings
         (ShowSky, TimeOfDay, Fog, FogDistance) = (d.ShowSky, d.TimeOfDay, d.Fog, d.FogDistance);
         (Shadows, ShadowDistance, Anisotropy, ViewDistanceMultiplier) = (d.Shadows, d.ShadowDistance, d.Anisotropy, d.ViewDistanceMultiplier);
         (WaterReflections, WaterWaves, RayTracedReflections) = (d.WaterReflections, d.WaterWaves, d.RayTracedReflections);
+        VehicleFinish = d.VehicleFinish;
         (HdrRendering, Exposure, RenderScale, Sharpness, ShadowResolution) = (d.HdrRendering, d.Exposure, d.RenderScale, d.Sharpness, d.ShadowResolution);
         (Antialiasing, AmbientOcclusion, OcclusionStrength) = (d.Antialiasing, d.AmbientOcclusion, d.OcclusionStrength);
         (Bloom, BloomStrength, SurfaceDetail) = (d.Bloom, d.BloomStrength, d.SurfaceDetail);

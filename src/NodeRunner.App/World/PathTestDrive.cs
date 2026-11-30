@@ -464,20 +464,20 @@ internal sealed class PathTestDrive : IDisposable
         }
     }
 
-    // The car or walker, with the scene's models.
-    public void DrawModel(ModelRenderer renderer, Matrix4x4 viewProjection)
+    // The car or walker, with the scene's models: its solid parts or its see-through ones (glass). finish: the car
+    // with its clear coat, chrome and glass mirroring what is around.
+    public void DrawModel(ModelRenderer renderer, Matrix4x4 viewProjection, ModelPass pass, bool finish)
     {
         if (!IsActive || _model?.Model is not { } model)
             return;
         bool posed = IsWalker && ScenarioClips.Pose(_model.Data, _walk, 0f, ref _pose);
-        foreach (var pass in (ReadOnlySpan<ModelPass>)[ModelPass.Solid, ModelPass.Translucent])
-        {
-            renderer.Begin(pass);
-            renderer.VehiclePaint = _paint;
-            renderer.BonePose = posed ? _pose : null;
-            renderer.Draw(model, World, viewProjection, Vector3.One);
-        }
+        renderer.Begin(pass);
+        renderer.VehiclePaint = _paint;
+        renderer.VehicleFinishes = finish && !IsWalker;
+        renderer.BonePose = posed ? _pose : null;
+        renderer.Draw(model, World, viewProjection, Vector3.One);
         renderer.VehiclePaint = null;
+        renderer.VehicleFinishes = false;
         renderer.BonePose = null;
     }
 

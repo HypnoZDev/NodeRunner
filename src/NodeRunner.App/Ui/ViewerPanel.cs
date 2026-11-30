@@ -931,6 +931,13 @@ internal sealed unsafe partial class ViewerPanel(AppState state)
         if (Widgets.IconButton(Icons.Rotate, "viewer_spin", WithKey(L("Rotation automatique (vitrine)"), Input.KeyAction.ViewerSpin), active: Viewer.AutoRotate))
             Viewer.AutoRotate = !Viewer.AutoRotate;
         ImGui.SameLine(0, 2);
+        if (Widgets.IconButton(Icons.Car, "viewer_finish", L("Carrosserie réaliste : vernis, chrome et vitres qui reflètent le studio (aussi pour la voiture du test des nœuds de route)"), active: state.Settings.VehicleFinish))
+        {
+            state.Settings.VehicleFinish = !state.Settings.VehicleFinish;
+            state.SaveSettings();
+        }
+        Viewer.VehicleFinish = state.Settings.VehicleFinish;
+        ImGui.SameLine(0, 2);
         if (Widgets.IconButton(Icons.Sun, "viewer_light", L("Lumière : réglages"), active: !Viewer.LightFollowsCamera))
             ImGui.OpenPopup("##viewer_light_popup");
         DrawLightPopup();

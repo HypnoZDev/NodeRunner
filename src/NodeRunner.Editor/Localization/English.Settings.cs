@@ -277,5 +277,8 @@ public static partial class English
             "Needs HDR rendering and realistic water."),
         ("{0} modèles prêts, {1} en attente, {2} Mo",
             "{0} models ready, {1} waiting, {2} MB"),
+        ("Carrosserie réaliste", "Realistic car body"),
+        ("La voiture du test des nœuds de route et les véhicules de la Visionneuse ont un vernis, du chrome et des vitres qui reflètent ce qui les entoure, comme dans le jeu. Avec les qualités Haute et Ultra, la carrosserie reflète les bâtiments à l'écran (et hors de l'écran avec le ray tracing) ; sinon seulement le ciel. Sans : peinture mate, plus rapide.",
+            "The road node test car and the vehicles of the Viewer get a clear coat, chrome and glass mirroring what is around them, as in the game. With the High and Ultra qualities, the body mirrors the buildings on screen (and off screen with ray tracing); otherwise only the sky. Without: matte paint, faster."),
     ];
 }

@@ -139,6 +139,32 @@ public sealed class ModelMesh
         "ped_wrinkle_cloth_enveff", "ped_wrinkle_cs", "ped_wrinkle_enveff",
     }.Select(Joaat.Hash).ToHashSet();
 
+    // Vehicle surface given by the shader (paint under a clear coat, chrome, glass), None for anything else.
+    public VehicleSurface VehicleSurface => VehicleSurfaces.GetValueOrDefault(ShaderHash);
+
+    private static readonly Dictionary<uint, VehicleSurface> VehicleSurfaces = BuildVehicleSurfaces();
+
+    private static Dictionary<uint, VehicleSurface> BuildVehicleSurfaces()
+    {
+        var finishes = new Dictionary<uint, VehicleSurface>();
+        void Add(VehicleSurface finish, params string[] names)
+        {
+            foreach (var name in names)
+            {
+                finishes[Joaat.Hash(name)] = finish;
+                finishes[Joaat.Hash("gta_" + name)] = finish; // GTA IV's names.
+            }
+        }
+        Add(VehicleSurface.Paint, "vehicle_paint1", "vehicle_paint1_enveff", "vehicle_paint2", "vehicle_paint2_enveff", "vehicle_paint3",
+            "vehicle_paint3_enveff", "vehicle_paint3_lvr", "vehicle_paint4", "vehicle_paint4_emissive", "vehicle_paint4_enveff",
+            "vehicle_paint5_enveff", "vehicle_paint6", "vehicle_paint6_enveff", "vehicle_paint7", "vehicle_paint7_enveff",
+            "vehicle_paint8", "vehicle_paint9", "vehicle_rims1", "vehicle_rims2", "vehicle_lights", "vehicle_lightsemissive",
+            "vehicle_lightsemissive_siren", "vehicle_badges");
+        Add(VehicleSurface.Chrome, "vehicle_chrome");
+        Add(VehicleSurface.Glass, "vehicle_vehglass");
+        return finishes;
+    }
+
     // Every texture of the shader, by parameter name hash (DiffuseSampler, BumpSampler...).
     public IReadOnlyDictionary<uint, string> ShaderTextures { get; init; } = EmptyTextures;
 
@@ -234,6 +260,19 @@ public enum TerrainBlendMode
     // DetailScale) weighed by the red, green and blue of two masks (MaskName, then LayerNames 5, read with
     // MaskTexCoords). Over them, the cliff texture (LayerNames 6, read with TexCoords) by the weight Weights.x.
     SixLayers,
+}
+
+// How a vehicle's surface mirrors what is around it (decided by its shader in the game files).
+public enum VehicleSurface
+{
+    None,
+
+    // Paint under a clear coat: sharp reflections and highlights over the colour.
+    Paint,
+
+    Chrome,
+
+    Glass,
 }
 
 // Whether a mesh gives off its own light (decided by its shader in the game files).

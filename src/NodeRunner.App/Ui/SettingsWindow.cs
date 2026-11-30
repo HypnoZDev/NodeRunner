@@ -231,6 +231,14 @@ internal sealed class SettingsWindow(AppState state, Action browseGameFolder, Ac
                 else if (settings.RayTracedReflections && state.RayTracingInfo?.Invoke() is var (ready, waiting, rayBytes))
                     ImGui.TextDisabled(L($"{ready} modèles prêts, {waiting} en attente, {rayBytes >> 20} Mo"));
 
+                Widgets.Property(L("Carrosserie réaliste"), L("La voiture du test des nœuds de route et les véhicules de la Visionneuse ont un vernis, du chrome et des vitres qui reflètent ce qui les entoure, comme dans le jeu. Avec les qualités Haute et Ultra, la carrosserie reflète les bâtiments à l'écran (et hors de l'écran avec le ray tracing) ; sinon seulement le ciel. Sans : peinture mate, plus rapide."));
+                bool vehicleFinish = settings.VehicleFinish;
+                if (ImGui.Checkbox("##vehicle_finish", ref vehicleFinish))
+                {
+                    settings.VehicleFinish = vehicleFinish;
+                    state.SaveSettings();
+                }
+
                 Widgets.Property(L("Vagues en 3D"), L("La surface de la mer bouge avec les vagues, comme dans le jeu : houle du large, mer calme dans les ports et marinas, vagues qui roulent vers les plages et écume (zones du fichier water.xml du jeu). Sans : surface plate, seul son aspect suit les vagues."));
                 bool waves = settings.WaterWaves;
                 if (ImGui.Checkbox("##water_waves", ref waves))

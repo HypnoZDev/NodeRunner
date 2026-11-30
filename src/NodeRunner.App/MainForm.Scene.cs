@@ -202,7 +202,12 @@ internal sealed unsafe partial class MainForm
         // The map's lamps at night: their light on the solid surfaces, then their glows.
         float nightLights = NightLightStrength(image, imageOptions, lighting, modelsEnabled);
         // Wet ground mirroring the buildings and lamps on screen (with the effects of the high qualities).
-        bool wetReflections = image is not null && imageOptions.Hdr && lighting.Wetness > 0f && modelsEnabled && !_graphics!.IsSoftware;
+        // The test car's clear coat and chrome mirror them too (and the ray tracing's buildings); on the lower qualities they
+        // mirror only the sky.
+        bool carFinish = settings.VehicleFinish && _state.PathTest.IsActive;
+        bool wetReflections = image is not null && imageOptions.Hdr && (lighting.Wetness > 0f || carFinish) && modelsEnabled && !_graphics!.IsSoftware;
+        // The car or walker testing the road nodes: its solid parts with the map's, before the reflections.
+        _state.PathTest.Update(_state.World, _modelRenderer, ImGuiNET.ImGui.GetIO().DeltaTime);
         if (occlusion || nightLights > 0f || wetReflections)
         {
             image!.Bind(normals: true);
@@ -211,6 +216,7 @@ internal sealed unsafe partial class MainForm
         void PlayerAndWater()
         {
             _state.Play.Draw(_modelRenderer, sceneViewProjection);
+            _state.PathTest.DrawModel(_modelRenderer, sceneViewProjection, ModelPass.Solid, carFinish);
             if (occlusion || nightLights > 0f || wetReflections)
             {
                 _modelRenderer.NormalsOutput = false;
@@ -261,9 +267,8 @@ internal sealed unsafe partial class MainForm
         _state.Recordings.Update(_state.World, _modelRenderer, lines);
         _state.Recordings.DrawModels(_modelRenderer, sceneViewProjection);
 
-        // The car or walker testing the road nodes.
-        _state.PathTest.Update(_state.World, _modelRenderer, ImGuiNET.ImGui.GetIO().DeltaTime);
-        _state.PathTest.DrawModel(_modelRenderer, sceneViewProjection);
+        // Its glass.
+        _state.PathTest.DrawModel(_modelRenderer, sceneViewProjection, ModelPass.Translucent, carFinish);
 
         // The object about to be placed, under the mouse.
         if (!_state.Play.IsActive)

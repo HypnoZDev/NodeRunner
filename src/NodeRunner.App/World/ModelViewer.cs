@@ -73,6 +73,9 @@ internal sealed class ModelViewer : IDisposable
     public bool ShowBounds { get; set; }
     public bool ShowGround { get; set; } = true;
     public bool AutoRotate { get; set; }
+
+    // Vehicles with their clear coat, chrome and glass mirroring a photo studio.
+    public bool VehicleFinish { get; set; } = true;
     public int Background { get; set; }
 
     // Light: turns with the camera (always lights the side seen), or fixed at LightAngle around the model.
@@ -272,6 +275,8 @@ internal sealed class ModelViewer : IDisposable
         renderer.Lighting = SceneLighting.Studio(light, _camera.Forward, _camera.Right) with { ClassicAmbient = ClassicAmbient };
         renderer.CameraPosition = _camera.Position;
         renderer.VehiclePaint = PaintColors;
+        renderer.VehicleFinishes = VehicleFinish;
+        renderer.StudioSurroundings = true;
         renderer.HiddenMeshes = HiddenMeshes.Count > 0 && !ShowsLod ? HiddenMeshes : null;
         renderer.HighlightedMesh = HighlightedMesh;
         renderer.BonePose = BonePose;
@@ -309,6 +314,8 @@ internal sealed class ModelViewer : IDisposable
             renderer.Wireframe = false;
             renderer.Untextured = false;
             renderer.VehiclePaint = null;
+            renderer.VehicleFinishes = false;
+            renderer.StudioSurroundings = false;
             renderer.HiddenMeshes = null;
             renderer.HighlightedMesh = -1;
             renderer.BonePose = null;

@@ -59,6 +59,8 @@ cbuffer Object : register(b2)
     float4 Surface;    // x = 1 with a normal map (NormalTexture), y with a specular map (SpecularTexture): 1 for a
                        // character, 2 for anything else (also mirrors the sky), z: how bright its highlights are, w: how
                        // tight.
+    float4 Finish;     // Vehicles (VehicleSurface): x = 1 paint under a clear coat, 2 chrome, 3 glass; y = 1: mirrors a
+                       // photo studio instead of the sky (model viewers).
 };
 Texture2D ColorTexture : register(t0);
 Texture2D Layer1 : register(t1);
@@ -222,6 +224,56 @@ float3 MirroredSky(float3 mirrored)
         : lerp(FogColor.rgb, GroundAmbient.rgb * 0.5f, saturate(-mirrored.z * 4.0f));
 }
 
+// What a vehicle mirrors along a direction: the sky, or in the viewers a photo studio (dark walls, a grey floor, a long
+// soft light overhead, a light strip at eye level and the key light's softbox), the lines a car body is shown with.
+float3 Surroundings(float3 r)
+{
+    if (Finish.y < 0.5f)
+        return MirroredSky(r);
+    float3 room = lerp(float3(0.03f, 0.03f, 0.035f), float3(0.2f, 0.21f, 0.23f), saturate(r.z * 0.8f + 0.4f));
+    float overhead = smoothstep(0.5f, 0.68f, r.z);
+    float strip = saturate(1.0f - abs(r.z - 0.16f) / 0.07f);
+    float key = smoothstep(0.86f, 0.95f, dot(r, LightDirection.xyz));
+    return room + float3(1.3f, 1.3f, 1.35f) * overhead + float3(0.9f, 0.92f, 0.95f) * (strip * strip) + SunColor.rgb * (1.8f * key);
+}
+
+// Vehicles (Finish.x): what the clear coat over the paint, the chrome or the glass add to the lit colour: the mirrored
+// surroundings (more seen side-on), sharp highlights of the sun, a wider shine of the metal flakes in the paint's colour.
+// Sets how much the pixel mirrors (WetReflect: the reflections of the screen and the ray tracing are laid over it) and
+// how opaque glass becomes where it mirrors.
+float3 Finished(float3 lit, float3 n, float3 geometric, float3 toCamera, float sun, float open, inout float alpha)
+{
+    // The coat is smooth: the relief of the normal map shows little through it.
+    float3 coat = normalize(lerp(n, geometric, 0.75f));
+    float front = saturate(dot(coat, toCamera));
+    float facing = 1.0f - front;
+    float facing5 = facing * facing * facing * facing * facing;
+    float3 around = Surroundings(reflect(-toCamera, coat)) * open;
+    float3 halfway = normalize(LightDirection.xyz + toCamera);
+    float nh = saturate(dot(coat, halfway));
+    float3 sunLight = SunColor.rgb * (sun > 0.0f ? sun / max(saturate(dot(n, LightDirection.xyz)), 0.05f) : 0.0f)
+        * saturate(dot(coat, LightDirection.xyz) * 4.0f);
+    float glint = pow(nh, 900.0f) * 9.0f + pow(nh, 120.0f) * 0.6f;
+    if (Finish.x < 1.5f)
+    {
+        float fresnel = 0.05f + 0.95f * facing5;
+        WetReflect = max(WetReflect, fresnel * 0.9f * open);
+        float3 flakes = SurfaceColor * pow(nh, 24.0f) * 0.35f;
+        return lit * (1.0f - fresnel * 0.6f) + around * fresnel + sunLight * (glint + flakes);
+    }
+    if (Finish.x < 2.5f)
+    {
+        // Chrome: a mirror tinted by its texture, hardly lit itself.
+        float3 metal = lerp(0.55f, 1.0f, SurfaceColor);
+        float fresnel = 0.75f + 0.25f * facing5;
+        WetReflect = max(WetReflect, fresnel * open);
+        return lit * 0.2f + around * metal * fresnel + sunLight * metal * glint;
+    }
+    float fresnel = 0.06f + 0.94f * facing5;
+    alpha = lerp(alpha, 1.0f, fresnel * 0.85f);
+    return lit + (around * fresnel + sunLight * glint) / max(alpha, 0.05f);
+}
+
 float Hash(float2 p)
 {
     float3 p3 = frac(p.xyx * 0.1031f);
@@ -381,13 +433,18 @@ float4 Shade(PS_INPUT input, float4 color)
         }
         // Other surfaces mirror the sky, more when seen side-on (Fresnel), as much as their shine; less in nooks and
         // indoors (where the light around is darker than the sky's).
-        if (Surface.y > 1.5f)
+        if (Surface.y > 1.5f && Finish.x < 0.5f)
         {
             float facing = 1.0f - saturate(dot(n, toCamera));
             float fresnel = 0.04f + 0.96f * facing * facing * facing * facing * facing;
             float open = saturate(dot(ambient, 1.0f) / max(dot(lerp(GroundAmbient.rgb, SkyAmbient.rgb, sky), 1.0f), 0.0001f));
             lit += MirroredSky(reflect(-toCamera, n)) * (fresnel * s.r * saturate(Surface.z) * 0.45f * open);
         }
+    }
+    if (Finish.x > 0.5f)
+    {
+        float open = saturate(dot(ambient, 1.0f) / max(dot(lerp(GroundAmbient.rgb, SkyAmbient.rgb, sky), 1.0f), 0.0001f));
+        lit = Finished(lit, n, geometric, toCamera, sun, open, color.a);
     }
     if (wet > 0.0f)
     {
@@ -408,7 +465,7 @@ float4 Shade(PS_INPUT input, float4 color)
         float facing = 1.0f - saturate(front);
         float fresnel = lerp(0.03f, 0.06f, puddle) + 0.9f * facing * facing * facing * facing * facing;
         float open = Emission.y > 0.5f ? saturate(dot(input.color.rgb, 0.667f)) : 1.0f;
-        WetReflect = fresnel * lerp(wet * 0.8f, 1.0f, puddle) * open;
+        WetReflect = max(WetReflect, fresnel * lerp(wet * 0.8f, 1.0f, puddle) * open);
         lit = lerp(lit, MirroredSky(reflect(-toCamera, w)), WetReflect);
         ShadedNormal = w;
         lit += SkyTop.rgb * (crests * 0.25f * open);
@@ -642,6 +699,7 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
         public Vector4 Emission;
         public Vector4 Terrain;
         public Vector4 Surface;
+        public Vector4 Finish;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -710,6 +768,11 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
 
     // Colours of the vehicle being drawn, by VehiclePaintSlot (null: parts keep their texture colour).
     public Vector3[]? VehiclePaint { get; set; }
+
+    // Vehicles drawn with their clear coat, chrome and glass (VehicleSurface); StudioSurroundings: they mirror a photo
+    // studio instead of the sky.
+    public bool VehicleFinishes { get; set; }
+    public bool StudioSurroundings { get; set; }
 
     // Model viewer: meshes (by number in the ModelData) not drawn, and one drawn tinted.
     public IReadOnlySet<int>? HiddenMeshes { get; set; }
@@ -994,7 +1057,7 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
                 terrain?.Mode ?? TerrainBlendMode.VertexOnly, mesh.VertexColored, VehiclePaints.SlotOf(mesh.DiffuseColor),
                 terrain is null && mesh.TintTextureName is not null, mesh.ClassicPrelit ? 2 : mesh.BakedLighting ? 1 : 0, mesh.DarkeningDecal, mesh.IsCharacter,
                 new Vector2(mesh.SpecularIntensity, mesh.SpecularFalloff), mesh.HasPalette, terrain?.DetailScale ?? 1f,
-                terrain is null && mesh.TintOverlay, terrain is null && mesh.OcclusionTextureName is not null));
+                terrain is null && mesh.TintOverlay, terrain is null && mesh.OcclusionTextureName is not null, mesh.VehicleSurface));
             for (int i = 0; i < mesh.Positions.Length; i++)
             {
                 vertices[v++] = new ModelVertex(mesh.Positions[i], mesh.Normals[i], mesh.TexCoords[i], mesh.Colors[i],
@@ -1117,7 +1180,7 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
                 r.TerrainMode, r.VertexColored, r.PaintSlot, r.Mesh, r.Tinted && textures.Length > 1 ? textures[1] : null, r.BakedLighting,
                 r.DarkeningDecal, r.Character, surface && textures.Length > 1 ? textures[1] : null,
                 surface && textures.Length > 2 ? textures[2] : null, r.Shine, palette, r.DetailScale,
-                r.Occluded && textures.Length > 2 ? textures[2] : null, r.TintOverlay);
+                r.Occluded && textures.Length > 2 ? textures[2] : null, r.TintOverlay, r.Finish);
         }
         return new GpuModel(prepared.TakeVertexBuffer(), prepared.TakeIndexBuffer(), parts, prepared.TriangleCount, prepared.ByteSize)
         {
@@ -1345,6 +1408,7 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
             if (part.Palette is not null)
                 _context.VSSetShaderResource(8, part.Palette.View);
             SetSurface(part.NormalTexture, part.SpecularTexture, part.Shine, part.Character);
+            SetFinish(VehicleFinishes && !Untextured && !Wireframe ? part.Finish : VehicleSurface.None);
             SetColorTexture(baseTexture);
             FlushConstants();
             _context.DrawIndexed((uint)part.IndexCount, (uint)part.FirstIndex, part.BaseVertex);
@@ -1362,6 +1426,15 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
         if (_constants.Surface == value)
             return;
         _constants.Surface = value;
+        _constantsDirty = true;
+    }
+
+    private void SetFinish(VehicleSurface finish)
+    {
+        var value = finish == VehicleSurface.None ? Vector4.Zero : new Vector4((float)finish, StudioSurroundings ? 1f : 0f, 0f, 0f);
+        if (_constants.Finish == value)
+            return;
+        _constants.Finish = value;
         _constantsDirty = true;
     }
 
@@ -1563,7 +1636,7 @@ public sealed class GpuModel : IDisposable
         MeshEmission Emission, GpuTexture?[]? Layers, TerrainBlendMode TerrainMode, bool VertexColored, VehiclePaintSlot PaintSlot,
         int Mesh, GpuTexture? TintTexture, int BakedLighting, bool DarkeningDecal, bool Character, GpuTexture? NormalTexture = null,
         GpuTexture? SpecularTexture = null, Vector2 Shine = default, GpuTexture? Palette = null, float DetailScale = 1f,
-        GpuTexture? Occlusion = null, bool TintOverlay = false);
+        GpuTexture? Occlusion = null, bool TintOverlay = false, VehicleSurface Finish = VehicleSurface.None);
 
     internal GpuModel(ID3D11Buffer vertexBuffer, ID3D11Buffer indexBuffer, Part[] parts, int triangleCount, long byteSize)
     {
@@ -1627,7 +1700,7 @@ public sealed class PreparedModel : IDisposable
     internal readonly record struct Range(int Mesh, int FirstIndex, int IndexCount, int BaseVertex, MeshBlendMode BlendMode,
         MeshEmission Emission, bool Terrain, TerrainBlendMode TerrainMode, bool VertexColored, VehiclePaintSlot PaintSlot, bool Tinted,
         int BakedLighting, bool DarkeningDecal, bool Character, Vector2 Shine, bool Palette = false, float DetailScale = 1f,
-        bool TintOverlay = false, bool Occluded = false);
+        bool TintOverlay = false, bool Occluded = false, VehicleSurface Finish = VehicleSurface.None);
 
     private ID3D11Buffer? _vertexBuffer;
     private ID3D11Buffer? _indexBuffer;
