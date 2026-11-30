@@ -42,6 +42,9 @@ internal sealed class Mh2World : IOtherWorld
 
     public IModelReader ModelReader { get; private set; } = new NoModels();
 
+    // Every version of each model (lights on and off...), listed in the Viewer's Parts tab.
+    public IModelReader ViewerModelReader { get; private set; } = new NoModels();
+
     public ITextureReader TextureReader { get; private set; } = new NoTextures();
 
     public WaterMap? Water => null;
@@ -131,6 +134,7 @@ internal sealed class Mh2World : IOtherWorld
         foreach (string error in built.Errors)
             Diagnostics.ErrorLog.Add(GameName, error);
         ModelReader = reader;
+        ViewerModelReader = new Mh2ModelReader(files) { Translucent = reader.Translucent };
         _level = built;
         _status = L($"{level} : {built.ObjectCount} objets, lu en {clock.Elapsed.TotalSeconds:0.0} s.");
     }

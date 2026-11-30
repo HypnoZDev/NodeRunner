@@ -31,6 +31,9 @@ internal interface IOtherWorld
 
     IModelReader ModelReader { get; }
 
+    // The Viewer's: every part of a model, where the map's leaves some out.
+    IModelReader ViewerModelReader => ModelReader;
+
     ITextureReader TextureReader { get; }
 
     WaterMap? Water { get; }

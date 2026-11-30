@@ -379,7 +379,7 @@ internal sealed unsafe partial class ViewerPanel(AppState state)
             AddToHistory(item);
         }
         if (state.Other is { } other)
-            Viewer.Open(item, other.ModelReader, other.Textures, other.TextureReader, other.TexturePool);
+            Viewer.Open(item, other.ViewerModelReader, other.Textures, other.TextureReader, other.TexturePool);
         else
             Viewer.Open(item, state.World.ModelReader, state.World.Textures, state.World.TextureReader);
     }

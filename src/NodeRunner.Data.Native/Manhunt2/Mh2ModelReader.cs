@@ -46,7 +46,7 @@ public sealed class Mh2ModelReader(Mh2FileSystem files) : IModelReader
             foreach (var (name, read) in Mh2Models.Read(data, path))
             {
                 _names.TryAdd(read.NameHash, name);
-                var model = OnlyShownVersion ? ShownVersion(read) : read;
+                var model = OnlyShownVersion ? ShownVersion(read) : WithEffectsHidden(read);
                 models.TryAdd(model.NameHash, Translucent.Contains(model.NameHash) ? SeeThrough(model) : model);
             }
         }
@@ -56,8 +56,7 @@ public sealed class Mh2ModelReader(Mh2FileSystem files) : IModelReader
     private static ModelData ShownVersion(ModelData model)
     {
         var hidden = model.HiddenAtFirst;
-        bool Kept(ModelMesh mesh, int i) => hidden?.Contains(i) != true
-            && (mesh.DiffuseTextureName is not { } texture || !EffectTextures.Contains(texture));
+        bool Kept(ModelMesh mesh, int i) => hidden?.Contains(i) != true && !IsEffect(mesh);
         if (model.Meshes.Select(Kept).All(k => k))
             return model;
         return new ModelData
@@ -66,6 +65,24 @@ public sealed class Mh2ModelReader(Mh2FileSystem files) : IModelReader
             BoundsMin = model.BoundsMin,
             BoundsMax = model.BoundsMax,
             Meshes = model.Meshes.Where(Kept).ToList(),
+        };
+    }
+
+    private static bool IsEffect(ModelMesh mesh) => mesh.DiffuseTextureName is { } texture && EffectTextures.Contains(texture);
+
+    // Every mesh kept (the Viewer lists them), the effect volumes hidden at first like the other versions.
+    private static ModelData WithEffectsHidden(ModelData model)
+    {
+        var effects = Enumerable.Range(0, model.Meshes.Count).Where(i => IsEffect(model.Meshes[i])).ToList();
+        if (effects.Count == 0)
+            return model;
+        return new ModelData
+        {
+            NameHash = model.NameHash,
+            BoundsMin = model.BoundsMin,
+            BoundsMax = model.BoundsMax,
+            Meshes = model.Meshes,
+            HiddenAtFirst = new HashSet<int>([.. model.HiddenAtFirst ?? new HashSet<int>(), .. effects]),
         };
     }
 
