@@ -78,6 +78,11 @@ internal sealed partial class AppState
     public RdrWorld Rdr { get; }
     public bool IsRdr => ActiveGame == GameKind.RedDead;
 
+    // Manhunt 2: the folder found on this computer (null if none) and the files opened when it is the session's game.
+    public string? Manhunt2Folder { get; private set; }
+    public Mh2World Manhunt2 { get; } = new();
+    public bool IsManhunt2 => ActiveGame == GameKind.Manhunt2;
+
     // Another game of the trilogy to show instead of the current one (handled by the main window).
     public GameKind? GameSwitchRequest { get; set; }
 
@@ -100,6 +105,7 @@ internal sealed partial class AppState
         GameKind.Gta5 => null,
         GameKind.Gta4 => Gta4,
         GameKind.RedDead => Rdr,
+        GameKind.Manhunt2 => Manhunt2,
         _ => Classic,
     };
 
@@ -1222,6 +1228,7 @@ internal sealed partial class AppState
 
         Gta4Folder = Owns(OwnedGame.Gta4) ? Gta4InstallLocator.Resolve(Settings.Gta4Folder) ?? Gta4InstallLocator.Find() : null;
         RdrFolder = Owns(OwnedGame.RedDead) ? RdrInstallLocator.Resolve(Settings.RdrFolder) ?? RdrInstallLocator.Find() : null;
+        Manhunt2Folder = Owns(OwnedGame.Manhunt2) ? Manhunt2InstallLocator.Resolve(Settings.Manhunt2Folder) ?? Manhunt2InstallLocator.Find() : null;
         if (Owns(OwnedGame.Trilogy))
             RedetectClassicGames();
         else
@@ -1238,7 +1245,8 @@ internal sealed partial class AppState
         OwnedGame.Gta4 => Gta4Folder,
         OwnedGame.Trilogy => ClassicFolders.Count == 0 ? null
             : ClassicFolders.Count == 1 ? ClassicFolders.Values.First() : Settings.ClassicFolder ?? ClassicFolders.Values.First(),
-        _ => RdrFolder,
+        OwnedGame.RedDead => RdrFolder,
+        _ => Manhunt2Folder,
     };
 
     // The games found on this computer, as offered when the user has never chosen.
@@ -1281,10 +1289,15 @@ internal sealed partial class AppState
                     return false;
                 Settings.ClassicFolder = Path.GetFullPath(folder.Trim().Trim('"'));
                 break;
-            default:
+            case OwnedGame.RedDead:
                 if (RdrInstallLocator.Resolve(folder) is not { } rdr)
                     return false;
                 Settings.RdrFolder = rdr;
+                break;
+            default:
+                if (Manhunt2InstallLocator.Resolve(folder) is not { } manhunt2)
+                    return false;
+                Settings.Manhunt2Folder = manhunt2;
                 break;
         }
         Settings.OwnedGames?.Add(game);
@@ -1301,7 +1314,8 @@ internal sealed partial class AppState
             case OwnedGame.Gta5: Settings.GameFolder = null; break;
             case OwnedGame.Gta4: Settings.Gta4Folder = null; break;
             case OwnedGame.Trilogy: Settings.ClassicFolder = null; break;
-            default: Settings.RdrFolder = null; break;
+            case OwnedGame.RedDead: Settings.RdrFolder = null; break;
+            default: Settings.Manhunt2Folder = null; break;
         }
         SaveSettings();
         RedetectGame();

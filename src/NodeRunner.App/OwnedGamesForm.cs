@@ -91,7 +91,8 @@ internal sealed class OwnedGamesForm : Form
         OwnedGame.Gta5 => "Grand Theft Auto V",
         OwnedGame.Gta4 => L("Grand Theft Auto IV et ses épisodes"),
         OwnedGame.Trilogy => L("GTA III, Vice City, San Andreas (versions PC d'origine)"),
-        _ => "Red Dead Redemption",
+        OwnedGame.RedDead => "Red Dead Redemption",
+        _ => "Manhunt 2",
     };
 
     // Folder picked by hand for a game; false when cancelled or when the folder does not hold the game (the user is told).
@@ -104,7 +105,8 @@ internal sealed class OwnedGamesForm : Form
                 OwnedGame.Gta5 => L("Choisis le dossier d'installation de GTA V (celui qui contient GTA5.exe)."),
                 OwnedGame.Gta4 => L("Choisis le dossier d'installation de GTA IV (celui qui contient GTAIV.exe)."),
                 OwnedGame.Trilogy => L("Choisis le dossier d'un jeu de la trilogie (GTA III, Vice City ou San Andreas), ou le dossier qui les contient."),
-                _ => L("Choisis le dossier d'installation de Red Dead Redemption."),
+                OwnedGame.RedDead => L("Choisis le dossier d'installation de Red Dead Redemption."),
+                _ => L("Choisis le dossier d'installation de Manhunt 2 (celui qui contient Manhunt2.exe)."),
             },
             UseDescriptionForTitle = true,
             InitialDirectory = state.FolderOf(game) ?? "",

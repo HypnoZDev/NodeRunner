@@ -56,7 +56,7 @@ internal sealed class StatusBar(AppState state, ModelLayer modelLayer, Action op
             Next();
             Item(Icons.Globe, World.Gta4World.EpisodeName(state.Gta4.Episode));
         }
-        if ((state.IsClassic || state.IsRdr) && state.Other is { } classic)
+        if ((state.IsClassic || state.IsRdr || state.IsManhunt2) && state.Other is { } classic)
         {
             Next();
             Item(Icons.Globe, classic.GameName);
@@ -207,7 +207,7 @@ internal sealed class StatusBar(AppState state, ModelLayer modelLayer, Action op
     {
         var p = state.Camera.Position;
         string position = $"{Icons.MapPinned}  X {p.X:0}   Y {p.Y:0}   Z {p.Z:0}";
-        string edition = state.IsGta4 ? $"{Icons.HardDrive}  GTA IV" : state.IsClassic || state.IsRdr ? $"{Icons.HardDrive}  {state.Other!.GameName}" : state.Game is { } game ? L($"{Icons.HardDrive}  GTA V {(game.Edition == GameEdition.Legacy ? "Legacy" : "Enhanced")}") : L($"{Icons.HardDrive}  GTA V introuvable");
+        string edition = state.IsGta4 ? $"{Icons.HardDrive}  GTA IV" : state.IsClassic || state.IsRdr || state.IsManhunt2 ? $"{Icons.HardDrive}  {state.Other!.GameName}" : state.Game is { } game ? L($"{Icons.HardDrive}  GTA V {(game.Edition == GameEdition.Legacy ? "Legacy" : "Enhanced")}") : L($"{Icons.HardDrive}  GTA V introuvable");
         string fps = $"{Icons.Gauge}  {ImGui.GetIO().Framerate:0} FPS";
         int errorCount = Diagnostics.ErrorLog.Count;
         string errors = errorCount > 0 ? $"{Icons.TriangleAlert}  {errorCount}" : Icons.TriangleAlert;

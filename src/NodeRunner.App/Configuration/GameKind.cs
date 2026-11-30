@@ -14,6 +14,8 @@ public enum GameKind
     SanAndreas,
 
     RedDead,
+
+    Manhunt2,
 }
 
 public static class GameKinds
@@ -32,6 +34,7 @@ public static class GameKinds
         GameKind.Gta5 => OwnedGame.Gta5,
         GameKind.Gta4 => OwnedGame.Gta4,
         GameKind.RedDead => OwnedGame.RedDead,
+        GameKind.Manhunt2 => OwnedGame.Manhunt2,
         _ => OwnedGame.Trilogy,
     };
 
@@ -53,4 +56,6 @@ public enum OwnedGame
     Trilogy,
 
     RedDead,
+
+    Manhunt2,
 }

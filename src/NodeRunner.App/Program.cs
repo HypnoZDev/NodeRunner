@@ -105,6 +105,8 @@ internal static class Program
             }
             if (state.RdrFolder is not null)
                 games.Add(GameKind.RedDead);
+            if (state.Manhunt2Folder is not null)
+                games.Add(GameKind.Manhunt2);
             if (games.Count > 0)
             {
                 var game = games.Contains(settings.LastGame) ? settings.LastGame
@@ -123,6 +125,10 @@ internal static class Program
                     else if (chosen == GameKind.RedDead)
                     {
                         state.Rdr.Load(state.RdrFolder!);
+                    }
+                    else if (chosen == GameKind.Manhunt2)
+                    {
+                        state.Manhunt2.Load(state.Manhunt2Folder!);
                     }
                     else if (chosen.Classic() is { } classicGame)
                     {
@@ -143,7 +149,7 @@ internal static class Program
                 bool offer = games.Count > 1 && !direct;
                 if (!offer)
                     Start(game);
-                using var splash = new SplashForm(state.World, state.Gta4, state.Classic, state.Rdr, games, main.PreloadModels, game, settings.Gta4Episode,
+                using var splash = new SplashForm(state.World, state.Gta4, state.Classic, state.Rdr, state.Manhunt2, games, main.PreloadModels, game, settings.Gta4Episode,
                     offer ? Start : null);
                 Application.Run(splash);
                 // Closed before a choice (Alt+F4): the highlighted game.

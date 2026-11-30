@@ -26,7 +26,7 @@ internal sealed class StatusPanel(AppState state, MainUi ui, CameraController ca
                 if (Widgets.Section(L("Carte chargée"), "status_world"))
                     DrawGta4World();
             }
-            else if ((state.IsClassic || state.IsRdr) && state.Other is { } other)
+            else if ((state.IsClassic || state.IsRdr || state.IsManhunt2) && state.Other is { } other)
             {
                 if (Widgets.Section(other.GameName + "###status_game", "status_game"))
                     DrawClassicGame();
@@ -141,6 +141,11 @@ internal sealed class StatusPanel(AppState state, MainUi ui, CameraController ca
             Widgets.PropertyText(L("Fichiers"), Widgets.Count(rdr.Files.AllFiles.Count));
             if (rdr.SmallPlantsLeftOut)
                 Widgets.PropertyText(L("Végétation"), L("Sans les petits buissons (mémoire de l'ordinateur limitée)"));
+        }
+        else if (classic.IsLoaded && classic is World.Mh2World manhunt2)
+        {
+            Widgets.PropertyText(L("Niveaux"), Widgets.Count(manhunt2.Files.Levels.Count));
+            Widgets.PropertyText(L("Fichiers"), Widgets.Count(manhunt2.Files.AllFiles.Count));
         }
         if (classic.Library is { } library)
             Widgets.PropertyText(L("Objets placés"), Widgets.Count(library.EntityCount));

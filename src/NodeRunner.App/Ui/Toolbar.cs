@@ -70,10 +70,10 @@ internal sealed class Toolbar(AppState state, Action drawProjectMenu, Action bro
         {
             DrawClassicGame();
         }
-        else if (state.IsRdr)
+        else if (state.IsRdr || state.IsManhunt2)
         {
             ImGui.AlignTextToFramePadding();
-            ImGui.TextUnformatted($"{Icons.Globe}  {state.Rdr.GameName}");
+            ImGui.TextUnformatted($"{Icons.Globe}  {state.Other!.GameName}");
         }
         else
         {

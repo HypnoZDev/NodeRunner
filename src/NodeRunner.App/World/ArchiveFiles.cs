@@ -82,3 +82,18 @@ internal sealed class RdrArchiveFiles(NodeRunner.Data.Native.Rdr.RdrFileSystem f
     // Resources stay as the archive stores them ("RSC" header and compression).
     public byte[]? Extract(string path) => files.ReadStoredFile(path);
 }
+
+// Loose files, most of them compressed ("Z2HM"): read decompressed, extracted as they sit on disk.
+internal sealed class Mh2ArchiveFiles(NodeRunner.Data.Native.Manhunt2.Mh2FileSystem files) : IArchiveFiles
+{
+    public IEnumerable<string> EnumerateArchives() => [];
+    public IReadOnlyCollection<string> AllFiles => files.AllFiles;
+    public byte[]? ReadFile(string path) => files.ReadFile(path);
+    public string ArchiveKind => L("Dossier");
+
+    public ArchiveFileInfo? GetInfo(string path) => files.GetSize(path) is { } size
+        ? new ArchiveFileInfo(size.Stored, size.Size, false, 0, false)
+        : null;
+
+    public byte[]? Extract(string path) => files.ReadStoredFile(path);
+}

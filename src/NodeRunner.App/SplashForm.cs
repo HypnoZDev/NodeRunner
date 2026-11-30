@@ -106,6 +106,7 @@ internal sealed partial class SplashForm : Form
     private readonly Gta4World _gta4;
     private readonly ClassicWorld _classic;
     private readonly RdrWorld _rdr;
+    private readonly Mh2World _manhunt2;
     // One button per game found; the trilogy has one button, for the game of it opened last.
     private readonly List<GameKind> _games;
     private readonly GameKind _main;
@@ -119,7 +120,7 @@ internal sealed partial class SplashForm : Form
     private bool _hoverMore;
     private bool _listOpen;
     private int _listIndex = -1; // Row picked with the keyboard; -1 = the main button.
-    private readonly GraphicsPath _numeralV = Numeral("V"), _numeralIV = Numeral("IV"), _numeralIII = Numeral("III"), _numeralI = Numeral("I");
+    private readonly GraphicsPath _numeralV = Numeral("V"), _numeralIV = Numeral("IV"), _numeralIII = Numeral("III"), _numeralI = Numeral("I"), _numeralII = Numeral("II");
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 15 };
     private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     private readonly PrivateFontCollection _fonts = new();
@@ -157,13 +158,14 @@ internal sealed partial class SplashForm : Form
 
     // choose: null when the game is already loading; otherwise called once with the game picked on this screen.
     // gta4Episode: the episode that GTA IV would open.
-    public SplashForm(WorldLoader world, Gta4World gta4, ClassicWorld classic, RdrWorld rdr, IReadOnlyList<GameKind> games, Func<float>? preloadModels,
+    public SplashForm(WorldLoader world, Gta4World gta4, ClassicWorld classic, RdrWorld rdr, Mh2World manhunt2, IReadOnlyList<GameKind> games, Func<float>? preloadModels,
         GameKind game, Gta4Episode gta4Episode, Action<GameKind>? choose)
     {
         _world = world;
         _gta4 = gta4;
         _classic = classic;
         _rdr = rdr;
+        _manhunt2 = manhunt2;
         _games = games.Count > 0 ? [.. games] : [game];
         _preloadModels = preloadModels;
         _game = game;
@@ -175,6 +177,8 @@ internal sealed partial class SplashForm : Form
         _choose = choose;
         _chosen = choose is null;
         _paletteRgb = _paletteFromRgb = GameAccent();
+        if (_game == GameKind.Manhunt2)
+            _staticAt = 0.1f;
         _palette = _paletteFrom = Palette.Of(_paletteRgb);
         KeyPreview = true;
         FormBorderStyle = FormBorderStyle.None;
@@ -269,6 +273,7 @@ internal sealed partial class SplashForm : Form
         bool mapDone = _game == GameKind.Gta4 ? !_gta4.IsBusy && _gta4.Folder is not null
             : _game.Classic() is not null ? !_classic.IsBusy && _classic.Folder is not null
             : _game == GameKind.RedDead ? !_rdr.IsBusy && _rdr.Folder is not null
+            : _game == GameKind.Manhunt2 ? !_manhunt2.IsBusy && _manhunt2.Folder is not null
             : !_world.IsBusy && (_world.Maps is not null || _world.Error is not null);
         bool done = now > Timeout;
         float target;
@@ -276,6 +281,7 @@ internal sealed partial class SplashForm : Form
             target = (_game == GameKind.Gta4 ? Gta4Progress(_gta4.Status)
                 : _game.Classic() is not null ? Gta4Progress(_classic.Status)
                 : _game == GameKind.RedDead ? Gta4Progress(_rdr.Status)
+                : _game == GameKind.Manhunt2 ? Gta4Progress(_manhunt2.Status)
                 : Progress(_world.Status)) * MapShare;
         else
         {
@@ -314,6 +320,8 @@ internal sealed partial class SplashForm : Form
             _paletteFromRgb = _paletteRgb;
             _paletteRgb = rgb;
             _paletteAt = t;
+            if (_game == GameKind.Manhunt2)
+                _staticAt = t;
             var button = ButtonOf(_game);
             _paletteOrigin = _choose is not null && (!_chosen || t < _chosenAt + 0.3f)
                 ? new PointF(button.X + button.Width / 2f, button.Y + button.Height / 2f)
@@ -523,6 +531,7 @@ internal sealed partial class SplashForm : Form
         DrawTitle(g, t);
         DrawFlash(g, t);
         DrawSweep(g, t);
+        DrawStatic(g, t);
 
         float text = Phase(t, TextFrom, TextFrom + 0.45f);
         if (text > 0f)
@@ -557,6 +566,48 @@ internal sealed partial class SplashForm : Form
             using var brush = new SolidBrush(Color.FromArgb((int)(28 * flash), color.Light));
             g.FillRectangle(brush, 0, 0, Design.Width, Design.Height);
         }
+    }
+
+    // Manhunt 2: scan lines over the screen, and a burst of TV snow with red frames when it is picked (as on its page of
+    // Inside Rockstar).
+    private const float StaticTime = 1.25f;
+    private const int StaticWidth = 240, StaticHeight = 135;
+    private float _staticAt = -10f;
+    private Bitmap? _static;
+    private readonly Random _noise = new();
+
+    private void DrawStatic(Graphics g, float t)
+    {
+        if (_game != GameKind.Manhunt2)
+            return;
+        using (var line = new SolidBrush(Color.FromArgb(7, Color.White)))
+            for (float y = 0f; y < Design.Height; y += 3f)
+                g.FillRectangle(line, 0f, y, Design.Width, 1f);
+        float k = (t - _staticAt) / StaticTime;
+        if (k < 0f || k >= 1f)
+            return;
+        _static ??= new Bitmap(StaticWidth, StaticHeight, PixelFormat.Format32bppArgb);
+        int alpha = (int)(230 * (k < 0.75f ? 1f : (1f - k) / 0.25f));
+        float roll = ((t - _staticAt) * 90f) % (StaticHeight + 40) - 20f;
+        bool red = k > 0.35f && k < 0.6f && _noise.NextDouble() < 0.35;
+        var data = _static.LockBits(new Rectangle(0, 0, StaticWidth, StaticHeight), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+        var pixels = new int[StaticWidth * StaticHeight];
+        for (int y = 0; y < StaticHeight; y++)
+        {
+            int band = MathF.Abs(y - roll) < 7f ? 70 : 0;
+            int tear = _noise.NextDouble() < 0.04 ? _noise.Next(30) : 0;
+            for (int x = 0; x < StaticWidth; x++)
+            {
+                int c = Math.Clamp(Math.Min(255, _noise.Next(200) + band) - (y % 2 == 1 ? 40 : 0), 0, 255);
+                pixels[y * StaticWidth + (x + tear) % StaticWidth] = alpha << 24 | (red ? c << 16 | (c >> 2) << 8 : c << 16 | c << 8 | c);
+            }
+        }
+        Marshal.Copy(pixels, 0, data.Scan0, pixels.Length);
+        _static.UnlockBits(data);
+        var interpolation = g.InterpolationMode;
+        g.InterpolationMode = InterpolationMode.NearestNeighbor;
+        g.DrawImage(_static, new RectangleF(0f, 0f, Design.Width, Design.Height));
+        g.InterpolationMode = interpolation;
     }
 
     // The game buttons where the loading bar will be, with the countdown; faded out once a game is picked.
@@ -626,6 +677,7 @@ internal sealed partial class SplashForm : Form
                 GameKind.Gta5 => "GTA V",
                 GameKind.Gta4 => "GTA IV",
                 GameKind.RedDead => "Red Dead",
+                GameKind.Manhunt2 => "Manhunt 2",
                 _ => L("Trilogie"),
             };
             bool selected = game == _game;
@@ -637,6 +689,7 @@ internal sealed partial class SplashForm : Form
                 GameKind.Gta5 => _numeralV,
                 GameKind.Gta4 => _numeralIV,
                 GameKind.RedDead => _numeralI,
+                GameKind.Manhunt2 => _numeralII,
                 _ => _numeralIII,
             };
             var nb = numeral.GetBounds();
@@ -977,6 +1030,7 @@ internal sealed partial class SplashForm : Form
                 GameKind.Gta4 => L("Liberty City, ouverte en grand."),
                 GameKind.Gta3 or GameKind.ViceCity or GameKind.SanAndreas => L("GTA III, Vice City et San Andreas, ouverts en grand."),
                 GameKind.RedDead => L("L'Ouest de Red Dead Redemption, ouvert en grand."),
+                GameKind.Manhunt2 => L("Les niveaux de Manhunt 2, ouverts en grand."),
                 _ => L("Pensé pour les mappeurs FiveM."),
             }, _taglineFont, tagline, Gutter, 240f);
         using (var version = new SolidBrush(Color.FromArgb(Alpha(0xFF), 0x70, 0x7A, 0x90)))
@@ -1059,7 +1113,7 @@ internal sealed partial class SplashForm : Form
         if (_modelsStart is not null)
             return L("Chargement des modèles 3D...");
         string status = _game == GameKind.Gta4 ? _gta4.Status : _game.Classic() is not null ? _classic.Status
-            : _game == GameKind.RedDead ? _rdr.Status : _world.Status;
+            : _game == GameKind.RedDead ? _rdr.Status : _game == GameKind.Manhunt2 ? _manhunt2.Status : _world.Status;
         int colon = status.IndexOf(" :", StringComparison.Ordinal);
         string step = colon > 0 ? status[..colon] : status.TrimEnd('.');
         return $"{step}...";
@@ -1251,6 +1305,8 @@ internal sealed partial class SplashForm : Form
             _numeralIV.Dispose();
             _numeralIII.Dispose();
             _numeralI.Dispose();
+            _numeralII.Dispose();
+            _static?.Dispose();
             _taglineFont.Dispose();
             _statusFont.Dispose();
             _wordmark.Dispose();
