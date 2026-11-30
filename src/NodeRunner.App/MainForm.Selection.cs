@@ -28,7 +28,7 @@ internal sealed unsafe partial class MainForm
                 else if (e.Clicks == 2 && !AddsToSelection)
                     _doorClick = e.Location;
                 else
-                    _pickRequest = (e.Location, AddsToSelection);
+                    _selectDragStart = _selectDragCurrent = e.Location;
             }
         };
         // Right click without moving the mouse (a drag turns the camera): context menu of the 3D view.
@@ -48,6 +48,8 @@ internal sealed unsafe partial class MainForm
         {
             if (_collisionDragStart is not null)
                 _collisionDragCurrent = e.Location;
+            if (_selectDragStart is not null)
+                _selectDragCurrent = e.Location;
         };
         _surface.MouseUp += (_, e) =>
         {
@@ -56,9 +58,23 @@ internal sealed unsafe partial class MainForm
                 _collisionPickRequest = (start, e.Location, AddsToSelection);
                 _collisionDragStart = null;
             }
+            // Released where it was pressed: a click; further away: everything in the rectangle.
+            if (e.Button == MouseButtons.Left && _selectDragStart is { } from)
+            {
+                if (IsDrag(from, e.Location) && CanPickRectangle)
+                    _rectanglePickRequest = (from, e.Location, AddsToSelection);
+                else
+                    _pickRequest = (from, AddsToSelection);
+                _selectDragStart = null;
+            }
         };
         _surface.KeyDown += (_, e) =>
         {
+            if (e.KeyCode == Keys.Escape && _selectDragStart is not null)
+            {
+                _selectDragStart = null;
+                return;
+            }
             if (e.KeyCode == Keys.Escape && !ImGui.GetIO().WantCaptureKeyboard && _state.Placing.IsActive)
             {
                 _state.StopPlacement();
@@ -95,13 +111,69 @@ internal sealed unsafe partial class MainForm
 
     private void DrawCollisionRectangle()
     {
-        if (_collisionDragStart is not { } start || !IsDrag(start, _collisionDragCurrent) || _state.CollisionDraw is not null)
-            return;
-        var a = new Vector2(Math.Min(start.X, _collisionDragCurrent.X), Math.Min(start.Y, _collisionDragCurrent.Y)) / UiTheme.Scale;
-        var b = new Vector2(Math.Max(start.X, _collisionDragCurrent.X), Math.Max(start.Y, _collisionDragCurrent.Y)) / UiTheme.Scale;
+        if (_collisionDragStart is { } start && IsDrag(start, _collisionDragCurrent) && _state.CollisionDraw is null)
+            DrawDragRectangle(start, _collisionDragCurrent, new Vector4(1f, 0.62f, 0.1f, 0.12f), new Vector4(1f, 0.75f, 0.3f, 0.9f));
+        if (_selectDragStart is { } from && IsDrag(from, _selectDragCurrent) && CanPickRectangle)
+        {
+            var accent = UiTheme.Accent;
+            DrawDragRectangle(from, _selectDragCurrent, accent with { W = 0.12f }, accent with { W = 0.9f });
+        }
+    }
+
+    private static void DrawDragRectangle(Point start, Point current, Vector4 fill, Vector4 border)
+    {
+        var a = new Vector2(Math.Min(start.X, current.X), Math.Min(start.Y, current.Y)) / UiTheme.Scale;
+        var b = new Vector2(Math.Max(start.X, current.X), Math.Max(start.Y, current.Y)) / UiTheme.Scale;
         var drawList = ImGui.GetForegroundDrawList();
-        drawList.AddRectFilled(a, b, Widgets.Col(new Vector4(1f, 0.62f, 0.1f, 0.12f)));
-        drawList.AddRect(a, b, Widgets.Col(new Vector4(1f, 0.75f, 0.3f, 0.9f)));
+        drawList.AddRectFilled(a, b, Widgets.Col(fill));
+        drawList.AddRect(a, b, Widgets.Col(border));
+    }
+
+    private Point? _selectDragStart;
+    private Point _selectDragCurrent;
+    private (Point A, Point B, bool Add)? _rectanglePickRequest;
+
+    // Selecting by rectangle: GTA V only, not while a tool takes the clicks.
+    private bool CanPickRectangle => !_state.IsOtherGame && _state.OpeningTool is null && !_state.RecordingOpen;
+
+    // Left button dragged over the 3D view: the road nodes seen in the rectangle if there are some (as a click takes
+    // them first), otherwise the objects seen there whose position is inside it. Ctrl or Shift adds to the selection.
+    private void PickRectangle(Rectangle scene)
+    {
+        if (_rectanglePickRequest is not var (a, b, add) || _modelRenderer is null || _pickBuffer is null)
+            return;
+        _rectanglePickRequest = null;
+        if (!CanPickRectangle)
+            return;
+        var viewProjection = _state.Camera.ViewProjection((float)scene.Width / scene.Height);
+        var viewport = new Vector2(scene.Width, scene.Height);
+        var origin = new Vector2(scene.X, scene.Y);
+        var min = Vector2.Max(new Vector2(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y)) - origin, Vector2.Zero);
+        var max = Vector2.Min(new Vector2(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y)) - origin, viewport);
+        _state.PathLinkSource = null;
+        if (_state.World.PathNetwork is { } network
+            && PathNodeLayer.PickNodes(network, viewProjection, _state.Camera.Position, min, max, viewport,
+                c => _state.IsLayerVisible(PathNodeLayer.LayerName(c))) is { Count: > 0 } nodes)
+        {
+            if (!add)
+                _state.Select(null);
+            foreach (var node in nodes)
+                if (!_state.SelectedPathNodes.Contains(node))
+                    _state.TogglePathNode(node);
+            _state.Notify(L($"{_state.SelectedPathNodes.Count} nœud(s) de route sélectionné(s)"));
+            return;
+        }
+        if (!_state.IsLayerVisible(ModelLayer.LayerName))
+            return;
+        var picked = _modelLayer.PickRegion(_modelRenderer, _pickBuffer, viewProjection, scene.Width, scene.Height,
+            (int)min.X, (int)min.Y, (int)MathF.Ceiling(max.X), (int)MathF.Ceiling(max.Y));
+        if (!add)
+            _state.Select(null);
+        foreach (var entity in picked)
+            if (!_state.IsSelected(entity))
+                _state.ToggleSelect(entity);
+        _state.Notify(picked.Count == 0 ? L("aucun objet dans le rectangle") : L($"{_state.SelectedEntities.Count} objet(s) sélectionné(s)"),
+            warning: picked.Count == 0);
     }
 
     private static bool IsDrag(Point a, Point b) => Math.Abs(a.X - b.X) > DragThreshold || Math.Abs(a.Y - b.Y) > DragThreshold;

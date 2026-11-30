@@ -511,6 +511,7 @@ internal sealed unsafe partial class MainForm : Form
         var scene = SceneViewport();
         ToggleClickedDoor(scene);
         PickClickedObject(scene);
+        PickRectangle(scene);
         PickContextObject(scene);
         PickCollision(scene);
         PlaceRequestedObject(scene);

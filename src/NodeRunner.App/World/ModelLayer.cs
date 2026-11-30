@@ -598,6 +598,32 @@ internal sealed class ModelLayer : IDisposable
         return (drawn.Entity, point, drawn.Model.IsOverlay);
     }
 
+    // The objects seen in the rectangle [x0, x1) x [y0, y1) whose position is inside it too (the ground or a large
+    // building that only passes through the rectangle is left out).
+    public List<MapEntity> PickRegion(ModelRenderer renderer, PickBuffer buffer, Matrix4x4 viewProjection, int width, int height,
+        int x0, int y0, int x1, int y1)
+    {
+        buffer.Begin(width, height);
+        renderer.BeginPick();
+        for (int i = 0; i < _drawn.Count; i++)
+            renderer.DrawPick(_drawn[i].Model, _drawn[i].Transform, viewProjection, (uint)(i + 1));
+        var picked = new List<MapEntity>();
+        var seen = new HashSet<MapEntity>();
+        foreach (uint number in buffer.ReadRegion(x0, y0, x1, y1))
+        {
+            if (number < 1 || number > _drawn.Count)
+                continue;
+            var entity = _drawn[(int)number - 1].Entity;
+            var clip = Vector4.Transform(new Vector4(entity.Position, 1f), viewProjection);
+            if (clip.W <= 0f)
+                continue;
+            float sx = (clip.X / clip.W * 0.5f + 0.5f) * width, sy = (0.5f - clip.Y / clip.W * 0.5f) * height;
+            if (sx >= x0 && sy >= y0 && sx < x1 && sy < y1 && seen.Add(entity))
+                picked.Add(entity);
+        }
+        return picked;
+    }
+
     // The surface seen at pixel (x, y), for placing an object: the models are drawn again only around the pixel, into a
     // small buffer of their own (cheap enough for every frame), giving the object, the 3D point and the surface's
     // normal (turned towards viewer).

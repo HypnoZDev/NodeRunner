@@ -200,6 +200,23 @@ public class RenderTests(SoftwareDevice gpu)
     }
 
     [Fact]
+    public void Rectangle_FindsEveryObjectSeenInIt()
+    {
+        using var renderer = new ModelRenderer(gpu.Device, gpu.Context);
+        using var pick = new PickBuffer(gpu.Device, gpu.Context);
+        using var model = renderer.Upload(Cube(), [[]])!;
+
+        pick.Begin(Size, Size);
+        renderer.BeginPick();
+        renderer.DrawPick(model, Matrix4x4.Identity, ViewProjection(), 42);
+
+        Assert.Equal([42u], pick.ReadRegion(0, 0, Size, Size));
+        Assert.Empty(pick.ReadRegion(0, 0, 2, 2));
+        Assert.Empty(pick.ReadRegion(Size / 2, Size / 2, Size / 2, Size)); // Empty rectangle.
+        Assert.Equal([42u], pick.ReadRegion(-10, -10, Size + 10, Size + 10)); // Clamped to the image.
+    }
+
+    [Fact]
     public void Clouds_CoverTheSkyButNotTheGround()
     {
         using var sky = new SkyRenderer(gpu.Device, gpu.Context);

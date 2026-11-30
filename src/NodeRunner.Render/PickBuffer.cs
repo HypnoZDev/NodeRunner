@@ -60,6 +60,46 @@ public sealed unsafe class PickBuffer : IDisposable
         return value;
     }
 
+    // Every number drawn in the rectangle [x0, x1) x [y0, y1) by the last pick drawing (0 left out).
+    public HashSet<uint> ReadRegion(int x0, int y0, int x1, int y1)
+    {
+        var numbers = new HashSet<uint>();
+        x0 = Math.Clamp(x0, 0, _width);
+        y0 = Math.Clamp(y0, 0, _height);
+        x1 = Math.Clamp(x1, 0, _width);
+        y1 = Math.Clamp(y1, 0, _height);
+        if (_target is null || x1 <= x0 || y1 <= y0)
+            return numbers;
+        using var staging = _device.CreateTexture2D(new Texture2DDescription
+        {
+            Width = (uint)(x1 - x0),
+            Height = (uint)(y1 - y0),
+            MipLevels = 1,
+            ArraySize = 1,
+            Format = Format.R32_UInt,
+            SampleDescription = new SampleDescription(1, 0),
+            Usage = ResourceUsage.Staging,
+            CPUAccessFlags = CpuAccessFlags.Read,
+        });
+        _context.CopySubresourceRegion(staging, 0, 0, 0, 0, _target, 0, new Box(x0, y0, 0, x1, y1, 1));
+        var map = _context.Map(staging, 0, MapMode.Read);
+        try
+        {
+            for (int y = 0; y < y1 - y0; y++)
+            {
+                var row = (uint*)((byte*)map.DataPointer + (long)y * map.RowPitch);
+                for (int x = 0; x < x1 - x0; x++)
+                    if (row[x] != 0)
+                        numbers.Add(row[x]);
+            }
+        }
+        finally
+        {
+            _context.Unmap(staging, 0);
+        }
+        return numbers;
+    }
+
     // Depth drawn at pixel (x, y) by the last pick drawing (reversed Z: 0 = nothing, up to 1 = nearest), to find the
     // 3D point under a pixel.
     public float ReadDepth(int x, int y)

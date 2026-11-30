@@ -44,6 +44,7 @@ internal sealed class ShortcutsWindow(AppState state)
             Group(L("Sélection et outils"),
                 (L("Clic gauche"), L("Sélectionner")),
                 (L("Ctrl ou Maj + clic"), L("Ajouter ou retirer de la sélection (objets, nœuds de route)")),
+                (L("Clic gauche maintenu + glisser"), L("Sélectionner tout ce qui est dans le rectangle (Ctrl ou Maj : ajouter)")),
                 (L("Double-clic sur une porte"), L("L'ouvrir ou la fermer (vue 3D seulement)")),
                 (L("Double-clic sur un objet"), L("Modifier son modèle dans l'onglet Atelier")),
                 (L("Touches des 5 outils, dans l'Atelier"), L("Outils : Choisir, Déplacer, Percer, Ajouter, Textures")),

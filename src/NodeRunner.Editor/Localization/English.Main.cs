@@ -38,6 +38,8 @@ public static partial class English
         ("Sélection et outils", "Selection and tools"),
         ("Clic gauche", "Left click"),
         ("Ctrl ou Maj + clic", "Ctrl or Shift + click"),
+        ("Clic gauche maintenu + glisser", "Left button held + drag"),
+        ("Sélectionner tout ce qui est dans le rectangle (Ctrl ou Maj : ajouter)", "Select everything in the rectangle (Ctrl or Shift: add)"),
         ("Ajouter ou retirer de la sélection (objets, nœuds de route)", "Add to or remove from the selection (objects, road nodes)"),
         ("Outil Sélection", "Select tool"),
         ("Outil Déplacer", "Move tool"),

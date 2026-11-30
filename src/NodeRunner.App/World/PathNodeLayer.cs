@@ -239,6 +239,30 @@ internal sealed class PathNodeLayer : IDisposable
         return best;
     }
 
+    // The nodes shown whose dot is inside the rectangle (pixels of the view), within the same distance as a click.
+    public static List<PathNode> PickNodes(PathNetwork network, Matrix4x4 viewProjection, Vector3 cameraPosition, Vector2 min, Vector2 max,
+        Vector2 viewSize, Func<PathCategory, bool> isVisible, float maxDistance = 600f)
+    {
+        var picked = new List<PathNode>();
+        var camera2D = new Vector2(cameraPosition.X, cameraPosition.Y);
+        foreach (var area in network.Areas)
+        {
+            foreach (var node in area.Nodes)
+            {
+                var p = node.Position + LineOffset;
+                if (Vector2.DistanceSquared(new Vector2(p.X, p.Y), camera2D) > maxDistance * maxDistance || !isVisible(Classify(node, node)))
+                    continue;
+                var clip = Vector4.Transform(new Vector4(p, 1f), viewProjection);
+                if (clip.W <= 0.1f)
+                    continue;
+                var screen = new Vector2((clip.X / clip.W * 0.5f + 0.5f) * viewSize.X, (0.5f - clip.Y / clip.W * 0.5f) * viewSize.Y);
+                if (screen.X >= min.X && screen.Y >= min.Y && screen.X <= max.X && screen.Y <= max.Y)
+                    picked.Add(node);
+            }
+        }
+        return picked;
+    }
+
     // The selected node and its links, drawn over everything.
     public static void DrawSelected(ColorRenderer lines, PathNetwork network, IReadOnlyList<PathNode> nodes, Matrix4x4 viewProjection, Vector3 cameraPosition)
     {
