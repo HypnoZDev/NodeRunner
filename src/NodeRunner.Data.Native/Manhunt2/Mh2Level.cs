@@ -45,6 +45,32 @@ public sealed class Mh2Level
 
     public List<string> Errors { get; } = [];
 
+    // A level folder as it reads: "A01_Escape_Asylum" -> ("01", "Escape Asylum"), "A07_2Tolerance_Zone" ->
+    // ("07", "Tolerance Zone 2"), "A14_SugarFactory" -> ("14", "Sugar Factory").
+    public static (string Number, string Title) Describe(string folder)
+    {
+        int cut = folder.IndexOf('_');
+        string number = cut > 1 && char.IsLetter(folder[0]) ? folder[1..cut] : "";
+        string rest = cut >= 0 ? folder[(cut + 1)..] : folder;
+        string part = "";
+        if (rest.Length > 1 && char.IsDigit(rest[0]))
+        {
+            part = " " + rest[0];
+            rest = rest[1..];
+        }
+        var title = new System.Text.StringBuilder();
+        for (int i = 0; i < rest.Length; i++)
+        {
+            char c = rest[i];
+            if (c == '_')
+                c = ' ';
+            else if (i > 0 && char.IsUpper(c) && char.IsLower(rest[i - 1]))
+                title.Append(' ');
+            title.Append(c);
+        }
+        return (number, title.ToString().Trim() + part);
+    }
+
     public static Mh2Level Build(Mh2FileSystem files, string level, Mh2ModelReader reader)
     {
         var names = new HashNames();

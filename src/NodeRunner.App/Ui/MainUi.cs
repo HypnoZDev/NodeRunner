@@ -70,11 +70,13 @@ internal sealed class MainUi
         state.Link.Start();
         GameLink.Attach(_exportWindow);
         _shortcutsWindow = new ShortcutsWindow(state);
+        _levelsWindow = new Mh2LevelsWindow(state);
         _welcomeWindow = new WelcomeWindow(state, this, _shortcutsWindow.Toggle);
         _toolbar = new Toolbar(state, DrawToolbarProjectMenu,() => BrowseGameFolderRequested = true, _searchPalette.Open, () => SaveRequested = true, _exportWindow.Open, _onlineWindow.Toggle)
         {
             ToggleLibrary = ToggleLibrary,
             IsLibraryShown = () => _showLibrary,
+            ToggleLevels = _levelsWindow.Toggle,
         };
         _errorWindow = new ErrorWindow(state, modelLayer, collisionLayer, navMeshLayer);
         _statusBar = new StatusBar(state, modelLayer, _errorWindow.Open)
@@ -311,6 +313,7 @@ internal sealed class MainUi
     private readonly ImagePropWindow _imagePropWindow;
     private readonly ErrorWindow _errorWindow;
     private readonly ShortcutsWindow _shortcutsWindow;
+    private readonly Mh2LevelsWindow _levelsWindow;
     private readonly WelcomeWindow _welcomeWindow;
     private readonly ProtectedMappingWindow _protectedWindow = new();
     private readonly PlayOverlay _playOverlay;
@@ -560,6 +563,7 @@ internal sealed class MainUi
         ProjectWindow.Draw();
         _deleteWindow.Draw();
         _settingsWindow.Draw();
+        _levelsWindow.Draw();
         if (_state.DuplicateInteriorRequest is { } duplicated)
         {
             _state.DuplicateInteriorRequest = null;
@@ -823,6 +827,8 @@ internal sealed class MainUi
             if (editing)
                 DrawFileEditingItems();
             DrawGameSwitch();
+            if (_state.IsManhunt2 && ImGui.MenuItem(L($"{Icons.MapPinned}  Choisir le niveau...")))
+                _levelsWindow.Open();
             if (ImGui.MenuItem(L("Quitter")))
                 ExitRequested = true;
             ImGui.EndMenu();

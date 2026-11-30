@@ -17,6 +17,9 @@ internal sealed class Toolbar(AppState state, Action drawProjectMenu, Action bro
     public Action? ToggleLibrary { get; init; }
     public Func<bool>? IsLibraryShown { get; init; }
 
+    // Manhunt 2: the list of its levels.
+    public Action? ToggleLevels { get; init; }
+
     public void Draw()
     {
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(8, PaddingY));
@@ -85,6 +88,13 @@ internal sealed class Toolbar(AppState state, Action drawProjectMenu, Action bro
         {
             ImGui.AlignTextToFramePadding();
             ImGui.TextUnformatted($"{Icons.Globe}  {state.Other!.GameName}");
+            if (state.IsManhunt2)
+            {
+                ImGui.SameLine();
+                string shown = Mh2LevelsWindow.Shown(state);
+                if (Widgets.ToolbarButton(Icons.MapPinned, shown.Length > 0 ? shown : L("Niveaux"), L("Choisir le niveau de Manhunt 2 à afficher")))
+                    ToggleLevels?.Invoke();
+            }
         }
         else
         {
