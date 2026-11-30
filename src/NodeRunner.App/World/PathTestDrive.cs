@@ -50,6 +50,11 @@ internal sealed class PathTestDrive : IDisposable
 
     public Vector3 Position { get; private set; }
 
+    // The camera stays behind it until the test stops or the camera is moved by hand.
+    public bool Following { get; set; }
+    private Vector3? _followedFrom;
+    private Vector2 _followedLook;
+
     public void Start(PathNetwork network, PathNode node)
     {
         _network = network;
@@ -72,6 +77,7 @@ internal sealed class PathTestDrive : IDisposable
     public void Stop()
     {
         _network = null;
+        Following = false;
         _from = _to = _previous = null;
         _trail.Clear();
         Stopped = Halt.None;
@@ -96,6 +102,31 @@ internal sealed class PathTestDrive : IDisposable
             _walkLoading = null;
         }
         Advance(seconds);
+    }
+
+    // Once a frame before the view is drawn: the camera eases to its place behind the car or the walker.
+    public void Follow(Camera camera, float seconds)
+    {
+        if (!IsActive || !Following)
+        {
+            _followedFrom = null;
+            return;
+        }
+        if (_followedFrom is { } placed && (Vector3.DistanceSquared(placed, camera.Position) > 1e-4f
+            || Vector2.DistanceSquared(_followedLook, new Vector2(camera.Yaw, camera.Pitch)) > 1e-6f))
+        {
+            Following = false; // Moved with the keys or the mouse.
+            _followedFrom = null;
+            return;
+        }
+        var forward = Vector3.Transform(Vector3.UnitY, _rotation);
+        forward = Vector3.Normalize(new Vector3(forward.X, forward.Y, 0f) + new Vector3(0f, 0f, 1e-4f));
+        var (distance, height, look) = IsWalker ? (4.5f, 1.8f, 1.2f) : (10f, 3.8f, 1.2f);
+        var wanted = Position - forward * distance + new Vector3(0f, 0f, height);
+        camera.Position = _followedFrom is null ? wanted : Vector3.Lerp(camera.Position, wanted, 1f - MathF.Exp(-Math.Clamp(seconds, 0f, 0.1f) * 5f));
+        camera.LookAt(Position + new Vector3(0f, 0f, look));
+        _followedFrom = camera.Position;
+        _followedLook = new Vector2(camera.Yaw, camera.Pitch);
     }
 
     // Moves on by that time along the links.

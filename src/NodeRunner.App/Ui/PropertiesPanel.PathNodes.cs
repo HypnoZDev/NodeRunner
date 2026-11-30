@@ -147,12 +147,11 @@ internal sealed partial class PropertiesPanel
             test.Stop();
             return;
         }
-        if (Widgets.Button(L($"{Icons.Crosshair}  Aller au test"), L("Place la caméra derrière la voiture ou le piéton.")))
-        {
-            var p = test.Position;
-            state.Camera.Position = p + new System.Numerics.Vector3(0f, -18f, 9f);
-            state.Camera.LookAt(p);
-        }
+        if (!test.Following && Widgets.Button(L($"{Icons.Video}  Suivre"),
+                L("La caméra se place derrière la voiture ou le piéton et le suit. Bouger la caméra (touches, souris) arrête de suivre.")))
+            test.Following = true;
+        else if (test.Following && Widgets.Button(L($"{Icons.X}  Ne plus suivre")))
+            test.Following = false;
         string where = test.StoppedAt is { } at ? $"{at.Id.AreaId}:{at.Id.NodeId}" : "";
         string status = test.Stopped switch
         {

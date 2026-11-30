@@ -504,6 +504,8 @@ internal sealed class MainUi
         _pedStudio.BeginFrame();
         _cutscenePanel.BeginFrame();
         _recordingPanel.BeginFrame();
+        if (!_state.MapCovered)
+            _state.PathTest.Follow(_state.Camera, ImGui.GetIO().DeltaTime);
         if (_state.WorkshopRequest is { } workshopModel)
         {
             _state.WorkshopRequest = null;

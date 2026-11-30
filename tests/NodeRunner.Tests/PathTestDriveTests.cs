@@ -81,6 +81,23 @@ public class PathTestDriveTests
     }
 
     [Fact]
+    public void Camera_follows_until_moved_by_hand()
+    {
+        var drive = Drive(Line(4, (0, 1, 1, 1), (1, 2, 1, 1), (2, 3, 1, 1), (3, 0, 1, 1)), 0, seconds: 1f);
+        var camera = new NodeRunner.Render.Camera { Position = new Vector3(500f, 500f, 50f) };
+        drive.Following = true;
+        drive.Follow(camera, 0.05f);
+        Assert.True(Vector3.Distance(camera.Position, drive.Position) < 15f);
+        drive.Advance(0.05f);
+        drive.Follow(camera, 0.05f);
+        Assert.True(drive.Following);
+
+        camera.Position += new Vector3(1f, 0f, 0f);
+        drive.Follow(camera, 0.05f);
+        Assert.False(drive.Following);
+    }
+
+    [Fact]
     public void Drives_on_while_the_road_loops()
     {
         // A ring of 4 nodes: it never stops.
