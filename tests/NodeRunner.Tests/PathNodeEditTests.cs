@@ -104,6 +104,41 @@ public class PathNodeEditTests
     }
 
     [Fact]
+    public void Several_nodes_are_deleted_moved_and_changed_in_one_undo_step()
+    {
+        var network = LinkedNetwork();
+        var first = network.GetNode(new(1, 0))!;
+        var middle = network.GetNode(new(1, 1))!;
+        var last = network.GetNode(new(1, 2))!;
+        var history = new EditHistory();
+
+        PathNode[] moved = [first, last];
+        var before = moved.Select(n => n.Position).ToArray();
+        foreach (var n in moved)
+            network.MoveNode(n, n.Position + new Vector3(0, 0, 5));
+        history.Add(new PathNodeGroupMoveEdit(network, moved, before, [.. moved.Select(n => n.Position)], "Déplacer"));
+        var values = moved.Select(n => n.Values).ToArray();
+        foreach (var n in moved)
+            network.SetValues(n, n.Values.WithSpeed(3));
+        history.Add(new PathNodeGroupValuesEdit(network, moved, values, [.. moved.Select(n => n.Values)], "Modifier"));
+        history.Undo();
+        Assert.Equal(values, moved.Select(n => n.Values));
+        history.Undo();
+        Assert.Equal(before, moved.Select(n => n.Position));
+
+        // The first deletion renumbers the last node: each one is still the node asked for.
+        history.Add(PathNodeGroupDeleteEdit.Apply(network, [middle, last], "Supprimer")!);
+        Assert.Equal(2, network.GetArea(1)!.Nodes.Count);
+        Assert.Same(first, network.GetNode(new(1, 0)));
+        history.Undo();
+        Assert.Equal(4, network.GetArea(1)!.Nodes.Count);
+        Assert.Same(middle, network.GetNode(new(1, 1)));
+        Assert.Same(last, network.GetNode(new(1, 2)));
+        history.Redo();
+        Assert.Equal(2, network.GetArea(1)!.Nodes.Count);
+    }
+
+    [Fact]
     public void Deleting_a_node_renumbers_the_next_ones_and_their_links_and_can_be_undone()
     {
         var network = LinkedNetwork();

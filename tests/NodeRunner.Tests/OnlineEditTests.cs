@@ -248,12 +248,23 @@ public class OnlineEditTests
         var valuesBefore = node.Values;
         a.Paths.SetValues(node, valuesBefore.WithSpeed(3).WithDensity(9).WithSpecial(PathNodeSpecialType.StopSign).With(PathNodeFlag.Tunnel, true));
         Share(new PathNodeValuesEdit(a.Paths, node, valuesBefore, node.Values, "Modifier un nœud"));
+        PathNode[] nodeGroup = [node, a.Paths.GetNode(new(5, 2))!];
+        var nodesBefore = nodeGroup.Select(n => n.Position).ToArray();
+        foreach (var n in nodeGroup)
+            a.Paths.MoveNode(n, n.Position + new Vector3(1, 2, 0));
+        Share(new PathNodeGroupMoveEdit(a.Paths, nodeGroup, nodesBefore, [.. nodeGroup.Select(n => n.Position)], "Déplacer des nœuds"));
+        var nodesValues = nodeGroup.Select(n => n.Values).ToArray();
+        foreach (var n in nodeGroup)
+            a.Paths.SetValues(n, n.Values.WithSpeed(1).With(PathNodeFlag.OffRoad, true));
+        Share(new PathNodeGroupValuesEdit(a.Paths, nodeGroup, nodesValues, [.. nodeGroup.Select(n => n.Values)], "Modifier des nœuds"));
         Share(PathNodeDeleteEdit.Apply(a.Paths, a.Paths.GetNode(new(5, 0))!, "Supprimer un nœud")!);
         Share(PathLinkDeleteEdit.Apply(a.Paths, node, a.Paths.GetNode(new(5, 1))!, "Supprimer un lien")!);
         // Area 5 spans x -5632 to -5120, y -8192 to -7680.
-        Share(PathNodeAddEdit.Apply(a.Paths, new Vector3(-5400, -8000, 4), false, node.Values, 0x55, node, 2, 1, "Ajouter un nœud")!);
+        var addedNode = PathNodeAddEdit.Apply(a.Paths, new Vector3(-5400, -8000, 4), false, node.Values, 0x55, node, 2, 1, "Ajouter un nœud")!;
+        Share(addedNode);
         Share(PathLinkAddEdit.Apply(a.Paths, node, a.Paths.GetNode(new(5, 1))!, 1, 1, "Relier deux nœuds")!);
         Share(PathLinkLanesEdit.Apply(a.Paths, node, a.Paths.GetNode(new(5, 1))!, 3, 2, "Voies d'un lien")!);
+        Share(PathNodeGroupDeleteEdit.Apply(a.Paths, [node, addedNode.Node], "Supprimer des nœuds")!);
         var scenario = a.Scenarios.Regions[0].Points[1];
         var scenarioBefore = scenario.Values;
         a.Scenarios.SetValues(scenario, scenarioBefore with { Position = new(3, 4, 5), Heading = 1.5f, TypeHash = 0x1234, Probability = 50, StartHour = 6, EndHour = 22, Availability = 2, Radius = 4, TimeTillPedLeaves = 9, Flags = 0x81 });

@@ -161,6 +161,117 @@ public sealed class PathNodeAddEdit : IPathNodeEdit
     }
 }
 
+// An edit of several nodes at once (selected again together on undo / redo).
+public interface IPathNodeGroupEdit : IEdit
+{
+    IReadOnlyList<PathNode> Nodes { get; }
+}
+
+// Several nodes moved together.
+public sealed class PathNodeGroupMoveEdit(PathNetwork network, IReadOnlyList<PathNode> nodes, IReadOnlyList<Vector3> before,
+    IReadOnlyList<Vector3> after, string description) : IPathNodeGroupEdit
+{
+    public string Description { get; } = description;
+    public MapEntity? Subject => null;
+    public IReadOnlyList<PathNode> Nodes => nodes;
+    public IReadOnlyList<Vector3> After => after;
+
+    public void Undo()
+    {
+        for (int i = 0; i < nodes.Count; i++)
+            network.MoveNode(nodes[i], before[i]);
+    }
+
+    public void Redo()
+    {
+        for (int i = 0; i < nodes.Count; i++)
+            network.MoveNode(nodes[i], after[i]);
+    }
+}
+
+// The values of several nodes changed together.
+public sealed class PathNodeGroupValuesEdit(PathNetwork network, IReadOnlyList<PathNode> nodes, IReadOnlyList<PathNodeValues> before,
+    IReadOnlyList<PathNodeValues> after, string description) : IPathNodeGroupEdit
+{
+    public string Description { get; } = description;
+    public MapEntity? Subject => null;
+    public IReadOnlyList<PathNode> Nodes => nodes;
+    public IReadOnlyList<PathNodeValues> After => after;
+
+    public void Undo()
+    {
+        for (int i = 0; i < nodes.Count; i++)
+            network.SetValues(nodes[i], before[i]);
+    }
+
+    public void Redo()
+    {
+        for (int i = 0; i < nodes.Count; i++)
+            network.SetValues(nodes[i], after[i]);
+    }
+}
+
+// Several nodes deleted with their links, one after the other (each deletion renumbers the next nodes of its file).
+public sealed class PathNodeGroupDeleteEdit : IPathNodeGroupEdit
+{
+    private readonly PathNetwork _network;
+    private readonly List<(PathAreasState Before, PathAreasState After)> _steps;
+
+    private PathNodeGroupDeleteEdit(PathNetwork network, List<PathNode> nodes, List<PathNodeId> ids, List<(PathAreasState, PathAreasState)> steps, string description)
+    {
+        _network = network;
+        Nodes = nodes;
+        Ids = ids;
+        _steps = steps;
+        Description = description;
+    }
+
+    public string Description { get; }
+    public MapEntity? Subject => null;
+    public IReadOnlyList<PathNode> Nodes { get; }
+
+    // The number of each node when it was deleted, in the order of the deletions.
+    public IReadOnlyList<PathNodeId> Ids { get; }
+
+    public static PathNodeGroupDeleteEdit? Apply(PathNetwork network, IReadOnlyList<PathNode> nodes, string description) =>
+        Delete(network, nodes.Distinct().Select(n => (Func<PathNode?>)(() => n)), description);
+
+    // The same deletions on another computer: each number is looked up just before its deletion (Ids).
+    public static PathNodeGroupDeleteEdit? ApplyByIds(PathNetwork network, IReadOnlyList<PathNodeId> ids, string description) =>
+        Delete(network, ids.Select(id => (Func<PathNode?>)(() => network.GetNode(id) ?? throw new InvalidDataException($"Path node {id.AreaId}:{id.NodeId} not found here."))), description);
+
+    private static PathNodeGroupDeleteEdit? Delete(PathNetwork network, IEnumerable<Func<PathNode?>> nodes, string description)
+    {
+        var deleted = new List<PathNode>();
+        var ids = new List<PathNodeId>();
+        var steps = new List<(PathAreasState, PathAreasState)>();
+        foreach (var find in nodes)
+        {
+            if (find() is not { } node)
+                continue;
+            var id = node.Id;
+            if (network.DeleteNode(node) is not var (before, after))
+                continue;
+            deleted.Add(node);
+            ids.Add(id);
+            steps.Add((before, after));
+        }
+        return steps.Count > 0 ? new PathNodeGroupDeleteEdit(network, deleted, ids, steps, description) : null;
+    }
+
+    public void Undo()
+    {
+        for (int i = _steps.Count - 1; i >= 0; i--)
+            _network.Restore(_steps[i].Before);
+    }
+
+    public void Redo()
+    {
+        foreach (var step in _steps)
+            _network.Restore(step.After);
+    }
+}
+
 // Two nodes linked both ways.
 public sealed class PathLinkAddEdit : IPathNodeEdit
 {

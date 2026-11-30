@@ -113,6 +113,16 @@ internal sealed partial class AppState
     {
         if (SelectedPathNode is not { } node || World.PathNetwork is not { } network)
             return;
+        if (SelectedPathNodes.Count > 1)
+        {
+            int count = SelectedPathNodes.Count;
+            if (PathNodeGroupDeleteEdit.Apply(network, [.. SelectedPathNodes], L($"Supprimer {count} nœuds")) is not { } group)
+                return;
+            History.Add(group);
+            SelectedPathNode = null;
+            NotifyUndoable(L($"{group.Nodes.Count} nœuds supprimés avec leurs liens. Ctrl+Z pour annuler."));
+            return;
+        }
         var id = node.Id;
         if (PathNodeDeleteEdit.Apply(network, node, L($"Supprimer le nœud {id.AreaId}:{id.NodeId}")) is not { } edit)
             return;

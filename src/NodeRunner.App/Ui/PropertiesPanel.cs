@@ -153,6 +153,8 @@ internal sealed partial class PropertiesPanel(AppState state, Action<uint> showM
             if (Simple)
                 Widgets.Hint(L("Mode Simple : fichiers, LOD, réglages et salles sont dans le mode Avancé."), wrap: true);
         }
+        else if (state.SelectedPathNodes is { Count: > 1 } nodes && state.World.PathNetwork is { } nodesNetwork)
+            DrawPathNodes(nodes, nodesNetwork);
         else if (state.SelectedPathNode is { } node && state.World.PathNetwork is { } network)
             DrawPathNode(node, network);
         else if (state.SelectedScenario is { } scenario)

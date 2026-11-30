@@ -155,19 +155,40 @@ internal sealed partial class AppState
 
     // A node of the road network selected in the 3D view (an object selection clears it). Forgotten when the network is
     // read again (map loading).
+    // The last one clicked of SelectedPathNodes; setting it selects that node alone.
     public Data.Paths.PathNode? SelectedPathNode
     {
-        get => _selectedNodeNetwork == World.PathNetwork ? _selectedNode : null;
+        get => SelectedPathNodes is [.., var last] ? last : null;
         set
         {
             if (value is not null && IsItemLocked(() => NodeRunner.App.Online.SelectedItem.Node(value)))
                 return;
-            _selectedNode = value;
+            _selectedNodes.Clear();
+            if (value is not null)
+                _selectedNodes.Add(value);
             _selectedNodeNetwork = World.PathNetwork;
         }
     }
 
-    private Data.Paths.PathNode? _selectedNode;
+    // Nodes selected together (Ctrl or Shift + click), in the order they were clicked.
+    public IReadOnlyList<Data.Paths.PathNode> SelectedPathNodes => _selectedNodeNetwork == World.PathNetwork ? _selectedNodes : [];
+
+    // Adds the node to the selected nodes, or takes it out when it is in already. Objects are let go.
+    public void TogglePathNode(Data.Paths.PathNode node)
+    {
+        if (_selectedNodeNetwork != World.PathNetwork || _selection.Count > 0)
+        {
+            var kept = SelectedPathNodes.ToList();
+            Select(null);
+            _selectedNodes.AddRange(kept);
+            _selectedNodeNetwork = World.PathNetwork;
+        }
+        if (_selectedNodes.Remove(node) || IsItemLocked(() => NodeRunner.App.Online.SelectedItem.Node(node)))
+            return;
+        _selectedNodes.Add(node);
+    }
+
+    private readonly List<Data.Paths.PathNode> _selectedNodes = [];
     private Data.Paths.PathNetwork? _selectedNodeNetwork;
 
     // A scenario point selected in the 3D view (an object selection clears it). Forgotten when the scenarios are read
@@ -372,6 +393,7 @@ internal sealed partial class AppState
     {
         if (_selectionLibrary != World.Maps)
             Select(null);
+        _selectedNodes.Clear();
         if (!_selection.Remove(entity) && !IsLocked(entity))
             _selection.Add(entity);
     }
@@ -1090,7 +1112,14 @@ internal sealed partial class AppState
 
     internal void SelectAfterUndo(IEdit? edit, bool undone)
     {
-        if (edit is IPathNodeEdit nodeEdit)
+        if (edit is IPathNodeGroupEdit groupEdit)
+        {
+            Select(null);
+            if (edit is not PathNodeGroupDeleteEdit || undone)
+                foreach (var node in groupEdit.Nodes)
+                    TogglePathNode(node);
+        }
+        else if (edit is IPathNodeEdit nodeEdit)
         {
             Select(null);
             SelectedPathNode = edit is PathNodeDeleteEdit && !undone || edit is PathNodeAddEdit && undone ? null : nodeEdit.Node;

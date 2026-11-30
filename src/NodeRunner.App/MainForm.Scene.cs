@@ -380,8 +380,8 @@ internal sealed unsafe partial class MainForm
             return;
         DrawSelectionBox(lines, viewProjection);
         DrawPlacementBox(lines);
-        if (_state.SelectedPathNode is { } selectedNode && _state.World.PathNetwork is { } pathNetwork)
-            PathNodeLayer.DrawSelected(lines, pathNetwork, selectedNode, viewProjection, camera.Position);
+        if (_state.World.PathNetwork is { } pathNetwork)
+            PathNodeLayer.DrawSelected(lines, pathNetwork, _state.SelectedPathNodes, viewProjection, camera.Position);
         if (_state.SelectedScenario is { } selectedScenario)
             ScenarioLayer.DrawSelected(lines, selectedScenario, viewProjection, camera.Position);
         if (_state.SelectedOccluder is { } selectedOccluder)

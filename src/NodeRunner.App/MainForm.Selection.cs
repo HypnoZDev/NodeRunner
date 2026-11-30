@@ -25,10 +25,10 @@ internal sealed unsafe partial class MainForm
                     _placeClick = true;
                 else if (_state.Tool == TransformTool.Collision)
                     _collisionDragStart = _collisionDragCurrent = e.Location;
-                else if (e.Clicks == 2 && (ModifierKeys & Keys.Control) == 0)
+                else if (e.Clicks == 2 && !AddsToSelection)
                     _doorClick = e.Location;
                 else
-                    _pickRequest = (e.Location, (ModifierKeys & Keys.Control) != 0);
+                    _pickRequest = (e.Location, AddsToSelection);
             }
         };
         // Right click without moving the mouse (a drag turns the camera): context menu of the 3D view.
@@ -53,7 +53,7 @@ internal sealed unsafe partial class MainForm
         {
             if (e.Button == MouseButtons.Left && _collisionDragStart is { } start)
             {
-                _collisionPickRequest = (start, e.Location, (ModifierKeys & Keys.Control) != 0);
+                _collisionPickRequest = (start, e.Location, AddsToSelection);
                 _collisionDragStart = null;
             }
         };
@@ -89,6 +89,9 @@ internal sealed unsafe partial class MainForm
     }
 
     private const int DragThreshold = 4; // pixels: below, a click
+
+    // Ctrl or Shift held: a click adds to the selection (or takes out what is in it already).
+    private static bool AddsToSelection => (ModifierKeys & (Keys.Control | Keys.Shift)) != 0;
 
     private void DrawCollisionRectangle()
     {
@@ -217,10 +220,15 @@ internal sealed unsafe partial class MainForm
         // Road nodes first: a dot on the road is clicked on purpose, the road model is under it.
         var linkSource = _state.PathLinkSource;
         _state.PathLinkSource = null;
-        if (!control && _state.World.PathNetwork is { } network
+        if (_state.World.PathNetwork is { } network
             && PathNodeLayer.PickNode(network, viewProjection, _state.Camera.Position, new Vector2(click.X - scene.X, click.Y - scene.Y),
                 new Vector2(scene.Width, scene.Height), c => _state.IsLayerVisible(PathNodeLayer.LayerName(c)), 10f * UiTheme.Scale) is { } node)
         {
+            if (control)
+            {
+                _state.TogglePathNode(node);
+                return;
+            }
             if (linkSource is not null && linkSource != node)
                 _state.LinkPathNodes(linkSource, node);
             _state.Select(null);

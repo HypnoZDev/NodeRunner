@@ -553,6 +553,73 @@ internal sealed class PathNodeDeleteCodec : EditCodec<PathNodeDeleteEdit>
     }
 }
 
+internal sealed class PathNodeGroupMoveCodec : EditCodec<PathNodeGroupMoveEdit>
+{
+    public override string Tag => "path-node-move-group";
+
+    protected override void Write(PathNodeGroupMoveEdit edit, EditWriter w) =>
+        w.WriteList([.. edit.Nodes.Zip(edit.After)], item =>
+        {
+            w.Write(item.First.Id.AreaId);
+            w.Write(item.First.Id.NodeId);
+            w.Write(item.Second);
+        });
+
+    public override IEdit Apply(EditReader r, string description)
+    {
+        var network = r.Context.Paths ?? throw new InvalidOperationException("No road network here.");
+        var moves = r.ReadList(() => (Node: PathNodeCodecs.Node(network, r), After: r.ReadVector3()));
+        var before = moves.Select(m => m.Node.Position).ToList();
+        foreach (var (node, after) in moves)
+            network.MoveNode(node, after);
+        return new PathNodeGroupMoveEdit(network, [.. moves.Select(m => m.Node)], before, [.. moves.Select(m => m.After)], description);
+    }
+}
+
+internal sealed class PathNodeGroupValuesCodec : EditCodec<PathNodeGroupValuesEdit>
+{
+    public override string Tag => "path-node-values-group";
+
+    protected override void Write(PathNodeGroupValuesEdit edit, EditWriter w) =>
+        w.WriteList([.. edit.Nodes.Zip(edit.After)], item =>
+        {
+            w.Write(item.First.Id.AreaId);
+            w.Write(item.First.Id.NodeId);
+            PathNodeCodecs.Write(w, item.Second);
+        });
+
+    public override IEdit Apply(EditReader r, string description)
+    {
+        var network = r.Context.Paths ?? throw new InvalidOperationException("No road network here.");
+        var changes = r.ReadList(() => (Node: PathNodeCodecs.Node(network, r), After: PathNodeCodecs.ReadValues(r)));
+        var before = changes.Select(c => c.Node.Values).ToList();
+        foreach (var (node, after) in changes)
+            network.SetValues(node, after);
+        return new PathNodeGroupValuesEdit(network, [.. changes.Select(c => c.Node)], before, [.. changes.Select(c => c.After)], description);
+    }
+}
+
+internal sealed class PathNodeGroupDeleteCodec : EditCodec<PathNodeGroupDeleteEdit>
+{
+    public override string Tag => "path-node-delete-group";
+
+    // The numbers as they were at each deletion: deleting them again in this order finds the same nodes.
+    protected override void Write(PathNodeGroupDeleteEdit edit, EditWriter w) =>
+        w.WriteList(edit.Ids, id =>
+        {
+            w.Write(id.AreaId);
+            w.Write(id.NodeId);
+        });
+
+    public override IEdit Apply(EditReader r, string description)
+    {
+        var network = r.Context.Paths ?? throw new InvalidOperationException("No road network here.");
+        var ids = r.ReadList(() => new PathNodeId(r.ReadUShort(), r.ReadUShort()));
+        return PathNodeGroupDeleteEdit.ApplyByIds(network, ids, description)
+            ?? throw new InvalidDataException("Path nodes not deleted here.");
+    }
+}
+
 internal sealed class PathLinkDeleteCodec : EditCodec<PathLinkDeleteEdit>
 {
     public override string Tag => "path-link-delete";

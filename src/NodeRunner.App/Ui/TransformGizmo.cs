@@ -34,10 +34,10 @@ internal sealed class TransformGizmo(AppState state)
     private sealed class Drag
     {
         public required MapEntity[] Entities;   // The main one last; empty for a road node.
-        public PathNode? Node;
+        public PathNode[] Nodes = [];       // Road nodes moved together, the main one last.
         public NodeRunner.Data.Scenarios.ScenarioPoint? Scenario;
         public NodeRunner.Data.Scenarios.ScenarioValues? ScenarioStart;
-        public Vector3 NodeStart;
+        public Vector3[] NodeStarts = [];
         public OccluderSelection? Occluder;
         public OccluderBox? BoxStart;
         public CarGeneratorSelection? Spot;
@@ -89,16 +89,17 @@ internal sealed class TransformGizmo(AppState state)
     {
         _hovered = default;
         var entities = state.EditableSelection;
-        var node = entities.Count == 0 && state.World.PathNetwork is not null ? state.SelectedPathNode : null;
+        var nodes = entities.Count == 0 && state.World.PathNetwork is not null ? state.SelectedPathNodes : [];
+        var node = nodes.Count > 0 ? nodes[^1] : null;
         var occluder = entities.Count == 0 && node is null && state.SelectedOccluder is { Box: not null } selected ? selected : null;
         var spot = entities.Count == 0 && node is null && occluder is null && state.SelectedCarGenerator is { } selectedSpot ? selectedSpot : null;
         var zone = entities.Count == 0 && node is null && occluder is null && spot is null && state.SelectedTimecycle is { } selectedZone ? selectedZone : null;
         var light = entities.Count == 0 && node is null && occluder is null && spot is null && zone is null && state.SelectedLodLight is { } selectedLight ? selectedLight : null;
         var scenario = entities.Count == 0 && node is null && occluder is null && spot is null && zone is null && light is null ? state.SelectedScenario : null;
         var tool = state.Tool;
-        if (_drag is { } current && (!current.Entities.SequenceEqual(entities) || current.Node != node || current.Occluder != occluder || current.Spot != spot
+        if (_drag is { } current && (!current.Entities.SequenceEqual(entities) || !current.Nodes.SequenceEqual(nodes) || current.Occluder != occluder || current.Spot != spot
                                      || current.Zone != zone || current.Light != light || current.Scenario != scenario || current.Tool != tool))
-            EndDrag(commit: current.Entities.SequenceEqual(entities) && current.Node == node && current.Occluder == occluder && current.Spot == spot
+            EndDrag(commit: current.Entities.SequenceEqual(entities) && current.Nodes.SequenceEqual(nodes) && current.Occluder == occluder && current.Spot == spot
                             && current.Zone == zone && current.Light == light && current.Scenario == scenario);
 
         _spotMode = spot is not null;
@@ -107,7 +108,8 @@ internal sealed class TransformGizmo(AppState state)
             return;
         if (node is not null)
         {
-            if (tool != TransformTool.Move || !SetUpFrame(node.Position, null, tool))
+            var pivot = nodes.Count == 1 ? node.Position : GroupTransform.Pivot(nodes.Select(n => n.Position));
+            if (tool != TransformTool.Move || !SetUpFrame(pivot, null, tool))
                 return;
         }
         else if (occluder?.Box is { } box)
@@ -162,7 +164,7 @@ internal sealed class TransformGizmo(AppState state)
         {
             _hovered = FindHovered(tool, mouse);
             if (_hovered.Kind != Kind.None && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
-                BeginDrag(entities, node, occluder, spot, zone, light, scenario, tool, _hovered, mouse);
+                BeginDrag(entities, nodes, occluder, spot, zone, light, scenario, tool, _hovered, mouse);
         }
 
         if (_drag is not null || _hovered.Kind != Kind.None)
@@ -337,20 +339,20 @@ internal sealed class TransformGizmo(AppState state)
 
     // --- Dragging ---
 
-    private void BeginDrag(IReadOnlyList<MapEntity> entities, PathNode? node, OccluderSelection? occluder, CarGeneratorSelection? spot,
+    private void BeginDrag(IReadOnlyList<MapEntity> entities, IReadOnlyList<PathNode> nodes, OccluderSelection? occluder, CarGeneratorSelection? spot,
         TimecycleSelection? zone, LodLightSelection? light, NodeRunner.Data.Scenarios.ScenarioPoint? scenario, TransformTool tool, Handle handle, Vector2 mouse)
     {
         var drag = new Drag
         {
-            Entities = node is null && occluder is null && spot is null && zone is null && light is null && scenario is null ? [.. entities] : [],
+            Entities = nodes.Count == 0 && occluder is null && spot is null && zone is null && light is null && scenario is null ? [.. entities] : [],
             Scenario = scenario,
             ScenarioStart = scenario?.Values,
             Zone = zone,
             ZoneStart = zone?.Zone,
             Light = light,
             LightStart = light is { Light: not null } l ? LodLightValues.Of(l.Distant, l.Lod, l.Index) : null,
-            Node = node,
-            NodeStart = node?.Position ?? default,
+            Nodes = [.. nodes],
+            NodeStarts = [.. nodes.Select(n => n.Position)],
             Occluder = occluder,
             BoxStart = occluder?.Box,
             Spot = spot,
@@ -573,12 +575,16 @@ internal sealed class TransformGizmo(AppState state)
                 target.Z = state.GroundHeightAt(target with { Z = point.Position.Z }) ?? point.Position.Z;
             scenarios.SetValues(point, pointStart with { Position = target });
         }
-        if (drag.Node is { } node && state.World.PathNetwork is { } network)
+        if (state.World.PathNetwork is { } network)
         {
-            var target = drag.NodeStart + delta;
-            if (followGround)
-                target.Z = state.GroundHeightAt(target with { Z = node.Position.Z }) ?? node.Position.Z;
-            network.MoveNode(node, target);
+            for (int i = 0; i < drag.Nodes.Length; i++)
+            {
+                var node = drag.Nodes[i];
+                var target = drag.NodeStarts[i] + delta;
+                if (followGround)
+                    target.Z = state.GroundHeightAt(target with { Z = node.Position.Z }) ?? node.Position.Z;
+                network.MoveNode(node, target);
+            }
         }
         for (int i = 0; i < drag.Entities.Length; i++)
         {
@@ -600,7 +606,7 @@ internal sealed class TransformGizmo(AppState state)
     {
         if (!FollowsGround(drag))
             return "";
-        float rise = drag.Node is { } node ? node.Position.Z - drag.NodeStart.Z
+        float rise = drag.Nodes is [.., var node] ? node.Position.Z - drag.NodeStarts[^1].Z
             : drag.Scenario is { } point && drag.ScenarioStart is { } pointStart ? point.Position.Z - pointStart.Position.Z
             : drag.Main.Position.Z - drag.Starts[^1].Position.Z;
         return L($"    Z  {rise:+0.00;-0.00;0.00} m (sol)");
@@ -616,8 +622,8 @@ internal sealed class TransformGizmo(AppState state)
             zone.Map.SetTimecycleModifier(zone.Index, zoneStart);
         if (drag.Light is { } light && drag.LightStart is { } lightStart)
             lightStart.ApplyTo(light.Distant, light.Lod, light.Index);
-        if (drag.Node is { } node)
-            state.World.PathNetwork?.MoveNode(node, drag.NodeStart);
+        for (int i = 0; i < drag.Nodes.Length; i++)
+            state.World.PathNetwork?.MoveNode(drag.Nodes[i], drag.NodeStarts[i]);
         if (drag.Scenario is { } point && drag.ScenarioStart is { } pointStart)
             state.World.Scenarios?.SetValues(point, pointStart);
         for (int i = 0; i < drag.Entities.Length; i++)
@@ -696,10 +702,15 @@ internal sealed class TransformGizmo(AppState state)
                 state.History.Add(new ScenarioEdit(scenarios, point, pointStart, point.Values, L($"Déplacer le point de scénario {point.Index}")));
             return;
         }
-        if (drag.Node is { } node)
+        if (drag.Nodes.Length > 0)
         {
-            if (commit && node.Position != drag.NodeStart && state.World.PathNetwork is { } network)
-                state.History.Add(new PathNodeMoveEdit(network, node, drag.NodeStart, node.Position, L($"Déplacer le nœud {node.Id.AreaId}:{node.Id.NodeId}")));
+            var nodeEnds = drag.Nodes.Select(n => n.Position).ToArray();
+            if (!commit || nodeEnds.SequenceEqual(drag.NodeStarts) || state.World.PathNetwork is not { } network)
+                return;
+            if (drag.Nodes is [var node])
+                state.History.Add(new PathNodeMoveEdit(network, node, drag.NodeStarts[0], node.Position, L($"Déplacer le nœud {node.Id.AreaId}:{node.Id.NodeId}")));
+            else
+                state.History.Add(new PathNodeGroupMoveEdit(network, drag.Nodes, drag.NodeStarts, nodeEnds, L($"Déplacer {drag.Nodes.Length} nœuds")));
             return;
         }
         var ends = drag.Entities.Select(Placement.Of).ToArray();

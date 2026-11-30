@@ -70,7 +70,7 @@ internal sealed partial class PropertiesPanel
                 Widgets.PropertyText(L("Rue"), names.Describe(node.StreetNameHash));
             if (node.IsJunction)
                 Widgets.PropertyText(L("Carrefour"), L("oui"), L("Les données de carrefour du jeu restent les mêmes."));
-            DrawPathNodeValues(node, network);
+            DrawPathNodeValues([node], network);
             Widgets.EndProperties();
             Widgets.Hint(L("Enregistré dans le .ynd du projet au Ctrl+S, ajouté à l'export FiveM."), wrap: true);
         }
@@ -107,6 +107,29 @@ internal sealed partial class PropertiesPanel
         }
     }
 
+    // Several nodes (Ctrl or Shift + click): deleted, moved (handles) or changed together; the values shown are those
+    // of the last one clicked, a change goes to all of them.
+    private void DrawPathNodes(IReadOnlyList<PathNode> nodes, PathNetwork network)
+    {
+        ImGui.PushFont(UiTheme.SemiboldFont);
+        ImGui.TextUnformatted(L($"{Icons.Route}  {nodes.Count} nœuds sélectionnés"));
+        ImGui.PopFont();
+        Widgets.Hint(L("Ctrl ou Maj + clic pour en ajouter ou en retirer. Les poignées (outil Déplacer, touche 2) les déplacent ensemble."), wrap: true);
+        if (Widgets.Button(L($"{Icons.Trash}  Supprimer les {nodes.Count} nœuds"), L("Suppr. Supprime aussi leurs liens ; les nœuds suivants des fichiers sont renumérotés. Annulable avec Ctrl+Z en une fois.")))
+        {
+            state.DeleteSelectedPathNode();
+            return;
+        }
+        if (Widgets.Section(L("Valeurs"), "path_nodes") && Widgets.BeginProperties("##path_nodes"))
+        {
+            var last = nodes[^1];
+            Widgets.PropertyText(L("Affichées"), L($"celles du nœud {last.Id.AreaId}:{last.Id.NodeId} (dernier cliqué)"));
+            DrawPathNodeValues(nodes, network);
+            Widgets.EndProperties();
+            Widgets.Hint(L("Un changement s'applique à tous les nœuds sélectionnés ; le reste de leurs valeurs ne change pas."), wrap: true);
+        }
+    }
+
     private static readonly string[] LaneCounts = ["0", "1", "2", "3", "4", "5", "6", "7"];
 
     // Lanes of a link, towards its target and back; the link back gets them swapped. True when they changed (the
@@ -135,16 +158,30 @@ internal sealed partial class PropertiesPanel
 
     // Speed, density, special type and flags of a node; one undo step per change (the density when the slider is
     // released, the network being rebuilt on every change).
-    private void DrawPathNodeValues(PathNode node, PathNetwork network)
+    private void DrawPathNodeValues(IReadOnlyList<PathNode> nodes, PathNetwork network)
     {
-        string change = L($"Modifier le nœud {node.Id.AreaId}:{node.Id.NodeId}");
+        var node = nodes[^1];
+        string change = nodes.Count == 1 ? L($"Modifier le nœud {node.Id.AreaId}:{node.Id.NodeId}") : L($"Modifier {nodes.Count} nœuds");
         var values = node.Values;
-        void Commit(PathNodeValues after)
+        // One field changed: the same change for every node, their other values kept.
+        void Commit(Func<PathNodeValues, PathNodeValues> apply)
         {
-            if (after == values)
+            if (nodes.Count == 1)
+            {
+                var after = apply(values);
+                if (after == values)
+                    return;
+                network.SetValues(node, after);
+                state.History.Add(new PathNodeValuesEdit(network, node, values, after, change));
                 return;
-            network.SetValues(node, after);
-            state.History.Add(new PathNodeValuesEdit(network, node, values, after, change));
+            }
+            var before = nodes.Select(n => n.Values).ToArray();
+            var afters = before.Select(apply).ToArray();
+            if (afters.SequenceEqual(before))
+                return;
+            for (int i = 0; i < nodes.Count; i++)
+                network.SetValues(nodes[i], afters[i]);
+            state.History.Add(new PathNodeGroupValuesEdit(network, [.. nodes], before, afters, change));
         }
 
         Widgets.Property(L("Vitesse"), L("Vitesse des véhicules sur cette portion de route."));
@@ -154,7 +191,7 @@ internal sealed partial class PropertiesPanel
         {
             for (int i = 0; i < speeds.Length; i++)
                 if (ImGui.Selectable(speeds[i], i == values.Speed))
-                    Commit(values.WithSpeed(i));
+                    Commit(v => v.WithSpeed(i));
             ImGui.EndCombo();
         }
 
@@ -166,7 +203,7 @@ internal sealed partial class PropertiesPanel
         if (ImGui.IsItemDeactivated())
         {
             if (_densityDraft is { } chosen)
-                Commit(values.WithDensity(chosen));
+                Commit(v => v.WithDensity(chosen));
             _densityDraft = null;
         }
 
@@ -176,7 +213,7 @@ internal sealed partial class PropertiesPanel
         {
             foreach (var type in Enum.GetValues<PathNodeSpecialType>())
                 if (ImGui.Selectable(SpecialLabel(type), type == values.Special))
-                    Commit(values.WithSpecial(type));
+                    Commit(v => v.WithSpecial(type));
             ImGui.EndCombo();
         }
 
@@ -185,7 +222,7 @@ internal sealed partial class PropertiesPanel
             Widgets.Property(label, tooltip);
             bool on = values.Has(flag);
             if (ImGui.Checkbox($"##node_flag{(int)flag}", ref on))
-                Commit(values.With(flag, on));
+                Commit(v => v.With(flag, on));
         }
 
         if (Simple)
@@ -200,7 +237,7 @@ internal sealed partial class PropertiesPanel
             for (int i = 0; valid && i < 6; i++)
                 valid = byte.TryParse(parts[i], System.Globalization.NumberStyles.HexNumber, null, out bytes[i]);
             if (valid && bytes[5] < 8)
-                Commit(new PathNodeValues(bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5]));
+                Commit(_ => new PathNodeValues(bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5]));
             else
                 state.Notify(L("Octets invalides : 6 nombres hexadécimaux attendus (ex. 02 00 40 00 08 02), le dernier de 00 à 07."), warning: true);
         }

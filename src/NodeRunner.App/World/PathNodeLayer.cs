@@ -240,19 +240,24 @@ internal sealed class PathNodeLayer : IDisposable
     }
 
     // The selected node and its links, drawn over everything.
-    public static void DrawSelected(ColorRenderer lines, PathNetwork network, PathNode node, Matrix4x4 viewProjection, Vector3 cameraPosition)
+    public static void DrawSelected(ColorRenderer lines, PathNetwork network, IReadOnlyList<PathNode> nodes, Matrix4x4 viewProjection, Vector3 cameraPosition)
     {
+        if (nodes.Count == 0)
+            return;
         var color = new Vector4(1f, 0.75f, 0.1f, 1f);
         var linkColor = new Vector4(1f, 0.9f, 0.4f, 1f);
-        var p = node.Position + LineOffset;
-        lines.AddBox(p - new Vector3(0.6f), p + new Vector3(0.6f), Matrix4x4.Identity, color);
-        lines.AddLine(p, p + new Vector3(0, 0, 3f), color);
-        if (network.GetArea(node.Id.AreaId) is { } area)
+        foreach (var node in nodes)
         {
-            foreach (var link in area.LinksOf(node))
+            var p = node.Position + LineOffset;
+            lines.AddBox(p - new Vector3(0.6f), p + new Vector3(0.6f), Matrix4x4.Identity, color);
+            lines.AddLine(p, p + new Vector3(0, 0, 3f), color);
+            if (network.GetArea(node.Id.AreaId) is { } area)
             {
-                if (network.GetNode(link.Target) is { } target)
-                    lines.AddLine(p, target.Position + LineOffset, linkColor);
+                foreach (var link in area.LinksOf(node))
+                {
+                    if (network.GetNode(link.Target) is { } target)
+                        lines.AddLine(p, target.Position + LineOffset, linkColor);
+                }
             }
         }
         lines.Flush(viewProjection, cameraPosition, onTop: true);

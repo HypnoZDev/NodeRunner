@@ -43,7 +43,7 @@ internal sealed class ShortcutsWindow(AppState state)
                 A(KeyAction.SpeedDown), A(KeyAction.SpeedUp), A(KeyAction.FrameModel));
             Group(L("Sélection et outils"),
                 (L("Clic gauche"), L("Sélectionner")),
-                (L("Ctrl + clic"), L("Ajouter ou retirer de la sélection")),
+                (L("Ctrl ou Maj + clic"), L("Ajouter ou retirer de la sélection (objets, nœuds de route)")),
                 (L("Double-clic sur une porte"), L("L'ouvrir ou la fermer (vue 3D seulement)")),
                 (L("Double-clic sur un objet"), L("Modifier son modèle dans l'onglet Atelier")),
                 (L("Touches des 5 outils, dans l'Atelier"), L("Outils : Choisir, Déplacer, Percer, Ajouter, Textures")),
