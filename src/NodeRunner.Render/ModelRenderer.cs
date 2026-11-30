@@ -460,9 +460,9 @@ float4 PSTerrain(PS_INPUT input) : SV_Target
         float3 ground = first * (m1.r + saturate(1.0f - sum)) + Layer1.Sample(ColorSampler, uv).rgb * m1.g
             + Layer2.Sample(ColorSampler, uv).rgb * m1.b + Layer3.Sample(ColorSampler, uv).rgb * m2.r
             + Layer4.Sample(ColorSampler, uv).rgb * m2.g + Layer5.Sample(ColorSampler, uv).rgb * m2.b;
-        // Shaded by the vertex colour (light worked out in advance), as the game's own flattened colours of the same
-        // ground (the far ground, measured on the map).
-        ground *= (0.5f + 0.5f * input.color.rgb) * float3(0.83f, 0.83f, 0.8f) / max(sum, 1.0f);
+        // Times the vertex colour, as the game's shader does (on linear colours, like the cliffs and roads below: no
+        // step in brightness where the ground meets them); its flattened far ground matches this.
+        ground *= input.color.rgb / max(sum, 1.0f);
         // Tinted by the vertex colour, as the cliffs and roads drawn on their own.
         float3 rock = Cliff.Sample(ColorSampler, input.uv).rgb * input.color.rgb;
         return float4(Shade(input, float4(lerp(ground, rock, input.weights.x), 1.0f)).rgb, 1.0f);
