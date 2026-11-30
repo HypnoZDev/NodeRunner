@@ -217,8 +217,12 @@ public static class RdrDrawables
             int shaderIndex = shaderMap >= 0 ? res.UShort(shaderMap + index * 2) : 0;
             index++;
             var shader = shaderIndex < shaders.Count ? shaders[shaderIndex] : null;
-            if (ReadGeometry(res, geometry, shader, pose, tinted) is { } mesh)
+            if (ReadGeometry(res, geometry, shader, pose, tinted, out var stains) is { } mesh)
+            {
                 meshes.Add(mesh);
+                if (stains is not null)
+                    meshes.Add(stains);
+            }
         }
     }
 
@@ -226,8 +230,10 @@ public static class RdrDrawables
     // triangle strip (the ground's far tiles). Vertex buffer: vertex count at 4, stride at 0x0C, data at 0x10,
     // declaration at 0x18. Index buffer: count at 4, data at 8 (ushort).
     private const int GeometryPrimitive = 0x36, TriangleStrip = 4;
-    private static ModelMesh? ReadGeometry(Resource res, int geometry, Shader? shader, Matrix4x4 pose, bool tinted)
+    // stains: the third layer of the three-layer shaders, a copy of the mesh drawn over it (see ThirdLayer).
+    private static ModelMesh? ReadGeometry(Resource res, int geometry, Shader? shader, Matrix4x4 pose, bool tinted, out ModelMesh? stains)
     {
+        stains = null;
         if (geometry < 0 || IsHidden(shader))
             return null;
         int vertexBuffer = res.Pointer(geometry + 0x0C);
@@ -259,12 +265,15 @@ public static class RdrDrawables
         var normals = new Vector3[vertexCount];
         var texCoords = new Vector2[vertexCount];
         var colors = new Vector4[vertexCount];
-        // Buildings: the dirt laid over the colour ("<place>_dr_*", the second texture, with the second coordinates) and
-        // the shade of the whole building ("<place>_ao_*", with the next coordinates).
+        // Buildings: the dirt laid over the colour ("<place>_dr_*", the second texture, with the second coordinates), the
+        // stains, signs and drips of the three-layer shaders (third texture, third coordinates) and the shade of the
+        // whole building ("<place>_ao_*", with the next coordinates).
         string? dirt = layers is null && layout.HasTexCoord(1) ? Dirt(shader) : null;
-        int occlusionSet = dirt is null ? 1 : 2;
+        string? third = dirt is not null && layout.HasTexCoord(3) ? ThirdLayer(shader) : null;
+        int occlusionSet = dirt is null ? 1 : third is null && !IsThreeLayers(shader) ? 2 : 3;
         string? occlusion = layers is null && layout.HasTexCoord(occlusionSet) ? Occlusion(shader) : null;
         var dirtCoords = dirt is null ? null : new Vector2[vertexCount];
+        var thirdCoords = third is null ? null : new Vector2[vertexCount];
         var occlusionCoords = occlusion is null ? null : new Vector2[vertexCount];
         var maskCoords = layers is null ? null : new Vector2[vertexCount];
         var weights = layers is null ? null : new Vector4[vertexCount];
@@ -282,6 +291,8 @@ public static class RdrDrawables
             colors[v] = layout.Color(vertex);
             if (dirtCoords is not null)
                 dirtCoords[v] = layout.TexCoord(vertex, 1);
+            if (thirdCoords is not null)
+                thirdCoords[v] = layout.TexCoord(vertex, 2);
             if (occlusionCoords is not null)
                 occlusionCoords[v] = layout.TexCoord(vertex, occlusionSet);
             if (layers is not null)
@@ -306,7 +317,7 @@ public static class RdrDrawables
         if (!layout.HasNormal)
             Gta4Drawables.FlatNormals(positions, triangles, normals);
 
-        return new ModelMesh
+        var mesh = new ModelMesh
         {
             Positions = positions,
             Normals = normals,
@@ -336,9 +347,38 @@ public static class RdrDrawables
                 && name?.Contains("glow", StringComparison.Ordinal) != true && BlendModeOf(name) != MeshBlendMode.Water,
             Emission = name is not null && name.Contains("glow", StringComparison.Ordinal) ? MeshEmission.Night : MeshEmission.None,
         };
+        // The game blends the third layer by its alpha over the colour and the dirt, before the shade and the vertex
+        // colour: the same as the mesh again with that texture, blended over it (same vertices, same depth).
+        if (third is not null)
+        {
+            // Its own positions: recentred models move each mesh's positions in place (RdrModelReader.Moved).
+            stains = new ModelMesh
+            {
+                Positions = (Vector3[])positions.Clone(),
+                Normals = normals,
+                TexCoords = thirdCoords!,
+                Colors = colors,
+                Indices = triangles,
+                DiffuseTextureName = third,
+                OcclusionTextureName = occlusion,
+                OcclusionTexCoords = occlusionCoords,
+                ShaderHash = mesh.ShaderHash,
+                BlendMode = MeshBlendMode.Translucent,
+                VertexColored = mesh.VertexColored,
+            };
+        }
+        return mesh;
     }
 
     private const float SecondSetScale = 32f;
+
+    private static bool IsThreeLayers(Shader? shader) => shader?.Name?.StartsWith("rdr2_layer_3", StringComparison.Ordinal) == true;
+
+    // The third layer of the three-layer shaders ("rdr2_layer_3_*": colour, dirt, this layer, relief, shade): drips,
+    // water stains, painted signs, graffiti.
+    private static string? ThirdLayer(Shader? shader) =>
+        IsThreeLayers(shader) && shader!.Textures.Count > 2 && !shader.Textures[2].EndsWith("_n", StringComparison.Ordinal)
+        && !shader.Textures[2].Contains("_ao_", StringComparison.Ordinal) ? shader.Textures[2] : null;
 
     // The dirt layer of the layered shaders ("rdr2_layer_2/3_*"): their second texture, named "<place>_dr_*".
     private static string? Dirt(Shader? shader) =>

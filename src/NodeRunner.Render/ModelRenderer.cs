@@ -439,10 +439,13 @@ float4 Shade(PS_INPUT input)
         color.rgb *= input.palette;
     else if (Terrain.w > 2.5f)
     {
-        // Dirt laid over the colour (overlay blend, as the game's layered shaders), as much as its alpha says.
+        // Dirt laid over the colour (overlay blend, as the game's layered shaders), as much as its alpha says, over the
+        // colour greyed as much.
         float4 dirt = Layer1.Sample(ColorSampler, input.maskUv);
-        float3 over = dirt.rgb < 0.5f ? 2.0f * dirt.rgb * color.rgb : 1.0f - 2.0f * (1.0f - dirt.rgb) * (1.0f - color.rgb);
-        color.rgb = lerp(color.rgb, over, saturate(dirt.a));
+        float amount = saturate(dirt.a);
+        float3 grey = lerp(color.rgb, dot(color.rgb, float3(0.2125f, 0.7154f, 0.0721f)), amount);
+        float3 over = dirt.rgb < 0.5f ? 2.0f * dirt.rgb * grey : 1.0f - 2.0f * (1.0f - dirt.rgb) * (1.0f - grey);
+        color.rgb = lerp(color.rgb, over, amount);
     }
     else if (Terrain.w > 0.5f)
         color.rgb *= Layer1.Sample(ColorSampler, input.maskUv).rgb;
