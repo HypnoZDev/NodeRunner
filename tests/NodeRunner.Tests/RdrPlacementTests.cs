@@ -53,6 +53,53 @@ public class RdrPlacementTests
     }
 
     [Fact]
+    public void Sector_MarksTheOtherStatesOfABuilding()
+    {
+        var data = new byte[0x1000];
+        void UInt(int at, uint value) => BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(at), value);
+        void Float(int at, float value) => BinaryPrimitives.WriteSingleLittleEndian(data.AsSpan(at), value);
+        void Text(int at, string text) => Encoding.ASCII.GetBytes(text + "\0").CopyTo(data, at);
+        void Record(int at, string name, int nameAt)
+        {
+            UInt(at, 0x01913300);
+            for (int row = 0; row < 4; row++)
+            {
+                if (row < 3)
+                    Float(at + 0x40 + row * 20, 1);
+                UInt(at + 0x40 + row * 16 + 12, 0x7F800001);
+            }
+            UInt(at + 0xA0, Joaat.Hash(name));
+            UInt(at + 0xB8, Base + (uint)nameAt);
+            Text(nameAt, name);
+        }
+        void Group(int at, int nameAt, int boxAt, float minX, float maxX, int record)
+        {
+            UInt(at, 0x01909C38);
+            UInt(at + 0x08, Base + (uint)nameAt);
+            UInt(at + 0x24, Base + (uint)boxAt);
+            Float(boxAt, minX);
+            Float(boxAt + 0x10, maxX);
+            Float(boxAt + 0x18, 10);
+            UInt(at + 0xFC, Base + (uint)record);
+            UInt(at + 0x100, 1);
+        }
+        Record(0x100, "beh_house01x", 0xE00);
+        Record(0x1E0, "beh_house02x", 0xE20);
+        Record(0x2C0, "beh_fence02x", 0xE40);
+        Group(0x400, 0xE00, 0xD00, 0, 10, 0x100);
+        Group(0x600, 0xE20, 0xD40, 0, 10.5f, 0x1E0);
+        // Same name but elsewhere: another fence, not another state.
+        Text(0xE60, "beh_fence01x");
+        Group(0x800, 0xE60, 0xD80, 50, 60, 0x2C0);
+        Group(0xA00, 0xE40, 0xDC0, 0, 10, 0x2C0);
+
+        var placements = RdrSector.Read(new Gta4Drawables.Resource(data, data.Length));
+
+        Assert.Equal(["beh_house02x"], placements.Where(p => p.Variant).Select(p => p.Name));
+        Assert.Equal(3, placements.Count);
+    }
+
+    [Fact]
     public void Index_IsSavedAndReadBackForTheSameArchivesOnly()
     {
         var index = new RdrIndex

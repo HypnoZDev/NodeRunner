@@ -146,7 +146,7 @@ public sealed class RdrScene
                 for (int i = 0; i < sectors[s].Placements.Count; i++)
                 {
                     var placement = sectors[s].Placements[i];
-                    if (!placement.Transform.IsIdentity || IsMultiplayer(placement.Name)
+                    if (!placement.Transform.IsIdentity || IsMultiplayer(placement.Name) || placement.Variant
                         || !index.Models.TryGetValue(placement.ModelHash, out var model) || IsStandIn(model.Path)
                         || IsMultiplayer(Path.GetFileName(model.Path)))
                         continue;
@@ -216,7 +216,8 @@ public sealed class RdrScene
                 for (int i = 0; i < placements.Count; i++)
                 {
                     var placement = placements[i];
-                    if (IsMultiplayer(placement.Name))
+                    // Another state of a building only shows when the story swaps it in.
+                    if (IsMultiplayer(placement.Name) || placement.Variant)
                         continue;
                     if (!index.Models.TryGetValue(placement.ModelHash, out var model))
                     {
