@@ -4,6 +4,7 @@ using NodeRunner.Data.Models;
 using NodeRunner.Data.Native.Rdr;
 using NodeRunner.Data.Textures;
 using NodeRunner.Data.Water;
+using NodeRunner.Render;
 
 namespace NodeRunner.App.World;
 
@@ -20,6 +21,10 @@ internal sealed class RdrWorld : IOtherWorld, IDisposable
     private volatile string _status = "";
     private volatile string? _error;
     private volatile RdrScene? _scene;
+    private volatile IReadOnlyDictionary<string, RdrSkyhat> _skyhats = new Dictionary<string, RdrSkyhat>();
+
+    // The game's light of each weather through the day, by the weather's name in its files.
+    private static readonly string[] SkyhatWeathers = ["clear", "fair", "cloudy", "rainy", "stormy", "snowy"];
 
     public RdrFileSystem Files { get; private set; } = new();
 
@@ -73,6 +78,7 @@ internal sealed class RdrWorld : IOtherWorld, IDisposable
         _busy = true;
         _error = null;
         _scene = null;
+        _skyhats = new Dictionary<string, RdrSkyhat>();
         Folder = folder;
         var files = Files = new RdrFileSystem();
         ModelReader = new RdrModelReader(files);
@@ -93,6 +99,7 @@ internal sealed class RdrWorld : IOtherWorld, IDisposable
                 if (ModelReader is RdrModelReader reader)
                     reader.Recentered = scene.Recentered;
                 _scene = scene;
+                _skyhats = ReadSkyhats(files);
                 _status = L($"Chargé en {clock.Elapsed.TotalSeconds:0.0} s.");
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -104,6 +111,39 @@ internal sealed class RdrWorld : IOtherWorld, IDisposable
                 _busy = false;
             }
         });
+    }
+
+    // The light of a weather of the menu, as the game has it (null until the map is read, or without its file).
+    public RdrSkyhat? Skyhat(Weather weather) => _skyhats.GetValueOrDefault(weather switch
+    {
+        Weather.ExtraSunny => "clear",
+        Weather.Clear or Weather.Clearing or Weather.Smog => "fair",
+        Weather.Clouds or Weather.Overcast or Weather.Foggy => "cloudy",
+        Weather.Rain => "rainy",
+        Weather.Thunder => "stormy",
+        Weather.Snow => "snowy",
+        _ => "clear",
+    }) ?? _skyhats.GetValueOrDefault("clear");
+
+    private static Dictionary<string, RdrSkyhat> ReadSkyhats(RdrFileSystem files)
+    {
+        var skyhats = new Dictionary<string, RdrSkyhat>();
+        foreach (string weather in SkyhatWeathers)
+        {
+            string ending = $@"\tune\skyhat\kfskyhat_{weather}.xml";
+            if (files.AllFiles.FirstOrDefault(p => p.EndsWith(ending, StringComparison.OrdinalIgnoreCase)) is not { } path
+                || files.ReadFile(path) is not { } bytes)
+                continue;
+            try
+            {
+                skyhats[weather] = RdrSkyhat.Read(new MemoryStream(bytes));
+            }
+            catch (System.Xml.XmlException ex)
+            {
+                Diagnostics.ErrorLog.Add("Red Dead Redemption", $"{path} : {ex.Message}");
+            }
+        }
+        return skyhats;
     }
 
     // Read back from its file while the archives are unchanged; otherwise built again (a few seconds) and kept.

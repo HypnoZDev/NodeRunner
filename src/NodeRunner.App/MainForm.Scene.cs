@@ -77,11 +77,18 @@ internal sealed unsafe partial class MainForm
         var shownWeather = Ui.WeatherChoice.Shown(settings, _state.ActiveGame);
         float fogDistance = settings.Fog ? settings.FogDistance : 0f;
         var lighting = SceneLighting.ForHour(settings.TimeOfDay, fogDistance);
+        // The first trilogy and Red Dead Redemption are lit by their own files (light of each hour and weather).
+        var rdrSkyhat = _state.IsRdr ? _state.Rdr.Skyhat(shownWeather) : null;
+        bool ownLight = _state.IsClassic || rdrSkyhat is not null;
         if (_state.IsClassic)
         {
             lighting = _classicLighting.Apply(lighting, _state.Classic.TimeCycle, settings.TimeOfDay, camera.Position,
                 ClassicLighting.SkyOf(shownWeather));
             fogDistance = lighting.FogDistance;
+        }
+        else if (rdrSkyhat is not null)
+        {
+            lighting = RdrLighting.Apply(rdrSkyhat, settings.TimeOfDay, fogDistance);
         }
         // The scene in an image of its own (HDR light, fewer pixels) when the settings ask for it, else straight into
         // the window.
@@ -98,7 +105,7 @@ internal sealed unsafe partial class MainForm
         // keeps the light of its own weather files).
         var weather = CloudWeather.For(shownWeather);
         var cloudLighting = lighting;
-        if (!_state.IsClassic)
+        if (!ownLight)
         {
             lighting = lighting.WithWeather(weather);
             if (shownWeather == Weather.Thunder)
@@ -113,8 +120,8 @@ internal sealed unsafe partial class MainForm
         }
         else
         {
-            // The first trilogy keeps the light of its weather files; only the rain on the ground and the hurricane's
-            // lightning are added.
+            // The first trilogy and Red Dead Redemption keep the light of their weather files; only the rain on the
+            // ground and the lightning are added.
             lighting = lighting with { Wetness = Math.Clamp(weather.Wet, 0f, 1f) };
             if (shownWeather == Weather.Thunder)
             {
