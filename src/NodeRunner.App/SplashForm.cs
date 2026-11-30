@@ -79,11 +79,20 @@ internal sealed partial class SplashForm : Form
 
     // Game choice: shown from ChoiceFrom, the highlighted game starts by itself after ChoiceDelay without any input.
     private const float ChoiceFrom = 0.3f, ChoiceDelay = 3f;
-    private static RectangleF ButtonRect(int index) => new(Gutter + 140f * index, 334f, 128f, 42f);
+    // One button for the game opened last, one "Other games" button opening the others in a list above it.
+    private static readonly RectangleF MainButton = new(Gutter, 334f, 150f, 42f);
+    private static readonly RectangleF MoreButton = new(Gutter + 162f, 334f, 132f, 42f);
+    private const float RowHeight = 36f, ListPad = 4f;
 
-    private RectangleF ButtonOf(GameKind game) => ButtonRect(Math.Max(0, _games.IndexOf(game)));
+    private RectangleF ListRect => new(MoreButton.X, MoreButton.Y - 8f - (_others.Count * RowHeight + 2f * ListPad),
+        180f, _others.Count * RowHeight + 2f * ListPad);
 
-    private RectangleF LastButton => ButtonRect(Math.Max(0, _games.Count - 1));
+    private RectangleF RowRect(int index) => new(ListRect.X + ListPad, ListRect.Y + ListPad + index * RowHeight, ListRect.Width - 2f * ListPad, RowHeight - 2f);
+
+    private RectangleF ButtonOf(GameKind game) => game == _main ? MainButton
+        : _listOpen && _others.IndexOf(game) is >= 0 and var i ? RowRect(i) : MoreButton;
+
+    private RectangleF LastButton => _others.Count > 0 ? MoreButton : MainButton;
 
     // Timeline of the intro, in seconds.
     private const float TraceFrom = 0.15f, TraceTo = 1.0f;
@@ -99,12 +108,17 @@ internal sealed partial class SplashForm : Form
     private readonly RdrWorld _rdr;
     // One button per game found; the trilogy has one button, for the game of it opened last.
     private readonly List<GameKind> _games;
+    private readonly GameKind _main;
+    private readonly List<GameKind> _others;
     private readonly Action<GameKind>? _choose;
     private GameKind _game;
     private bool _chosen;
     private float _chosenAt;
     private bool _choiceTouched;
     private GameKind? _hover;
+    private bool _hoverMore;
+    private bool _listOpen;
+    private int _listIndex = -1; // Row picked with the keyboard; -1 = the main button.
     private readonly GraphicsPath _numeralV = Numeral("V"), _numeralIV = Numeral("IV"), _numeralIII = Numeral("III"), _numeralI = Numeral("I");
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 15 };
     private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
@@ -153,6 +167,10 @@ internal sealed partial class SplashForm : Form
         _games = games.Count > 0 ? [.. games] : [game];
         _preloadModels = preloadModels;
         _game = game;
+        _main = _games.Contains(game) ? game : _games[0];
+        _others = [.. _games.Where(g => g != _main)];
+        if (choose is not null)
+            _game = _main;
         _gta4Episode = gta4Episode;
         _choose = choose;
         _chosen = choose is null;
@@ -324,13 +342,24 @@ internal sealed partial class SplashForm : Form
         _choose?.Invoke(game);
     }
 
-    private GameKind? ButtonAt(Point pixel)
+    private (GameKind? Game, bool More) ButtonAt(Point pixel)
     {
         var p = new PointF(pixel.X / _scale, pixel.Y / _scale);
-        for (int i = 0; i < _games.Count; i++)
-            if (ButtonRect(i).Contains(p))
-                return _games[i];
-        return null;
+        if (_listOpen)
+            for (int i = 0; i < _others.Count; i++)
+                if (RowRect(i).Contains(p))
+                    return (_others[i], false);
+        if (MainButton.Contains(p))
+            return (_main, false);
+        return (null, _others.Count > 0 && MoreButton.Contains(p));
+    }
+
+    private void Pick(int index)
+    {
+        _listIndex = index;
+        _listOpen = index >= 0;
+        _game = index >= 0 ? _others[index] : _main;
+        _choiceTouched = true;
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -338,16 +367,29 @@ internal sealed partial class SplashForm : Form
         base.OnMouseMove(e);
         if (_chosen)
             return;
-        _hover = Now >= ChoiceFrom ? ButtonAt(e.Location) : null;
-        Cursor = _hover is null ? Cursors.Default : Cursors.Hand;
-        _choiceTouched |= _hover is not null;
+        (_hover, _hoverMore) = Now >= ChoiceFrom ? ButtonAt(e.Location) : (null, false);
+        bool over = _hover is not null || _hoverMore;
+        Cursor = over ? Cursors.Hand : Cursors.Default;
+        _choiceTouched |= over;
     }
 
     protected override void OnMouseClick(MouseEventArgs e)
     {
         base.OnMouseClick(e);
-        if (!_chosen && e.Button == MouseButtons.Left && Now >= ChoiceFrom && ButtonAt(e.Location) is { } game)
-            Choose(game);
+        if (_chosen || e.Button != MouseButtons.Left || Now < ChoiceFrom)
+            return;
+        var (game, more) = ButtonAt(e.Location);
+        if (game is { } picked)
+            Choose(picked);
+        else if (more)
+        {
+            _listOpen = !_listOpen;
+            _choiceTouched = true;
+            if (!_listOpen)
+                Pick(-1);
+        }
+        else if (_listOpen)
+            Pick(-1);
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -355,12 +397,13 @@ internal sealed partial class SplashForm : Form
         base.OnKeyDown(e);
         if (_chosen)
             return;
-        if (e.KeyCode is Keys.Left or Keys.Right)
-        {
-            int index = Math.Max(0, _games.IndexOf(_game)) + (e.KeyCode == Keys.Right ? 1 : -1);
-            _game = _games[(index + _games.Count) % _games.Count];
-            _choiceTouched = true;
-        }
+        // Rows go upwards from the main button: Up / Right climb the list, Down / Left come back to the main button.
+        if (e.KeyCode is Keys.Up or Keys.Right && _others.Count > 0)
+            Pick(_listIndex < 0 ? _others.Count - 1 : Math.Max(0, _listIndex - 1));
+        else if (e.KeyCode is Keys.Down or Keys.Left && _others.Count > 0)
+            Pick(_listIndex < 0 || _listIndex == _others.Count - 1 ? -1 : _listIndex + 1);
+        else if (e.KeyCode == Keys.Escape && _listOpen)
+            Pick(-1);
         else if (e.KeyCode is Keys.Enter or Keys.Space)
             Choose(_game);
     }
@@ -516,7 +559,7 @@ internal sealed partial class SplashForm : Form
         }
     }
 
-    // The two game buttons where the loading bar will be, with the countdown; faded out once a game is picked.
+    // The game buttons where the loading bar will be, with the countdown; faded out once a game is picked.
     private void DrawChoice(Graphics g, float t)
     {
         if (_choose is null)
@@ -526,10 +569,58 @@ internal sealed partial class SplashForm : Form
             return;
         int Alpha(int a) => Math.Clamp((int)(a * visible), 0, 255);
         using (var label = new SolidBrush(Color.FromArgb(Alpha(0xFF), 0x8A, 0x94, 0xAA)))
-            g.DrawString(L("Jeu à ouvrir"), _statusFont, label, Gutter, ButtonRect(0).Y - 22f);
-        foreach (var game in _games)
+            g.DrawString(L("Jeu à ouvrir"), _statusFont, label, Gutter, MainButton.Y - 22f);
+
+        static GraphicsPath Rounded(RectangleF rect)
         {
-            var rect = ButtonOf(game);
+            var path = new GraphicsPath();
+            const float D = 8f;
+            path.AddArc(rect.X, rect.Y, D, D, 180, 90);
+            path.AddArc(rect.Right - D, rect.Y, D, D, 270, 90);
+            path.AddArc(rect.Right - D, rect.Bottom - D, D, D, 0, 90);
+            path.AddArc(rect.X, rect.Bottom - D, D, D, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+
+        void Frame(RectangleF rect, bool selected, bool hovered)
+        {
+            using var path = Rounded(rect);
+            using (var fill = new SolidBrush(Color.FromArgb(Alpha(selected ? 70 : hovered ? 45 : 22), Accent)))
+                g.FillPath(fill, path);
+            using var pen = new Pen(Color.FromArgb(Alpha(selected ? 0xFF : hovered ? 200 : 100), AccentLight), selected ? 1.4f : 1f);
+            g.DrawPath(pen, path);
+        }
+
+        DrawGame(_main, MainButton);
+        if (_others.Count > 0)
+        {
+            Frame(MoreButton, _listOpen, _hoverMore);
+            string more = L("Autres jeux");
+            var moreSize = g.MeasureString(more, _taglineFont);
+            using (var ink = new SolidBrush(Color.FromArgb(Alpha(0xFF), _listOpen ? Color.White : Color.FromArgb(0xA8, 0xB2, 0xC8))))
+                g.DrawString(more, _taglineFont, ink, MoreButton.X + 12f, MoreButton.Y + (MoreButton.Height - moreSize.Height) / 2f);
+            // Chevron: up while the list (which opens upwards) is closed, down while it is open.
+            float cx = MoreButton.Right - 18f, cy = MoreButton.Y + MoreButton.Height / 2f, dy = _listOpen ? 2.5f : -2.5f;
+            using (var pen = new Pen(Color.FromArgb(Alpha(0xFF), AccentLight), 1.4f))
+                g.DrawLines(pen, [new PointF(cx - 5f, cy - dy), new PointF(cx, cy + dy), new PointF(cx + 5f, cy - dy)]);
+
+            if (_listOpen)
+            {
+                using (var panel = Rounded(ListRect))
+                {
+                    using (var fill = new SolidBrush(Color.FromArgb(Alpha(240), Background)))
+                        g.FillPath(fill, panel);
+                    using var pen = new Pen(Color.FromArgb(Alpha(120), AccentLight), 1f);
+                    g.DrawPath(pen, panel);
+                }
+                for (int i = 0; i < _others.Count; i++)
+                    DrawGame(_others[i], RowRect(i));
+            }
+        }
+
+        void DrawGame(GameKind game, RectangleF rect)
+        {
             string text = game switch
             {
                 GameKind.Gta5 => "GTA V",
@@ -538,17 +629,7 @@ internal sealed partial class SplashForm : Form
                 _ => L("Trilogie"),
             };
             bool selected = game == _game;
-            using var path = new GraphicsPath();
-            const float D = 8f;
-            path.AddArc(rect.X, rect.Y, D, D, 180, 90);
-            path.AddArc(rect.Right - D, rect.Y, D, D, 270, 90);
-            path.AddArc(rect.Right - D, rect.Bottom - D, D, D, 0, 90);
-            path.AddArc(rect.X, rect.Bottom - D, D, D, 90, 90);
-            path.CloseFigure();
-            using (var fill = new SolidBrush(Color.FromArgb(Alpha(selected ? 70 : _hover == game ? 45 : 22), Accent)))
-                g.FillPath(fill, path);
-            using (var pen = new Pen(Color.FromArgb(Alpha(selected ? 0xFF : _hover == game ? 200 : 100), AccentLight), selected ? 1.4f : 1f))
-                g.DrawPath(pen, path);
+            Frame(rect, selected, _hover == game);
 
             const float NumeralHeight = 24f;
             var numeral = game switch

@@ -1158,6 +1158,7 @@ public static partial class English
         ("Archive IMG", "IMG archive"),
         ("Placements (WPL)", "Placements (WPL)"),
         ("Jeu à ouvrir", "Game to open"),
+        ("Autres jeux", "Other games"),
         ("Clique sur un jeu ou appuie sur Entrée", "Click a game or press Enter"),
         ("Démarrage dans {0} s  ·  clic ou Entrée pour choisir", "Starting in {0} s  ·  click or Enter to choose"),
         ("Liberty City, ouverte en grand.", "Liberty City, wide open."),
