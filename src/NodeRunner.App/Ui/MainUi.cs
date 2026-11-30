@@ -77,6 +77,8 @@ internal sealed class MainUi
             ToggleLibrary = ToggleLibrary,
             IsLibraryShown = () => _showLibrary,
             ToggleLevels = _levelsWindow.Toggle,
+            TestInFiveM = GameLink.TestInGame,
+            TestInFiveMTip = () => GameLink.TestTip,
         };
         _errorWindow = new ErrorWindow(state, modelLayer, collisionLayer, navMeshLayer);
         _statusBar = new StatusBar(state, modelLayer, _errorWindow.Open)

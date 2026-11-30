@@ -246,6 +246,26 @@ internal sealed class GameLinkWindow(AppState state)
         }
     }
 
+    // Toolbar's "Test in FiveM": sends the project when the game is there and something changed, otherwise shows what is
+    // missing (server to choose, link to install, game to join).
+    public void TestInGame()
+    {
+        Open();
+        if (Ready && _export?.HasChanges == true)
+            Send();
+    }
+
+    private bool Ready => Server is { } server && GameLinkResource.IsServerFolder(server)
+                          && GameLinkResource.StateOf(server) == GameLinkResource.State.Installed && state.Link.IsConnected;
+
+    public string TestTip => Server is null || !GameLinkResource.IsServerFolder(Server)
+        ? L("Voir tes modifications dans le vrai jeu, sur ton serveur FiveM local : ouvre la configuration du lien (une fois).")
+        : GameLinkResource.StateOf(Server) != GameLinkResource.State.Installed
+            ? L("Voir tes modifications dans le vrai jeu : installe d'abord le lien sur ton serveur.")
+            : !state.Link.IsConnected
+                ? L("Voir tes modifications dans le vrai jeu : lance ton serveur FiveM et rejoins-le.")
+                : L($"Envoie le projet à ton serveur (ressource « {state.ExportResourceName} ») et le recharge en jeu ; la fenêtre suit chaque étape.");
+
     public void Open()
     {
         _open = true;

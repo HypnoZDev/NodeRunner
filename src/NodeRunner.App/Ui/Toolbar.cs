@@ -20,6 +20,14 @@ internal sealed class Toolbar(AppState state, Action drawProjectMenu, Action bro
     // Manhunt 2: the list of its levels.
     public Action? ToggleLevels { get; init; }
 
+    // GTA V: send the project to the mapper's FiveM server (or set the link up first).
+    public Action? TestInFiveM { get; init; }
+    public Func<string>? TestInFiveMTip { get; init; }
+
+    // The tip reads the server's files: refreshed now and then, not every frame.
+    private string _fiveMTip = "";
+    private double _fiveMTipAt = double.MinValue;
+
     public void Draw()
     {
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(8, PaddingY));
@@ -124,37 +132,60 @@ internal sealed class Toolbar(AppState state, Action drawProjectMenu, Action bro
     {
         Widgets.ToolbarSeparator();
         var online = state.Online;
-        string onlineLabel = online.Session is { IsOver: false } session ? L($"Online · {session.Participants.Count}") : online.IsPreparing ? "Online..." : "Online";
+        string team = L("Équipe");
+        string onlineLabel = online.Session is { IsOver: false } session ? $"{team} · {session.Participants.Count}" : online.IsPreparing ? $"{team}..." : team;
         if (Widgets.ToolbarButton(Icons.Users, onlineLabel,
-                L("NodeRunner Online : modifier la carte à plusieurs (jusqu'à 5 personnes), le projet restant sur le PC de l'hôte."),
+                L("Travailler à plusieurs sur la même carte en direct (NodeRunner Online, jusqu'à 5 personnes), le projet restant sur le PC de l'hôte."),
                 active: online.IsActive))
             toggleOnline();
-        DrawGlow();
+        // Animated only while something is under way.
+        if (online.IsPreparing)
+            DrawGlow();
     }
 
-    // Play, in the middle of the bar when there is room (after the other buttons otherwise).
+    // "Walk in 3D" and "Test in FiveM" side by side, in the middle of the bar when there is room (after the other
+    // buttons otherwise): one stays in NodeRunner, the other goes to the real game.
     private void DrawPlay()
     {
-        if (!state.Features.Play)
+        bool play = state.Features.Play;
+        bool fiveM = TestInFiveM is not null && state.Features.Editing && state.Features.Gta5Exports;
+        if (!play && !fiveM)
             return;
-        string label = $"{Icons.Play}  Play";
-        float width = ImGui.CalcTextSize(label).X + ImGui.GetStyle().FramePadding.X * 2f;
+        string walk = L("Parcourir en 3D");
+        string test = L("Tester dans FiveM");
+        var padding = ImGui.GetStyle().FramePadding.X * 2f;
+        float width = (play ? ImGui.CalcTextSize($"{Icons.Play}  {walk}").X + padding : 0f)
+                      + (fiveM ? ImGui.CalcTextSize($"{Icons.Monitor}  {test}").X + padding : 0f)
+                      + (play && fiveM ? ImGui.GetStyle().ItemSpacing.X : 0f);
         float centre = (ImGui.GetWindowWidth() - width) * 0.5f;
         ImGui.SameLine();
         if (centre > ImGui.GetCursorPosX() + 16f)
             ImGui.SetCursorPosX(centre);
         else
             Widgets.ToolbarSeparator();
-        bool ready = state.PlayGame?.Data is not null && !state.MapCovered;
-        string keys = state.Keys.First(KeyAction.Play) is { } key ? $" ({key})" : "";
-        string tip = ready
-            ? L($"Marcher sur la carte avec un personnage, comme dans le jeu{keys} : {state.Keys.MoveText()} pour se déplacer, Maj pour sprinter, Alt pour marcher, Espace pour sauter ou grimper, Échap pour revenir.")
-            : state.MapCovered ? L("Revenez d'abord à l'onglet Carte.") : L("La carte est en cours de chargement.");
-        if (Widgets.ToolbarButton(Icons.Play, "Play", tip, ready, active: true))
-            state.PlayRequest = true;
+        if (play)
+        {
+            bool ready = state.PlayGame?.Data is not null && !state.MapCovered;
+            string keys = state.Keys.First(KeyAction.Play) is { } key ? $" ({key})" : "";
+            string tip = ready
+                ? L($"Marcher sur la carte avec un personnage, dans NodeRunner (mode Play){keys} : {state.Keys.MoveText()} pour se déplacer, Maj pour sprinter, Alt pour marcher, Espace pour sauter ou grimper, Échap pour revenir.")
+                : state.MapCovered ? L("Revenez d'abord à l'onglet Carte.") : L("La carte est en cours de chargement.");
+            if (Widgets.ToolbarButton(Icons.Play, walk, tip, ready, active: true))
+                state.PlayRequest = true;
+        }
+        if (fiveM)
+        {
+            if (play)
+                ImGui.SameLine();
+            double now = ImGui.GetTime();
+            if (now - _fiveMTipAt > 1.0)
+                (_fiveMTip, _fiveMTipAt) = (TestInFiveMTip?.Invoke() ?? "", now);
+            if (Widgets.ToolbarButton(Icons.Monitor, test, _fiveMTip))
+                TestInFiveM!();
+        }
     }
 
-    // Eye-catcher on the Online button: pulsing accent halo and a light sweep every few seconds.
+    // Eye-catcher on the Online button while a session is being prepared: pulsing accent halo and a light sweep.
     private static void DrawGlow()
     {
         var drawList = ImGui.GetWindowDrawList();
