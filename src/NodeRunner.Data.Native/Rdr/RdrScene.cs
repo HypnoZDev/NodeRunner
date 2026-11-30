@@ -49,8 +49,18 @@ public sealed class RdrScene
     // MapEntity.Flags: the parent is in the map's parent map.
     private const uint LodInParentMap = 8;
 
-    private static bool IsStandIn(string modelPath) =>
-        Path.GetFileName(modelPath).Contains("ultralowlod", StringComparison.OrdinalIgnoreCase);
+    // A town seen from afar: "*_ultralowlod*", or a model named after its place ("armadillo01x" in "armadillo.rpf",
+    // Armadillo having no "ultralowlod").
+    private static bool IsStandIn(string modelPath)
+    {
+        string name = Path.GetFileNameWithoutExtension(modelPath);
+        if (name.Contains("ultralowlod", StringComparison.OrdinalIgnoreCase))
+            return true;
+        int archive = modelPath.IndexOf(".rpf", StringComparison.OrdinalIgnoreCase);
+        string place = archive < 0 ? "" : Path.GetFileName(modelPath[..archive]);
+        return place.Length > 0 && name.Length > place.Length + 1 && name.StartsWith(place, StringComparison.OrdinalIgnoreCase)
+            && name.EndsWith('x') && name.AsSpan(place.Length, name.Length - place.Length - 1).IndexOfAnyExceptInRange('0', '9') < 0;
+    }
 
     private static float LodDistanceOf(RdrModelEntry model) =>
         Math.Clamp((model.BoundsMax - model.BoundsMin).Length() * 0.5f * LodPerRadius, MinLodDistance, MaxLodDistance);
