@@ -31,8 +31,10 @@ internal static class Mh2Geometry
     }
 
     // One mesh per material, its vertices those its triangles use; texture(material number) gives its texture. Drawn
-    // with holes where the texture is transparent (leaves, fences) unless told otherwise.
-    public static List<ModelMesh> Read(Mh2Resource file, int start, Func<int, string?> texture, MeshBlendMode blend = MeshBlendMode.Cutout)
+    // with holes where the texture is transparent (leaves, fences) unless told otherwise. transform (in the game's
+    // space, Y up) is applied before turning to Z up.
+    public static List<ModelMesh> Read(Mh2Resource file, int start, Func<int, string?> texture, MeshBlendMode blend = MeshBlendMode.Cutout,
+        Matrix4x4? transform = null)
     {
         if (!IsAt(file, start))
             throw new InvalidDataException($"{file.Path} : bloc de géométrie illisible à 0x{start:X}.");
@@ -79,8 +81,11 @@ internal static class Mh2Geometry
             for (int i = 0; i < kept.Count; i++)
             {
                 int v = vertexStart + kept[i] * stride;
-                positions[i] = ZUp(new Vector3(file.F32(v), file.F32(v + 4), file.F32(v + 8)));
+                var position = new Vector3(file.F32(v), file.F32(v + 4), file.F32(v + 8));
+                positions[i] = ZUp(transform is { } move ? Vector3.Transform(position, move) : position);
                 var n = new Vector3((short)file.U16(v + normal), (short)file.U16(v + normal + 2), (short)file.U16(v + normal + 4));
+                if (transform is { } turn && n != Vector3.Zero)
+                    n = Vector3.TransformNormal(n, turn);
                 normals[i] = n == Vector3.Zero ? Vector3.UnitZ : ZUp(Vector3.Normalize(n));
                 int bgra = file.U32(v + normal + 8);
                 colors[i] = new Vector4((bgra >> 16) & 0xFF, (bgra >> 8) & 0xFF, bgra & 0xFF, (bgra >>> 24) & 0xFF) / 255f;
