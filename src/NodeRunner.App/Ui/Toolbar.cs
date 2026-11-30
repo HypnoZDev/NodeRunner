@@ -40,6 +40,14 @@ internal sealed class Toolbar(AppState state, Action drawProjectMenu, Action bro
                 browseGameFolder();
             Widgets.ToolbarSeparator();
         }
+        // Read-only games: nothing to save, export, undo, place from the library, nor share Online.
+        if (state.Features.Editing)
+            DrawEditing();
+        DrawGameAndTools();
+    }
+
+    private void DrawEditing()
+    {
         var history = state.History;
         string saveTip = state.Project is { } project
             ? L($"Enregistrer les fichiers modifiés dans le projet « {project.Name} » (Ctrl+S)")
@@ -57,8 +65,11 @@ internal sealed class Toolbar(AppState state, Action drawProjectMenu, Action bro
         ImGui.SameLine();
         if (Widgets.IconButton(Icons.Redo, "redo", history.NextRedo is { } redo ? L($"Rétablir : {redo.Description} (Ctrl+Y)") : L("Rétablir (Ctrl+Y)"), history.CanRedo))
             state.Redo();
-
         Widgets.ToolbarSeparator();
+    }
+
+    private void DrawGameAndTools()
+    {
         // Flat combo arrows, same colour as the field.
         ImGui.PushStyleColor(ImGuiCol.Button, ImGui.GetStyle().Colors[(int)ImGuiCol.FrameBg]);
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, ImGui.GetStyle().Colors[(int)ImGuiCol.FrameBgHovered]);
@@ -86,11 +97,21 @@ internal sealed class Toolbar(AppState state, Action drawProjectMenu, Action bro
         Widgets.ToolbarSeparator();
         if (Widgets.ToolbarButton(Icons.Search, L("Rechercher"), L("Rechercher un objet, un YMAP, un type ou aller à une position FiveM (Ctrl+K)")))
             openSearch();
-        ImGui.SameLine();
-        if (Widgets.ToolbarButton(Icons.LibraryBig, L("Bibliothèque"), L("Bibliothèque de props addons : vignettes, packs, favoris ; glisser un prop dans la vue 3D pour le placer."),
+        if (state.Features.Editing)
+        {
+            ImGui.SameLine();
+            if (Widgets.ToolbarButton(Icons.LibraryBig, L("Bibliothèque"), L("Bibliothèque de props addons : vignettes, packs, favoris ; glisser un prop dans la vue 3D pour le placer."),
                 active: IsLibraryShown?.Invoke() == true))
-            ToggleLibrary?.Invoke();
+                ToggleLibrary?.Invoke();
+        }
 
+        if (state.Features.Online)
+            DrawOnline();
+        DrawPlay();
+    }
+
+    private void DrawOnline()
+    {
         Widgets.ToolbarSeparator();
         var online = state.Online;
         string onlineLabel = online.Session is { IsOver: false } session ? L($"Online · {session.Participants.Count}") : online.IsPreparing ? "Online..." : "Online";
@@ -99,7 +120,6 @@ internal sealed class Toolbar(AppState state, Action drawProjectMenu, Action bro
                 active: online.IsActive))
             toggleOnline();
         DrawGlow();
-        DrawPlay();
     }
 
     // Play, in the middle of the bar when there is room (after the other buttons otherwise).

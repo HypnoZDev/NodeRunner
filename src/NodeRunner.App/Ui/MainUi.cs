@@ -814,22 +814,12 @@ internal sealed class MainUi
         DrawBrand();
         ImGui.SameLine(0, 18f);
 
+        // Read-only games: only what is of use there (no projects, saving, exports, editing nor creating).
+        bool editing = _state.Features.Editing;
         if (Menu(L("Fichier")))
         {
-            DrawFileProjectItems();
-            ImGui.Separator();
-            int toSave = _state.PendingSaveCount;
-            if (ImGui.MenuItem(L($"{Icons.Save}  Enregistrer les fichiers modifiés{(toSave > 0 ? $" ({toSave})" : "")}"), KeyText(KeyAction.Save), false, toSave > 0))
-                SaveRequested = true;
-            if (ImGui.MenuItem(L($"{Icons.Package}  Exporter en ressource FiveM..."), KeyText(KeyAction.Export), false, _state.Features.Gta5Exports))
-                _exportWindow.Open();
-            if (!_state.Features.Gta5Exports && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled | ImGuiHoveredFlags.DelayShort))
-                ImGui.SetTooltip(Gta5OnlyTip);
-            if (ImGui.MenuItem(L($"{Icons.Package}  Exporter en pack solo..."), null, false, _state.Features.Gta5Exports))
-                _exportWindow.OpenSolo();
-            if (!_state.Features.Gta5Exports && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled | ImGuiHoveredFlags.DelayShort))
-                ImGui.SetTooltip(Gta5OnlyTip);
-            ImGui.Separator();
+            if (editing)
+                DrawFileEditingItems();
             DrawGameSwitch();
             if (ImGui.MenuItem(L("Quitter")))
                 ExitRequested = true;
@@ -838,53 +828,86 @@ internal sealed class MainUi
 
         if (Menu(L("Édition")))
         {
-            var history = _state.History;
-            if (ImGui.MenuItem(history.NextUndo is { } undo ? L($"Annuler : {undo.Description}") : L("Annuler"), KeyText(KeyAction.Undo), false, history.CanUndo))
-                _state.Undo();
-            if (ImGui.MenuItem(history.NextRedo is { } redo ? L($"Rétablir : {redo.Description}") : L("Rétablir"), KeyText(KeyAction.Redo), false, history.CanRedo))
-                _state.Redo();
-            ImGui.Separator();
-            int selected = _state.SelectedEntities.Count;
-            if (ImGui.MenuItem(selected > 1 ? L($"{Icons.Copy}  Copier les {selected} objets sélectionnés") : L($"{Icons.Copy}  Copier l'objet sélectionné"),
-                KeyText(KeyAction.Copy), false, selected > 0))
-                _state.CopySelection();
-            int copied = _state.Copied.Count;
-            if (ImGui.MenuItem(copied > 1 ? L($"{Icons.Copy}  Coller les {copied} objets") : L($"{Icons.Copy}  Coller"), KeyText(KeyAction.Paste), false, copied > 0))
-                _state.PasteRequest = true;
-            if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort | ImGuiHoveredFlags.AllowWhenDisabled))
-                ImGui.SetTooltip(L("Ajoute une copie au sol, au centre de la vue 3D, dans le YMAP du projet (le groupe garde sa disposition)."));
-            int group = _state.DeletableSelection.Count;
-            if (ImGui.MenuItem(group > 1 ? L($"{Icons.Trash}  Supprimer les {group} objets sélectionnés...") : L($"{Icons.Trash}  Supprimer l'objet sélectionné..."),
-                KeyText(KeyAction.Delete), false, group > 0))
-                _state.RequestDelete();
-            ImGui.Separator();
-            if (ImGui.MenuItem(L($"{Icons.ArrowDownToLine}  Poser au sol"), KeyText(KeyAction.PutOnGround), false, _state.EditableSelection.Count > 0))
-                _state.PutSelectionOnGround();
-            if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort))
-                ImGui.SetTooltip(L("Monte ou descend chaque objet sélectionné jusqu'à ce que le bas de sa boîte touche la collision en dessous."));
-            bool followGround = _state.Settings.FollowGround;
-            if (ImGui.MenuItem(L($"{Icons.Footprints}  Suivre le sol en déplaçant"), null, ref followGround))
-            {
-                _state.Settings.FollowGround = followGround;
-                _state.SaveSettings();
-            }
-            if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort))
-                ImGui.SetTooltip(L("Pendant un déplacement avec les flèches X / Y ou le carré au sol, l'objet reste posé sur la collision."));
-            ImGui.Separator();
+            if (editing)
+                DrawEditItems();
             if (ImGui.MenuItem(L($"{Icons.Search}  Rechercher..."), KeyText(KeyAction.Search)))
                 _searchPalette.Open();
-            ImGui.Separator();
-            ImGui.TextDisabled(history.Count == 0 ? L("Aucune modification") : L($"{history.Count} modification(s), pas encore enregistrée(s)"));
+            if (editing)
+            {
+                ImGui.Separator();
+                var history = _state.History;
+                ImGui.TextDisabled(history.Count == 0 ? L("Aucune modification") : L($"{history.Count} modification(s), pas encore enregistrée(s)"));
+            }
             ImGui.EndMenu();
         }
 
-        if (Menu(L("Projet"), _state.Features.Editing, Gta5OnlyTip))
+        DrawMenusAfterEdit(editing);
+    }
+
+    private void DrawFileEditingItems()
+    {
+        DrawFileProjectItems();
+        ImGui.Separator();
+        int toSave = _state.PendingSaveCount;
+        if (ImGui.MenuItem(L($"{Icons.Save}  Enregistrer les fichiers modifiés{(toSave > 0 ? $" ({toSave})" : "")}"), KeyText(KeyAction.Save), false, toSave > 0))
+            SaveRequested = true;
+        if (ImGui.MenuItem(L($"{Icons.Package}  Exporter en ressource FiveM..."), KeyText(KeyAction.Export), false, _state.Features.Gta5Exports))
+            _exportWindow.Open();
+        if (!_state.Features.Gta5Exports && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled | ImGuiHoveredFlags.DelayShort))
+            ImGui.SetTooltip(Gta5OnlyTip);
+        if (ImGui.MenuItem(L($"{Icons.Package}  Exporter en pack solo..."), null, false, _state.Features.Gta5Exports))
+            _exportWindow.OpenSolo();
+        if (!_state.Features.Gta5Exports && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled | ImGuiHoveredFlags.DelayShort))
+            ImGui.SetTooltip(Gta5OnlyTip);
+        ImGui.Separator();
+    }
+
+    private void DrawEditItems()
+    {
+        var history = _state.History;
+        if (ImGui.MenuItem(history.NextUndo is { } undo ? L($"Annuler : {undo.Description}") : L("Annuler"), KeyText(KeyAction.Undo), false, history.CanUndo))
+            _state.Undo();
+        if (ImGui.MenuItem(history.NextRedo is { } redo ? L($"Rétablir : {redo.Description}") : L("Rétablir"), KeyText(KeyAction.Redo), false, history.CanRedo))
+            _state.Redo();
+        ImGui.Separator();
+        int selected = _state.SelectedEntities.Count;
+        if (ImGui.MenuItem(selected > 1 ? L($"{Icons.Copy}  Copier les {selected} objets sélectionnés") : L($"{Icons.Copy}  Copier l'objet sélectionné"),
+            KeyText(KeyAction.Copy), false, selected > 0))
+            _state.CopySelection();
+        int copied = _state.Copied.Count;
+        if (ImGui.MenuItem(copied > 1 ? L($"{Icons.Copy}  Coller les {copied} objets") : L($"{Icons.Copy}  Coller"), KeyText(KeyAction.Paste), false, copied > 0))
+            _state.PasteRequest = true;
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort | ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(L("Ajoute une copie au sol, au centre de la vue 3D, dans le YMAP du projet (le groupe garde sa disposition)."));
+        int group = _state.DeletableSelection.Count;
+        if (ImGui.MenuItem(group > 1 ? L($"{Icons.Trash}  Supprimer les {group} objets sélectionnés...") : L($"{Icons.Trash}  Supprimer l'objet sélectionné..."),
+            KeyText(KeyAction.Delete), false, group > 0))
+            _state.RequestDelete();
+        ImGui.Separator();
+        if (ImGui.MenuItem(L($"{Icons.ArrowDownToLine}  Poser au sol"), KeyText(KeyAction.PutOnGround), false, _state.EditableSelection.Count > 0))
+            _state.PutSelectionOnGround();
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort))
+            ImGui.SetTooltip(L("Monte ou descend chaque objet sélectionné jusqu'à ce que le bas de sa boîte touche la collision en dessous."));
+        bool followGround = _state.Settings.FollowGround;
+        if (ImGui.MenuItem(L($"{Icons.Footprints}  Suivre le sol en déplaçant"), null, ref followGround))
+        {
+            _state.Settings.FollowGround = followGround;
+            _state.SaveSettings();
+        }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort))
+            ImGui.SetTooltip(L("Pendant un déplacement avec les flèches X / Y ou le carré au sol, l'objet reste posé sur la collision."));
+        ImGui.Separator();
+    }
+
+    private void DrawMenusAfterEdit(bool editing)
+    {
+        if (editing && Menu(L("Projet")))
         {
             DrawProjectContentItems();
             ImGui.EndMenu();
         }
 
-        if (Menu(L("Créer"), _state.Features.Editing, Gta5OnlyTip))
+        if (editing && Menu(L("Créer")))
         {
             if (ImGui.MenuItem(L($"{Icons.LibraryBig}  Placer un prop de la bibliothèque...")))
                 ShowLibrary();
@@ -943,15 +966,15 @@ internal sealed class MainUi
         if (Menu(L("Outils")))
         {
             ImGui.MenuItem(L(ViewerPanel.Title), KeyText(KeyAction.Viewer), ref _showViewer);
-            if (ImGui.MenuItem(L($"{Icons.PersonStanding}  Visionneuse de personnages"), KeyText(KeyAction.Peds), _state.PedOpen, _state.Features.PedViewer))
+            if (_state.Features.PedViewer && ImGui.MenuItem(L($"{Icons.PersonStanding}  Visionneuse de personnages"), KeyText(KeyAction.Peds), _state.PedOpen))
                 _pedStudio.Open();
-            if (ImGui.MenuItem(L($"{Icons.Film}  Visionneuse de cinématiques"), KeyText(KeyAction.Cutscenes), _state.CutsceneOpen, _state.Features.CutsceneViewer))
+            if (_state.Features.CutsceneViewer && ImGui.MenuItem(L($"{Icons.Film}  Visionneuse de cinématiques"), KeyText(KeyAction.Cutscenes), _state.CutsceneOpen))
                 ToggleCutscenes();
-            if (ImGui.MenuItem(L($"{Icons.Car}  Enregistrements de véhicules"), "", _state.RecordingOpen, _state.Features.CutsceneViewer))
+            if (_state.Features.CutsceneViewer && ImGui.MenuItem(L($"{Icons.Car}  Enregistrements de véhicules"), "", _state.RecordingOpen))
                 ToggleRecordings();
-            if (ImGui.MenuItem(L($"{Icons.Play}  Mode Play (marcher sur la carte)"), KeyText(KeyAction.Play), false, _state.Features.Play && !_state.MapCovered))
+            if (_state.Features.Play && ImGui.MenuItem(L($"{Icons.Play}  Mode Play (marcher sur la carte)"), KeyText(KeyAction.Play), false, !_state.MapCovered))
                 _state.PlayRequest = true;
-            if (ImGui.BeginMenu(L($"{Icons.LibraryBig}  Bibliothèque de props"), _state.Features.Editing))
+            if (editing && ImGui.BeginMenu(L($"{Icons.LibraryBig}  Bibliothèque de props")))
             {
                 bool shown = _showLibrary;
                 if (ImGui.MenuItem(L("Afficher la bibliothèque"), null, ref shown))
