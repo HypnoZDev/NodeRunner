@@ -198,7 +198,7 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
             ImGui.OpenPopup("camera_menu");
         var cameraAnchor = new Vector2(ImGui.GetItemRectMin().X, ImGui.GetWindowPos().Y + ImGui.GetWindowSize().Y);
         ImGui.SameLine();
-        float hour = state.Settings.TimeOfDay;
+        float hour = state.TimeOfDay;
         if (OverlayStyle.MenuButton("##time", IsNight(hour) ? Icons.Moon : Icons.Sun, FormatHour(hour), L("Heure du jour : soleil, lumière et ciel")))
             ImGui.OpenPopup("time_menu");
         var timeAnchor = new Vector2(ImGui.GetItemRectMin().X, ImGui.GetWindowPos().Y + ImGui.GetWindowSize().Y);
@@ -256,10 +256,10 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
     private void DrawTimeMenu()
     {
         var settings = state.Settings;
-        float hour = settings.TimeOfDay;
+        float hour = state.TimeOfDay;
         ImGui.SetNextItemWidth(220);
         if (ImGui.SliderFloat("##hour", ref hour, 0f, 24f, FormatHour(hour)))
-            settings.TimeOfDay = hour;
+            state.TimeOfDay = hour;
         if (ImGui.IsItemDeactivatedAfterEdit())
             state.SaveSettings();
 
@@ -267,9 +267,9 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
             [(Icons.Sunrise, L("Aube"), 6.5f), (Icons.Sun, L("Midi"), 13f), (Icons.Sunset, L("Soir"), 19f), (Icons.Moon, L("Nuit"), 23f)];
         foreach (var (icon, label, momentHour) in moments)
         {
-            if (ImGui.MenuItem($"{icon}  {label}", FormatHour(momentHour), MathF.Abs(settings.TimeOfDay - momentHour) < 0.01f))
+            if (ImGui.MenuItem($"{icon}  {label}", FormatHour(momentHour), MathF.Abs(state.TimeOfDay - momentHour) < 0.01f))
             {
-                settings.TimeOfDay = momentHour;
+                state.TimeOfDay = momentHour;
                 state.SaveSettings();
             }
         }
@@ -283,7 +283,7 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
             {
                 if (ImGui.MenuItem(label, null, shownWeather == weather))
                 {
-                    settings.Weather = weather;
+                    settings.SetWeather(state.ActiveGame, weather);
                     state.SaveSettings();
                 }
             }

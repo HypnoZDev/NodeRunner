@@ -100,6 +100,13 @@ internal sealed partial class AppState
 
     // Any game but GTA V: its map is shown read only, from Other.
     public bool IsOtherGame => ActiveGame != GameKind.Gta5;
+
+    // Hour of the game open: each game keeps its own (AppSettings.GameScenes), GTA V's is never changed by another.
+    public float TimeOfDay
+    {
+        get => Settings.TimeOfDayIn(ActiveGame);
+        set => Settings.SetTimeOfDay(ActiveGame, value);
+    }
     public IOtherWorld? Other => ActiveGame switch
     {
         GameKind.Gta5 => null,

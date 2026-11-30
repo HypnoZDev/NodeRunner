@@ -197,7 +197,7 @@ internal sealed class LayersPanel(AppState state, PathNodeLayer pathNodeLayer, S
         if (!life)
             return;
         var simulation = state.ScenarioLife;
-        int hour = (int)state.Settings.TimeOfDay % 24;
+        int hour = (int)state.TimeOfDay % 24;
         ImGui.SameLine();
         Widgets.Hint(simulation.IsLoading
             ? L($"{simulation.Shown} / {simulation.Active} à {hour} h (chargement...)")

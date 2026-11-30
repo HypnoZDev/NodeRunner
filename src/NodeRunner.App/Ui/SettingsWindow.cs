@@ -595,10 +595,10 @@ internal sealed class SettingsWindow(AppState state, Action browseGameFolder, Ac
                 }
 
                 Widgets.Property(L("Heure du jour"), L("Position du soleil, couleur de la lumière et du ciel. Lever vers 6 h, coucher vers 18 h."));
-                float hour = settings.TimeOfDay;
+                float hour = state.TimeOfDay;
                 int minutes = (int)MathF.Round(hour * 60f) % (24 * 60);
                 if (ImGui.SliderFloat("##time_of_day", ref hour, 0f, 24f, L($"{minutes / 60:00} h {minutes % 60:00}")))
-                    settings.TimeOfDay = hour;
+                    state.TimeOfDay = hour;
                 SaveWhenReleased();
 
                 Widgets.Property(L("Météo"), L("Les météos du jeu : quantité et forme des nuages, force du soleil, ciel plus gris et brouillard plus proche par mauvais temps. Les nuages se règlent dans Qualité > Nuages."));

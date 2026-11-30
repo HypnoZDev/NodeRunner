@@ -182,6 +182,38 @@ public sealed class AppSettings
     public NodeRunner.Render.Weather Weather { get; set; } = NodeRunner.Render.Weather.Clear;
     public int CloudQuality { get; set; } = -1;
 
+    // Hour and weather of the other games: TimeOfDay and Weather stay GTA V's. A game never set starts from them.
+    public Dictionary<GameKind, GameScene> GameScenes { get; set; } = new();
+
+    public float TimeOfDayIn(GameKind game) =>
+        game == GameKind.Gta5 ? TimeOfDay : GameScenes.GetValueOrDefault(game)?.TimeOfDay ?? TimeOfDay;
+
+    public NodeRunner.Render.Weather WeatherIn(GameKind game) =>
+        game == GameKind.Gta5 ? Weather : GameScenes.GetValueOrDefault(game)?.Weather ?? Weather;
+
+    public void SetTimeOfDay(GameKind game, float hour)
+    {
+        if (game == GameKind.Gta5)
+            TimeOfDay = hour;
+        else
+            SceneOf(game).TimeOfDay = hour;
+    }
+
+    public void SetWeather(GameKind game, NodeRunner.Render.Weather weather)
+    {
+        if (game == GameKind.Gta5)
+            Weather = weather;
+        else
+            SceneOf(game).Weather = weather;
+    }
+
+    private GameScene SceneOf(GameKind game)
+    {
+        if (!GameScenes.TryGetValue(game, out var scene))
+            GameScenes[game] = scene = new GameScene { TimeOfDay = TimeOfDay, Weather = Weather };
+        return scene;
+    }
+
     // Width and height of each image of the sun's shadows (texels): 1024, 2048 or 4096.
     public int ShadowResolution { get; set; } = 2048;
 
@@ -293,6 +325,7 @@ public sealed class AppSettings
         (NightLights, NightLightStrength) = (d.NightLights, d.NightLightStrength);
         (PhysicalSky, SunRays, SunRayStrength) = (d.PhysicalSky, d.SunRays, d.SunRayStrength);
         (Weather, CloudQuality) = (d.Weather, d.CloudQuality);
+        GameScenes.Clear();
         GraphicsTierChosen = false; // Chosen again for the graphics card.
         (ShowGrid, GridSpacing, GridColor) = (d.ShowGrid, d.GridSpacing, d.GridColor);
         (CollisionRadius, NavMeshRadius, EntityRadius, ProjectsFolder) = (d.CollisionRadius, d.NavMeshRadius, d.EntityRadius, d.ProjectsFolder);
@@ -382,6 +415,13 @@ public sealed class CameraSettings
     public float Yaw { get; set; }
     public float Pitch { get; set; }
     public float Speed { get; set; } = 50f;
+}
+
+// Hour and weather of one game's sessions.
+public sealed class GameScene
+{
+    public float TimeOfDay { get; set; } = 13f;
+    public NodeRunner.Render.Weather Weather { get; set; }
 }
 
 // Model viewer: list shown, search, display options, and models opened per game ("v:name" vehicle, "o:name" object).

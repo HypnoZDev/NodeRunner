@@ -110,7 +110,7 @@ internal sealed class MainUi
         var settings = _state.Settings;
         void Hour(float hour)
         {
-            settings.TimeOfDay = hour;
+            _state.TimeOfDay = hour;
             _state.SaveSettings();
         }
         return

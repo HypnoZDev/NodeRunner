@@ -76,19 +76,19 @@ internal sealed unsafe partial class MainForm
         // A weather the game does not have (snow outside GTA V...) shows as good weather.
         var shownWeather = Ui.WeatherChoice.Shown(settings, _state.ActiveGame);
         float fogDistance = settings.Fog ? settings.FogDistance : 0f;
-        var lighting = SceneLighting.ForHour(settings.TimeOfDay, fogDistance);
+        var lighting = SceneLighting.ForHour(_state.TimeOfDay, fogDistance);
         // The first trilogy and Red Dead Redemption are lit by their own files (light of each hour and weather).
         var rdrSkyhat = _state.IsRdr ? _state.Rdr.Skyhat(shownWeather) : null;
         bool ownLight = _state.IsClassic || rdrSkyhat is not null;
         if (_state.IsClassic)
         {
-            lighting = _classicLighting.Apply(lighting, _state.Classic.TimeCycle, settings.TimeOfDay, camera.Position,
+            lighting = _classicLighting.Apply(lighting, _state.Classic.TimeCycle, _state.TimeOfDay, camera.Position,
                 ClassicLighting.SkyOf(shownWeather));
             fogDistance = lighting.FogDistance;
         }
         else if (rdrSkyhat is not null)
         {
-            lighting = RdrLighting.Apply(rdrSkyhat, settings.TimeOfDay, fogDistance);
+            lighting = RdrLighting.Apply(rdrSkyhat, _state.TimeOfDay, fogDistance);
         }
         // The scene in an image of its own (HDR light, fewer pixels) when the settings ask for it, else straight into
         // the window.
@@ -138,7 +138,7 @@ internal sealed unsafe partial class MainForm
 
         bool modelsEnabled = _state.IsLayerVisible(ModelLayer.LayerName);
         _modelLayer.SurfaceDetail = settings.SurfaceDetail && !_graphics!.IsSoftware;
-        int hour = (int)settings.TimeOfDay % 24;
+        int hour = (int)_state.TimeOfDay % 24;
         if (_state.Other is { } other)
         {
             var library = other.Library;
@@ -410,7 +410,7 @@ internal sealed unsafe partial class MainForm
         var lightsOf = _state.IsGta4 ? _state.Gta4.Scene : null;
         var rdr = _state.IsRdr ? _state.Rdr.Scene : null;
         var library = _state.IsRdr ? rdr?.Library : _state.IsGta4 ? lightsOf?.Library : _state.World.Maps;
-        if (_nightLightField.Update(library, (int)settings.TimeOfDay % 24, lightsOf?.Definitions, rdr?.Lights) is { } lights)
+        if (_nightLightField.Update(library, (int)_state.TimeOfDay % 24, lightsOf?.Definitions, rdr?.Lights) is { } lights)
             _nightLights.SetLights(lights);
         return lighting.NightLights * Math.Clamp(settings.NightLightStrength, 0f, 2f);
     }

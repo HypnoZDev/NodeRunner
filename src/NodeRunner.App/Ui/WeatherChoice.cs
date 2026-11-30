@@ -42,7 +42,7 @@ internal static class WeatherChoice
     // The weather shown in the game: the one chosen, or good weather when the game does not have it (the choice is
     // kept for GTA V).
     public static Weather Shown(AppSettings settings, GameKind game) =>
-        For(game).Any(w => w.Weather == settings.Weather) ? settings.Weather : Weather.Clear;
+        For(game).Any(w => w.Weather == settings.WeatherIn(game)) ? settings.WeatherIn(game) : Weather.Clear;
 
     // A drop-down list of the game's weathers; true when the choice changed.
     public static bool Combo(string id, AppSettings settings, GameKind game)
@@ -55,7 +55,7 @@ internal static class WeatherChoice
             {
                 if (ImGui.Selectable(label, shown == weather))
                 {
-                    settings.Weather = weather;
+                    settings.SetWeather(game, weather);
                     changed = true;
                 }
             }
