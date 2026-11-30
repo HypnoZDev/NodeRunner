@@ -7,8 +7,8 @@ using NodeRunner.Data.Water;
 
 namespace NodeRunner.App.World;
 
-// The Manhunt 2 installation opened in this session: its files, listed on a worker thread. Its levels are not drawn yet:
-// the 3D view stays empty.
+// The Manhunt 2 installation opened in this session: its files, listed on a worker thread. Its models and level scenery
+// can be read; the levels are not drawn yet: the 3D view stays empty.
 internal sealed class Mh2World : IOtherWorld
 {
     private volatile bool _busy;
@@ -35,7 +35,7 @@ internal sealed class Mh2World : IOtherWorld
 
     public HashNames? Names { get; private set; }
 
-    public IModelReader ModelReader { get; } = new NoModels();
+    public IModelReader ModelReader { get; private set; } = new NoModels();
 
     public ITextureReader TextureReader { get; private set; } = new NoTextures();
 
@@ -54,6 +54,7 @@ internal sealed class Mh2World : IOtherWorld
         Folder = folder;
         var files = Files = new Mh2FileSystem();
         TextureReader = new Mh2TextureReader(files);
+        ModelReader = new Mh2ModelReader(files);
         Task.Run(() =>
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
