@@ -53,7 +53,7 @@ cbuffer Constants : register(b0)
 {
     float4 Source;    // xy: size of the scene image (pixels), zw: 1 / size.
     float4 Settings;  // x: exposure, y: 1 = HDR (tone mapping), z: sharpening, w: saturation.
-    float4 Effects;   // x: share of the glow.
+    float4 Effects;   // x: share of the glow, y: scale of the depth handed to the editor lines.
 };
 Texture2D SceneColor : register(t0);
 Texture2D<float> SceneDepth : register(t1);
@@ -119,7 +119,7 @@ PS_COMPOSITE PSComposite(VS_OUTPUT input)
     float noise = frac(52.9829189f * frac(dot(input.pos.xy, float2(0.06711056f, 0.00583715f))));
     PS_COMPOSITE output;
     output.color = float4(c + (noise - 0.5f) / 255.0f, 1.0f);
-    output.depth = SceneDepth.Load(int3(min(uv * Source.xy, Source.xy - 1.0f), 0));
+    output.depth = SceneDepth.Load(int3(min(uv * Source.xy, Source.xy - 1.0f), 0)) * Effects.y;
     return output;
 }";
 
@@ -1219,7 +1219,10 @@ RAY_STARTS PSRays(VS_OUTPUT input)
             Settings = new Vector4(MathF.Max(options.Exposure, 0.01f) * MathF.Max(options.Adaptation, 1f) * Exposure, options.Hdr ? 1f : 0f,
                 Math.Clamp(options.Sharpness, 0f, 1f), Saturation),
             // The steps added together hold about BloomSteps times the light.
-            Effects = new Vector4(_bloomShown ? Math.Clamp(options.Bloom, 0f, 1f) * MaxGlow / BloomSteps : 0f, 0f, 0f, 0f),
+            // With the antialiasing, the depth moves by a fraction of a pixel each frame while the lines drawn over it do
+            // not: pushed back a little (reversed depth), lines lying on the ground no longer flicker.
+            Effects = new Vector4(_bloomShown ? Math.Clamp(options.Bloom, 0f, 1f) * MaxGlow / BloomSteps : 0f,
+                options.Antialiasing ? 0.995f : 1f, 0f, 0f),
         });
         _context.IASetInputLayout(null);
         _context.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
