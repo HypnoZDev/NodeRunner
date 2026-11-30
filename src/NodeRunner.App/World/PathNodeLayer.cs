@@ -180,10 +180,14 @@ internal sealed class PathNodeLayer : IDisposable
             for (int i = 0; i < meshes.Length; i++)
             {
                 if (meshes[i] is { } mesh && isVisible((PathCategory)i))
-                    renderer.Draw(mesh, viewProjection, cameraPosition);
+                    renderer.Draw(mesh, viewProjection, cameraPosition, pull: SurfacePull);
             }
         }
     }
+
+    // Road nodes lie a little under the road surface in places: drawn as if 0.6 m nearer the camera, so the road does
+    // not hide pieces of them (they still go behind buildings).
+    private const float SurfacePull = 0.6f;
 
     private static readonly Vector3 SurfaceOffset = new(0f, 0f, 0.15f);
 

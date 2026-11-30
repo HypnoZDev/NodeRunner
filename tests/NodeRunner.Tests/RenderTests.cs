@@ -123,6 +123,37 @@ public class RenderTests(SoftwareDevice gpu)
         Assert.Equal((0, 0, 0), (Pixel(pixels, 1, 1).B, Pixel(pixels, 1, 1).G, Pixel(pixels, 1, 1).R));
     }
 
+    [Fact]
+    public void PulledShape_IsNotHiddenByASurfaceJustInFront()
+    {
+        using var renderer = new ModelRenderer(gpu.Device, gpu.Context);
+        using var colors = new ColorRenderer(gpu.Device, gpu.Context);
+        using var target = new RenderTarget(gpu.Device, gpu.Context);
+        using var model = renderer.Upload(Cube(), [[]]);
+        // A red square 0.2 m behind the face of the cube seen by the camera.
+        var batch = new TriangleBatch();
+        var red = new Vector4(1f, 0f, 0f, 1f);
+        batch.AddTriangle(new(-0.8f, -0.5f, -0.5f), new(-0.8f, 0.5f, -0.5f), new(-0.8f, 0.5f, 0.5f), red);
+        batch.AddTriangle(new(-0.8f, -0.5f, -0.5f), new(-0.8f, 0.5f, 0.5f), new(-0.8f, -0.5f, 0.5f), red);
+        using var square = colors.CreateMesh(batch);
+        Assert.NotNull(square);
+
+        (byte B, byte G, byte R, byte A) Centre(float pull)
+        {
+            target.Begin(Size, Size, new Vector4(0f, 0f, 0f, 1f));
+            renderer.CameraPosition = CameraPosition;
+            renderer.Begin(ModelPass.Solid);
+            renderer.Draw(model!, Matrix4x4.Identity, ViewProjection(), Vector3.One);
+            colors.Draw(square, ViewProjection(), CameraPosition, pull: pull);
+            return Pixel(target.ReadPixels(), Size / 2, Size / 2);
+        }
+
+        var hidden = Centre(0f);
+        Assert.False(hidden.R > 200 && hidden.G < 50, $"centre {hidden}: shown through the cube");
+        var shown = Centre(0.6f);
+        Assert.True(shown.R > 200 && shown.G < 50 && shown.B < 50, $"centre {shown}: still hidden");
+    }
+
     // boneCount bones, the cube on the last one (story characters have over 300).
     [Theory]
     [InlineData(1)]

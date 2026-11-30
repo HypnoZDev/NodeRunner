@@ -20,6 +20,7 @@ cbuffer Constants : register(b0)
     float3 CameraPosition;
     float FadeDistance; // 0 = no fade
     float Opacity;
+    float Pull;         // metres towards the camera, along the view ray: same place on screen, not hidden by a surface just above
 };
 struct VS_INPUT { float3 pos : POSITION; float4 col : COLOR0; };
 struct PS_INPUT { float4 pos : SV_POSITION; float4 col : COLOR0; float3 world : TEXCOORD0; };
@@ -27,7 +28,10 @@ struct PS_INPUT { float4 pos : SV_POSITION; float4 col : COLOR0; float3 world : 
 PS_INPUT VS(VS_INPUT input)
 {
     PS_INPUT output;
-    output.pos = mul(ViewProjection, float4(input.pos, 1.0f));
+    float3 toCamera = CameraPosition - input.pos;
+    float distanceToCamera = length(toCamera);
+    float3 pos = input.pos + (Pull > 0.0f && distanceToCamera > 0.01f ? toCamera / distanceToCamera * min(Pull, distanceToCamera * 0.5f) : 0.0f);
+    output.pos = mul(ViewProjection, float4(pos, 1.0f));
     output.col = input.col;
     output.world = input.pos;
     return output;
@@ -49,7 +53,8 @@ float4 PS(PS_INPUT input) : SV_Target
         public Vector3 CameraPosition;
         public float FadeDistance;
         public float Opacity;
-        private Vector3 _padding;
+        public float Pull;
+        private Vector2 _padding;
     }
 
     private readonly ID3D11Device _device;
@@ -188,9 +193,10 @@ float4 PS(PS_INPUT input) : SV_Target
         return new ColorMesh(buffer, vertices.Count, triangles);
     }
 
-    public void Draw(ColorMesh mesh, Matrix4x4 viewProjection, Vector3 cameraPosition, float fadeDistance = 0f)
+    // pull: metres moved towards the camera (see the shader), for shapes lying on a surface that may be a little above them.
+    public void Draw(ColorMesh mesh, Matrix4x4 viewProjection, Vector3 cameraPosition, float fadeDistance = 0f, float pull = 0f)
     {
-        DrawVertexBuffer(mesh.Buffer, mesh.VertexCount, mesh.IsTriangles, viewProjection, cameraPosition, fadeDistance);
+        DrawVertexBuffer(mesh.Buffer, mesh.VertexCount, mesh.IsTriangles, viewProjection, cameraPosition, fadeDistance, pull: pull);
     }
 
     // Draws the mesh normally, then the parts hidden behind the scene at hiddenOpacity: seen through walls.
@@ -201,7 +207,7 @@ float4 PS(PS_INPUT input) : SV_Target
     }
 
     private void DrawVertexBuffer(ID3D11Buffer buffer, int vertexCount, bool triangles, Matrix4x4 viewProjection, Vector3 cameraPosition,
-        float fadeDistance, ID3D11DepthStencilState? depthState = null, float opacity = 1f)
+        float fadeDistance, ID3D11DepthStencilState? depthState = null, float opacity = 1f, float pull = 0f)
     {
         var constants = new Constants
         {
@@ -209,6 +215,7 @@ float4 PS(PS_INPUT input) : SV_Target
             CameraPosition = cameraPosition,
             FadeDistance = fadeDistance,
             Opacity = opacity,
+            Pull = pull,
         };
         var cbMap = _context.Map(_constantBuffer, 0, MapMode.WriteDiscard);
         Unsafe.Write((void*)cbMap.DataPointer, constants);
