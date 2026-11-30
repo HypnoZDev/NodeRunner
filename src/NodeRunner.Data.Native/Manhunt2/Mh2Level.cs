@@ -8,7 +8,7 @@ namespace NodeRunner.Data.Native.Manhunt2;
 
 // One Manhunt 2 level in the form the 3D view draws: its scenery sectors where they stand, and the objects of
 // entity_pc.inst with the models their records name (from the level's .mdl, else from the global ones).
-public sealed class Mh2Level
+public sealed partial class Mh2Level
 {
     // Objects not drawn yet: characters (their body and head are put together by the game) and the light halos
     // (ADDITIVEBLEND, drawn by adding light).
@@ -188,6 +188,7 @@ public sealed class Mh2Level
         var placed = new List<MapEntity>();
         int missing = 0;
         (Vector3, Quaternion)? start = null;
+        var candidates = new List<(Mh2Placement, string, ModelData, string, uint)>();
         string instPath = files.LevelFile(level, "entity_pc.inst");
         if (files.ReadFile(instPath) is { } inst)
         {
@@ -212,10 +213,14 @@ public sealed class Mh2Level
                         continue;
                     }
                     var model = reader.ReadModels(source.Path)[hash];
-                    AddArchetype(record.Model, model, source.Path, source.Textures);
+                    candidates.Add((placement, record.Model, model, source.Path, source.Textures));
+                }
+                foreach (var (placement, name, model, path, textures) in ShownInPlay(candidates, files, level, reader))
+                {
+                    AddArchetype(name, model, path, textures);
                     names.Add(placement.Name);
                     names.Add(placement.Record);
-                    placed.Add(Entity(hash, placement.Position, placement.Rotation));
+                    placed.Add(Entity(model.NameHash, placement.Position, placement.Rotation));
                 }
             }
             catch (InvalidDataException ex)
@@ -241,6 +246,138 @@ public sealed class Mh2Level
         };
         built.Errors.AddRange(errors);
         return built;
+    }
+
+    // What the level shows while playing, without the scenes the game shows only for a moment: the flashbacks (objects
+    // named after them, and around them the objects hanging in the open air, with no surface of the scenery 3 m under
+    // or over them) and the other states of an object kept at the same place (dry and wet floor, still and moving
+    // belt...: the first one of the file is shown).
+    private static List<(Mh2Placement Placement, string Name, ModelData Model, string Path, uint Textures)> ShownInPlay(
+        List<(Mh2Placement Placement, string Name, ModelData Model, string Path, uint Textures)> candidates,
+        Mh2FileSystem files, string level, Mh2ModelReader reader)
+    {
+        var kept = new List<(Mh2Placement Placement, string Name, ModelData Model, string Path, uint Textures)>();
+        var flashbacks = new List<Vector3>();
+        var taken = new Dictionary<(int, int, int), List<(Vector3 Min, Vector3 Max)>>();
+        foreach (var candidate in candidates)
+        {
+            var p = candidate.Placement.Position;
+            if (FlashbackName().IsMatch(candidate.Name) || FlashbackName().IsMatch(candidate.Placement.Record))
+            {
+                flashbacks.Add(p);
+                continue;
+            }
+            // Another state of an object already there: same place, same size (two parts of a truck share a place
+            // but not a size).
+            var key = ((int)MathF.Round(p.X * 100f), (int)MathF.Round(p.Y * 100f), (int)MathF.Round(p.Z * 100f));
+            var box = WorldBox(candidate.Placement, candidate.Model);
+            if (!taken.TryGetValue(key, out var there))
+                taken[key] = there = [];
+            if (there.Any(b => SameSize(b, box)))
+                continue;
+            there.Add(box);
+            kept.Add(candidate);
+        }
+        if (flashbacks.Count == 0)
+            return kept;
+        var surfaces = new Floors(Mh2ModelReader.SceneFiles(files, level).SelectMany(p => reader.ReadModels(p).Values));
+        var shown = new List<(Mh2Placement Placement, string Name, ModelData Model, string Path, uint Textures)>(kept.Count);
+        foreach (var candidate in kept)
+        {
+            var p = candidate.Placement.Position;
+            var (min, max) = WorldBox(candidate.Placement, candidate.Model);
+            var middle = new Vector2((min.X + max.X) * 0.5f, (min.Y + max.Y) * 0.5f);
+            bool inOpenAir = flashbacks.Any(f => Vector2.Distance(new Vector2(f.X, f.Y), new Vector2(p.X, p.Y)) < FlashbackReach)
+                && !surfaces.Between(middle, min.Z - OpenAir, max.Z + OpenAir);
+            if (!inOpenAir)
+                shown.Add(candidate);
+        }
+        return shown;
+    }
+
+    private const float OpenAir = 3f;
+
+    private static bool SameSize((Vector3 Min, Vector3 Max) a, (Vector3 Min, Vector3 Max) b)
+    {
+        static float Volume(Vector3 size) => MathF.Max(size.X, 0.01f) * MathF.Max(size.Y, 0.01f) * MathF.Max(size.Z, 0.01f);
+        var common = Vector3.Max(Vector3.Min(a.Max, b.Max) - Vector3.Max(a.Min, b.Min), Vector3.Zero);
+        return Volume(common) >= 0.7f * MathF.Max(Volume(a.Max - a.Min), Volume(b.Max - b.Min));
+    }
+
+    private const float FlashbackReach = 5f;
+
+    private static (Vector3 Min, Vector3 Max) WorldBox(Mh2Placement placement, ModelData model)
+    {
+        var min = new Vector3(float.MaxValue);
+        var max = new Vector3(float.MinValue);
+        for (int i = 0; i < 8; i++)
+        {
+            var corner = new Vector3((i & 1) == 0 ? model.BoundsMin.X : model.BoundsMax.X, (i & 2) == 0 ? model.BoundsMin.Y : model.BoundsMax.Y,
+                (i & 4) == 0 ? model.BoundsMin.Z : model.BoundsMax.Z);
+            var world = placement.Position + Vector3.Transform(corner, placement.Rotation);
+            min = Vector3.Min(min, world);
+            max = Vector3.Max(max, world);
+        }
+        return (min, max);
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"(^|_)a?\d*fb_|flashback", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex FlashbackName();
+
+    // The floors and ceilings of the scenery (triangles not standing upright), by squares of 2 m.
+    private sealed class Floors
+    {
+        private const float Cell = 2f;
+        private readonly Dictionary<(int, int), List<(Vector3 A, Vector3 B, Vector3 C)>> _cells = [];
+
+        public Floors(IEnumerable<ModelData> sectors)
+        {
+            foreach (var mesh in sectors.SelectMany(s => s.Meshes))
+                for (int i = 0; i + 2 < mesh.Indices.Length; i += 3)
+                {
+                    var a = mesh.Positions[mesh.Indices[i]];
+                    var b = mesh.Positions[mesh.Indices[i + 1]];
+                    var c = mesh.Positions[mesh.Indices[i + 2]];
+                    var normal = Vector3.Cross(b - a, c - a);
+                    if (normal.LengthSquared() < 1e-8f || MathF.Abs(Vector3.Normalize(normal).Z) < 0.3f)
+                        continue;
+                    int x0 = Index(MathF.Min(a.X, MathF.Min(b.X, c.X))), x1 = Index(MathF.Max(a.X, MathF.Max(b.X, c.X)));
+                    int y0 = Index(MathF.Min(a.Y, MathF.Min(b.Y, c.Y))), y1 = Index(MathF.Max(a.Y, MathF.Max(b.Y, c.Y)));
+                    if ((long)(x1 - x0 + 1) * (y1 - y0 + 1) > 4096)
+                        continue;
+                    for (int x = x0; x <= x1; x++)
+                        for (int y = y0; y <= y1; y++)
+                        {
+                            if (!_cells.TryGetValue((x, y), out var list))
+                                _cells[(x, y)] = list = [];
+                            list.Add((a, b, c));
+                        }
+                }
+        }
+
+        private static int Index(float value) => (int)MathF.Floor(value / Cell);
+
+        // A floor or a ceiling straight above or under the point, between the two heights.
+        public bool Between(Vector2 point, float bottom, float top)
+        {
+            if (!_cells.TryGetValue((Index(point.X), Index(point.Y)), out var list))
+                return false;
+            foreach (var (a, b, c) in list)
+            {
+                float d = (b.Y - c.Y) * (a.X - c.X) + (c.X - b.X) * (a.Y - c.Y);
+                if (MathF.Abs(d) < 1e-9f)
+                    continue;
+                float w1 = ((b.Y - c.Y) * (point.X - c.X) + (c.X - b.X) * (point.Y - c.Y)) / d;
+                float w2 = ((c.Y - a.Y) * (point.X - c.X) + (a.X - c.X) * (point.Y - c.Y)) / d;
+                float w3 = 1f - w1 - w2;
+                if (w1 < -0.01f || w2 < -0.01f || w3 < -0.01f)
+                    continue;
+                float z = w1 * a.Z + w2 * b.Z + w3 * c.Z;
+                if (z >= bottom && z <= top)
+                    return true;
+            }
+            return false;
+        }
     }
 
     private static MapEntity Entity(uint archetype, Vector3 position, Quaternion rotation) => new()
