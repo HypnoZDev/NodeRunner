@@ -69,7 +69,7 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
             DrawPlacementHint(position, size);
         if (state.IsGta4)
             DrawGta4Notice(position, size);
-        else if (state.IsClassic || state.IsRdr)
+        else if (state.IsClassic || state.IsRdr || state.IsManhunt2)
             DrawClassicNotice(position, size);
     }
 

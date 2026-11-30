@@ -9,6 +9,7 @@ namespace NodeRunner.Data.Native.Manhunt2;
 public sealed class Mh2ModelReader(Mh2FileSystem files) : IModelReader
 {
     private readonly ConcurrentDictionary<string, Lazy<IReadOnlyDictionary<uint, ModelData>>> _read = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<uint, string> _names = new();
 
     // Models drawn see-through (TRANSPARENT in the .glg files), by name hash; set before the first read.
     public IReadOnlySet<uint> Translucent { get; set; } = new HashSet<uint>();
@@ -22,6 +23,9 @@ public sealed class Mh2ModelReader(Mh2FileSystem files) : IModelReader
     {
         "Fog", "0LightNoise", "lightingflash",
     };
+
+    // Name of a model of a .mdl file already read.
+    public string? NameOf(uint hash) => _names.GetValueOrDefault(hash);
 
     public IReadOnlyDictionary<uint, ModelData> ReadModels(string path) =>
         _read.GetOrAdd(path, p => new Lazy<IReadOnlyDictionary<uint, ModelData>>(() => Load(p))).Value;
@@ -39,8 +43,9 @@ public sealed class Mh2ModelReader(Mh2FileSystem files) : IModelReader
         }
         else
         {
-            foreach (var read in Mh2Models.Read(data, path).Values)
+            foreach (var (name, read) in Mh2Models.Read(data, path))
             {
+                _names.TryAdd(read.NameHash, name);
                 var model = OnlyShownVersion ? ShownVersion(read) : read;
                 models.TryAdd(model.NameHash, Translucent.Contains(model.NameHash) ? SeeThrough(model) : model);
             }

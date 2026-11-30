@@ -51,6 +51,12 @@ public sealed class Mh2Level
 
     public List<string> Errors { get; } = [];
 
+    // What the files say of each placed object: its entry in entity_pc.inst and the record (.glg) it uses.
+    public required IReadOnlyDictionary<MapEntity, (Mh2Placement Placement, Mh2Record Record)> Placements { get; init; }
+
+    // Every model the level can use (its own .mdl, then the global ones), for the model viewer.
+    public required IReadOnlyList<Mh2ModelEntry> AllModels { get; init; }
+
     // A level folder as it reads: "A01_Escape_Asylum" -> ("01", "Escape Asylum"), "A07_2Tolerance_Zone" ->
     // ("07", "Tolerance Zone 2"), "A14_SugarFactory" -> ("14", "Sugar Factory").
     public static (string Number, string Title) Describe(string folder)
@@ -168,6 +174,7 @@ public sealed class Mh2Level
         modelSources.AddRange(files.AllFiles.Where(p => p.StartsWith("global", StringComparison.OrdinalIgnoreCase)
             && p.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase)));
         var known = new Dictionary<uint, (string Path, uint Textures)>();
+        var allModels = new List<Mh2ModelEntry>();
         foreach (string path in modelSources.Where(files.FileExists))
         {
             uint textures = files.FileExists(Tex(path)) ? Dictionary(Tex(path)) : globalTextures;
@@ -176,7 +183,13 @@ public sealed class Mh2Level
             try
             {
                 foreach (uint hash in reader.ReadModels(path).Keys)
-                    known.TryAdd(hash, (path, textures));
+                {
+                    if (!known.TryAdd(hash, (path, textures)))
+                        continue;
+                    string name = reader.NameOf(hash) ?? $"0x{hash:X8}";
+                    names.Add(name);
+                    allModels.Add(new Mh2ModelEntry(name, path, hash, textures));
+                }
             }
             catch (InvalidDataException ex)
             {
@@ -186,9 +199,10 @@ public sealed class Mh2Level
 
         // Objects placed in the level.
         var placed = new List<MapEntity>();
+        var placements = new Dictionary<MapEntity, (Mh2Placement, Mh2Record)>(ReferenceEqualityComparer.Instance);
         int missing = 0;
         (Vector3, Quaternion)? start = null;
-        var candidates = new List<(Mh2Placement, string, ModelData, string, uint)>();
+        var candidates = new List<(Mh2Placement, Mh2Record, ModelData, string, uint)>();
         string instPath = files.LevelFile(level, "entity_pc.inst");
         if (files.ReadFile(instPath) is { } inst)
         {
@@ -213,14 +227,16 @@ public sealed class Mh2Level
                         continue;
                     }
                     var model = reader.ReadModels(source.Path)[hash];
-                    candidates.Add((placement, record.Model, model, source.Path, source.Textures));
+                    candidates.Add((placement, record, model, source.Path, source.Textures));
                 }
-                foreach (var (placement, name, model, path, textures) in ShownInPlay(candidates))
+                foreach (var (placement, record, model, path, textures) in ShownInPlay(candidates))
                 {
-                    AddArchetype(name, model, path, textures);
+                    AddArchetype(record.Model!, model, path, textures);
                     names.Add(placement.Name);
                     names.Add(placement.Record);
-                    placed.Add(Entity(model.NameHash, placement.Position, Turn(placement.Rotation)));
+                    var entity = Entity(model.NameHash, placement.Position, Turn(placement.Rotation));
+                    placed.Add(entity);
+                    placements[entity] = (placement, record);
                 }
             }
             catch (InvalidDataException ex)
@@ -243,6 +259,8 @@ public sealed class Mh2Level
             ObjectCount = placed.Count,
             PlayerStart = start,
             MissingModels = missing,
+            Placements = placements,
+            AllModels = allModels,
         };
         built.Errors.AddRange(errors);
         return built;
@@ -250,10 +268,10 @@ public sealed class Mh2Level
 
     // What the level shows while playing, without the other states of an object kept at the same place (dry and wet
     // floor, still and moving belt...: the first one of the file is shown).
-    private static List<(Mh2Placement Placement, string Name, ModelData Model, string Path, uint Textures)> ShownInPlay(
-        List<(Mh2Placement Placement, string Name, ModelData Model, string Path, uint Textures)> candidates)
+    private static List<(Mh2Placement Placement, Mh2Record Record, ModelData Model, string Path, uint Textures)> ShownInPlay(
+        List<(Mh2Placement Placement, Mh2Record Record, ModelData Model, string Path, uint Textures)> candidates)
     {
-        var kept = new List<(Mh2Placement Placement, string Name, ModelData Model, string Path, uint Textures)>();
+        var kept = new List<(Mh2Placement Placement, Mh2Record Record, ModelData Model, string Path, uint Textures)>();
         var taken = new Dictionary<(int, int, int), List<(Vector3 Min, Vector3 Max)>>();
         foreach (var candidate in candidates)
         {
@@ -319,3 +337,6 @@ public sealed class Mh2Level
         StreamingExtentsMax = entities.Count == 0 ? Vector3.Zero : max + new Vector3(DrawDistance),
     };
 }
+
+// A model of a .mdl file: its name, its file, its name hash and the textures it uses.
+public sealed record Mh2ModelEntry(string Name, string Path, uint Hash, uint Textures);

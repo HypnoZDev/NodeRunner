@@ -166,6 +166,7 @@ internal sealed class SearchPalette(AppState state, Action<MapData> revealMap, A
             Widgets.Hint(state.IsGta4 ? L("Exemples : ag_bigandbushy · manhat01 · 0xA9BC5D05 · -200, 500, 20")
                 : state.IsClassic ? L("Exemples : palm · lae2_roads12 · 2495, -1670, 13")
                 : state.IsRdr ? L("Exemples : barrel · arm_saloon01x · -2150, -2606, 17")
+                : state.IsManhunt2 ? L("Exemples : door · syringe · 10, -5, 2")
                 : L("Exemples : prop_bench_01a · dt1_02 · 0x3073333B · vector3(215.76, -810.12, 30.73) · -1037.5, -2737.9"), wrap: true);
             Widgets.Hint(L("Ou une commande : exporter, grille, atelier, paramètres... ( > pour les voir toutes)"), wrap: true);
             if (Library is null)

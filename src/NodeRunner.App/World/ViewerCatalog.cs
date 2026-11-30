@@ -208,6 +208,31 @@ internal sealed partial class ViewerCatalog
         objects.Sort(ByName);
         return new ViewerCatalog { Vehicles = vehicles, Objects = objects };
     }
+    // Manhunt 2: the characters of the global files in the first list (in place of vehicles), and every other model the
+    // level can use (its own, then the global ones: weapons, pickups).
+    public static ViewerCatalog BuildMh2(Data.Native.Manhunt2.Mh2Level level)
+    {
+        var characters = new List<ViewerItem>();
+        var objects = new List<ViewerItem>();
+        foreach (var model in level.AllModels)
+        {
+            var location = new ModelLocation(model.Path, model.Hash, model.Textures);
+            string name = model.Name.ToLowerInvariant();
+            if (IsMh2Character(model.Path))
+                characters.Add(new ViewerItem(name, ViewerKind.Object, location) { Icon = Ui.Icons.PersonStanding });
+            else
+                objects.Add(new ViewerItem(name, ViewerKind.Object, location));
+        }
+        characters.Sort(ByName);
+        objects.Sort(ByName);
+        return new ViewerCatalog { Vehicles = characters, Objects = objects };
+    }
+
+    // global\<character>_pc.mdl, one file per character and outfit; gmodelspc.mdl holds the shared objects.
+    private static bool IsMh2Character(string path) =>
+        path.StartsWith("global", StringComparison.OrdinalIgnoreCase)
+        && !Path.GetFileName(path).Equals("gmodelspc.mdl", StringComparison.OrdinalIgnoreCase);
+
     // The object types of the prop library, by pack then name.
     public static List<ViewerItem> LibraryItems(WorldLoader world)
     {

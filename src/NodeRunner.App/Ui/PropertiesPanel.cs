@@ -99,6 +99,12 @@ internal sealed partial class PropertiesPanel(AppState state, Action<uint> showM
             ImGui.End();
             return;
         }
+        if (state.IsManhunt2)
+        {
+            DrawMh2();
+            ImGui.End();
+            return;
+        }
 
         DrawModeSwitch();
         if (state.Selection is { } entity && state.World.Maps is { } library)

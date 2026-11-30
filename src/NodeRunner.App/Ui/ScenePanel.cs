@@ -126,7 +126,7 @@ internal sealed unsafe class ScenePanel(AppState state)
     // Kind of map file: YMAP, WPL for GTA IV, IPL for the trilogy.
     private string FileKind => state.Other?.MapFileKind ?? "YMAP";
 
-    private string ExampleObject => state.IsGta4 ? "ag_bigandbushy" : state.IsClassic ? "palm" : state.IsRdr ? "barrel" : "prop_tree";
+    private string ExampleObject => state.IsGta4 ? "ag_bigandbushy" : state.IsClassic ? "palm" : state.IsRdr ? "barrel" : state.IsManhunt2 ? "door" : "prop_tree";
 
     private void Reset(MapLibrary library)
     {

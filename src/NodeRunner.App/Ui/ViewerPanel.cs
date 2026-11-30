@@ -484,10 +484,12 @@ internal sealed unsafe partial class ViewerPanel(AppState state)
             var classic = state.Classic.Scene;
             var rdr = state.Rdr.Scene;
             var rdrFiles = state.Rdr.Files;
+            var mh2 = state.Manhunt2.Level;
             _building = library is null ? null
                 : IsGta4 && scene is not null ? Task.Run(() => ViewerCatalog.BuildGta4(scene))
                 : state.IsClassic && classic is not null ? Task.Run(() => ViewerCatalog.BuildClassic(classic))
                 : state.IsRdr && rdr is not null ? Task.Run(() => ViewerCatalog.BuildRdr(rdr, rdrFiles))
+                : state.IsManhunt2 ? (mh2 is null ? null : Task.Run(() => ViewerCatalog.BuildMh2(mh2)))
                 : Task.Run(() => ViewerCatalog.Build(world));
         }
         if (_building is { IsCompleted: true } finished)
@@ -552,9 +554,10 @@ internal sealed unsafe partial class ViewerPanel(AppState state)
 
     private void DrawList()
     {
+        string first = state.IsManhunt2 ? L("Personnages") : Filters[0];
         string[] labels = _catalog is { } c
-            ? [$"{Filters[0]} ({Widgets.Count(c.Vehicles.Count)})", $"{Filters[1]} ({Widgets.Count(c.Objects.Count)})", $"{Filters[2]} ({Widgets.Count(c.Library.Count)})", Filters[3]]
-            : Filters;
+            ? [$"{first} ({Widgets.Count(c.Vehicles.Count)})", $"{Filters[1]} ({Widgets.Count(c.Objects.Count)})", $"{Filters[2]} ({Widgets.Count(c.Library.Count)})", Filters[3]]
+            : [first, .. Filters[1..]];
         if (state.IsOtherGame)
         {
             // No prop library in the other games.
@@ -562,8 +565,10 @@ internal sealed unsafe partial class ViewerPanel(AppState state)
             Widgets.Segmented("viewer_filter_gta4", labels[..2], ref _filter,
                 [IsGta4 ? L("Tous les véhicules du jeu ou de l'épisode choisi (vehicles.img)")
                     : state.IsRdr ? L("Les véhicules du jeu (diligences, chariots, wagons, bateaux) et ses chevaux")
+                    : state.IsManhunt2 ? L("Les personnages du jeu (Danny, Leo et leurs tenues : fichiers .mdl du dossier global)")
                     : L("Tous les véhicules du jeu (sections cars des .ide)"),
-                 L("Tous les types d'objets de la carte (définitions .ide)")]);
+                 state.IsManhunt2 ? L("Tous les modèles du niveau ouvert et ceux communs à tous les niveaux (armes, objets à ramasser)")
+                    : L("Tous les types d'objets de la carte (définitions .ide)")]);
         }
         else
         {
@@ -576,9 +581,9 @@ internal sealed unsafe partial class ViewerPanel(AppState state)
         float starWidth = sounds ? 0f : ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X;
         Widgets.SearchField("##viewer_search", _filter switch
         {
-            0 => state.IsRdr ? L("Véhicule ou cheval (ex. stagecoach, horse)") : state.IsOtherGame ? L("Véhicule (ex. infernus)") :L("Nom, marque ou hash (ex. adder, pegassi)"),
+            0 => state.IsRdr ? L("Véhicule ou cheval (ex. stagecoach, horse)") : state.IsManhunt2 ? L("Personnage (ex. danny, leo)") : state.IsOtherGame ? L("Véhicule (ex. infernus)") :L("Nom, marque ou hash (ex. adder, pegassi)"),
             SoundsFilter => L("Fichier de sons (ex. doors, ambience)"),
-            1 => IsGta4 ? L("Type (ex. bm_nylamp1)") : state.IsClassic ? L("Type (ex. palm)") : state.IsRdr ? L("Type (ex. barrel)") : L("Type ou hash (ex. prop_bench)"),
+            1 => IsGta4 ? L("Type (ex. bm_nylamp1)") : state.IsClassic ? L("Type (ex. palm)") : state.IsRdr ? L("Type (ex. barrel)") : state.IsManhunt2 ? L("Modèle (ex. door, syringe)") : L("Type ou hash (ex. prop_bench)"),
             _ => L("Prop ou pack"),
         }, ref _search, width: ImGui.GetContentRegionAvail().X - starWidth);
         if (!sounds)
