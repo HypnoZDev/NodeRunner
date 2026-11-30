@@ -130,12 +130,13 @@ public static partial class RdrDrawables
     // its texture dictionary is at 0x1F0.
     private const int FragmentDrawable = 0xB4, FragmentTextures = 0x1F0;
 
-    // sharedTextures: textures the model may also use, after its own.
+    // detailedTextures: the dictionary beside the fragment ("name_hilod.wtd"), whose textures win over the fragment's
+    // own: those are far versions (64 x 64, a horse's coat 8 x 8, against 512 x 512 and 1024 x 1024).
     public static ModelData? ReadFragment(Resource res, uint nameHash, IReadOnlyDictionary<uint, string> shaderNames,
-        IReadOnlyDictionary<uint, TextureData>? sharedTextures = null, bool horse = false)
+        IReadOnlyDictionary<uint, TextureData>? detailedTextures = null, bool horse = false)
     {
-        var textures = Gta4Textures.ReadDictionary(res, res.Pointer(FragmentTextures), TextureFields.Rdr);
-        foreach (var (hash, texture) in sharedTextures ?? new Dictionary<uint, TextureData>())
+        var textures = new Dictionary<uint, TextureData>(detailedTextures ?? new Dictionary<uint, TextureData>());
+        foreach (var (hash, texture) in Gta4Textures.ReadDictionary(res, res.Pointer(FragmentTextures), TextureFields.Rdr))
             textures.TryAdd(hash, texture);
         return ReadDrawable(res, res.Pointer(FragmentDrawable), nameHash, shaderNames, textures, tinted: false, horse);
     }
