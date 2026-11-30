@@ -234,6 +234,29 @@ internal sealed partial class ViewerCatalog
         && !Path.GetFileName(path).Equals("gmodelspc.mdl", StringComparison.OrdinalIgnoreCase);
 
     // The object types of the prop library, by pack then name.
+    // Object types of the game (DLC and projects included, packs of the library and LOD models left out), found by
+    // name from the library's search.
+    public static List<ViewerItem> GameObjects(WorldLoader world)
+    {
+        var objects = new List<ViewerItem>();
+        if (world.Maps is not { } library || world.Names is not { } names || world.Models is not { } models)
+            return objects;
+        foreach (uint hash in library.GetArchetypeHashes())
+        {
+            if (library.GetArchetypeFile(hash) is { } file && Data.FileSystem.GameContent.IsLibraryFile(file))
+                continue;
+            string name = names.Describe(hash);
+            if (name.StartsWith("0x", StringComparison.Ordinal) || name.Contains("slod", StringComparison.OrdinalIgnoreCase)
+                || name.EndsWith("_lod", StringComparison.OrdinalIgnoreCase)
+                || library.GetArchetype(hash) is not { IsShadowOrReflectionProxy: false } archetype
+                || models.Locate(archetype) is not { } location)
+                continue;
+            objects.Add(new ViewerItem(name, ViewerKind.Object, location));
+        }
+        objects.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
+        return objects;
+    }
+
     public static List<ViewerItem> LibraryItems(WorldLoader world)
     {
         var props = new List<ViewerItem>();

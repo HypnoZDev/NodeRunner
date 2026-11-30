@@ -14,13 +14,19 @@ internal sealed unsafe class LibraryPanel(AppState state, Action<uint> openInVie
     private const float MinTile = 72f;
     private const float MaxTile = 160f;
     private const string FavoritesFilter = "\u0001favorites";
+    private const string PacksFilter = "\u0001packs";
     private const string SelectionFilter = "\u0002";
+    // Game models found by name beyond the short choice, at most (a search like "prop_" matches thousands).
+    private const int MaxCatalogMatches = 300;
 
     private MapLibrary? _builtFor;
     private Task<List<ViewerItem>>? _building;
+    private Task<List<ViewerItem>>? _catalogBuilding;
     private List<ViewerItem> _all = [];
-    private List<ViewerItem> _rows = [];
-    private (string Search, string? Pack, int Favorites, List<ViewerItem> All) _rowsBuiltFor;
+    // Every object type of the game, read once a search is typed in "Everything".
+    private List<ViewerItem> _catalog = [];
+    private List<(string? Title, List<ViewerItem> Rows)> _sections = [];
+    private (string Search, string? Pack, int Favorites, List<ViewerItem> All, List<ViewerItem> Catalog) _rowsBuiltFor;
     private List<(string Pack, int Count)> _packs = [];
     private List<ViewerItem>[] _selection = [];
     private string _search = "";
@@ -51,7 +57,7 @@ internal sealed unsafe class LibraryPanel(AppState state, Action<uint> openInVie
         {
             Update();
             DrawToolbar();
-            if (_all.Count == 0 && SelectedCategory is null && _pack != FavoritesFilter)
+            if (_all.Count == 0 && _pack == PacksFilter)
                 DrawEmpty();
             else
                 DrawGrid();
@@ -67,7 +73,17 @@ internal sealed unsafe class LibraryPanel(AppState state, Action<uint> openInVie
             _builtFor = world.Maps;
             _building = world.Maps is null ? null : Task.Run(() => ViewerCatalog.LibraryItems(world));
             _selection = world.Maps is null ? [] : PropSelection.Categories.Select(c => PropSelection.Items(c, world)).ToArray();
+            _catalog = [];
+            _catalogBuilding = null;
             _rowsBuiltFor = default;
+        }
+        if (_catalogBuilding is null && _catalog.Count == 0 && world.Maps is not null && _search.Trim().Length > 0
+            && _pack is null or FavoritesFilter)
+            _catalogBuilding = Task.Run(() => ViewerCatalog.GameObjects(world));
+        if (_catalogBuilding is { IsCompleted: true } catalog)
+        {
+            _catalogBuilding = null;
+            _catalog = catalog.IsCompletedSuccessfully ? catalog.Result : [];
         }
         if (_building is { IsCompleted: true } done)
         {
@@ -75,12 +91,9 @@ internal sealed unsafe class LibraryPanel(AppState state, Action<uint> openInVie
             _all = done.Result;
             _packs = _all.GroupBy(i => i.Pack ?? "", StringComparer.OrdinalIgnoreCase)
                 .Select(g => (g.Key, g.Count())).OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase).ToList();
-            if (_pack is not null && _pack != FavoritesFilter && SelectedCategory is null
+            if (_pack is not null && _pack != FavoritesFilter && _pack != PacksFilter && SelectedCategory is null
                 && !_packs.Any(p => string.Equals(p.Pack, _pack, StringComparison.OrdinalIgnoreCase)))
                 _pack = null;
-            // Without addon packs, the game's props are shown first.
-            if (_pack is null && _all.Count == 0 && _selection.Length > 0)
-                _pack = SelectionKey(0);
             if (_selected is not null)
                 _selected = _all.Concat(SelectionItems).FirstOrDefault(i => i.Name == _selected.Name);
         }
@@ -106,28 +119,35 @@ internal sealed unsafe class LibraryPanel(AppState state, Action<uint> openInVie
 
     private void DrawToolbar()
     {
-        Widgets.SearchField("##library_search", L("Prop ou pack"), ref _search, width: Math.Min(240f, ImGui.GetContentRegionAvail().X * 0.3f));
+        Widgets.SearchField("##library_search", L("Chaise, table, prop_bench..."), ref _search, width: Math.Min(240f, ImGui.GetContentRegionAvail().X * 0.3f));
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayNormal))
+            ImGui.SetTooltip(L("Cherche par nom en français ou en anglais, par nom technique du jeu (prop_chair_01a) ou par nom de pack.\n« Tout » cherche dans les props du jeu ET dans tes packs."));
         ImGui.SameLine();
         ImGui.SetNextItemWidth(Math.Min(220f, ImGui.GetContentRegionAvail().X * 0.3f));
+        string everything = L("Tout : jeu et packs");
+        string packs = L($"Mes packs ({_all.Count} props importés)");
+        string favorites = L($"{Icons.Star}  Favoris ({Favorites.Count})");
         string current = _pack switch
         {
-            null => L($"Tous les packs ({_all.Count})"),
-            FavoritesFilter => L($"{Icons.Star}  Favoris ({_all.Concat(SelectionItems).Count(IsFavorite)})"),
+            null => everything,
+            PacksFilter => packs,
+            FavoritesFilter => favorites,
             "" => L("(racine de la bibliothèque)"),
             _ when SelectedCategory is { } category => PropSelection.Categories[category].Label,
             _ => _pack,
         };
         if (ImGui.BeginCombo("##library_pack", current))
         {
-            if (ImGui.Selectable(L($"Tous les packs ({_all.Count})"), _pack is null))
+            if (ImGui.Selectable(everything, _pack is null))
                 _pack = null;
-            if (ImGui.Selectable(L($"{Icons.Star}  Favoris ({_all.Concat(SelectionItems).Count(IsFavorite)})"), _pack == FavoritesFilter))
+            if (ImGui.Selectable(favorites, _pack == FavoritesFilter))
                 _pack = FavoritesFilter;
-            if (_packs.Count > 0)
-                ImGui.Separator();
+            ImGui.SeparatorText(L("Mes packs"));
+            if (ImGui.Selectable(packs, _pack == PacksFilter))
+                _pack = PacksFilter;
             foreach (var (pack, count) in _packs)
             {
-                if (ImGui.Selectable($"{(pack.Length == 0 ? L("(racine de la bibliothèque)") : pack)} ({count})##pack_{pack}", _pack == pack))
+                if (ImGui.Selectable($"    {(pack.Length == 0 ? L("(racine de la bibliothèque)") : pack)} ({count})##pack_{pack}", _pack == pack))
                     _pack = pack;
             }
             ImGui.SeparatorText(L("Props du jeu"));
@@ -193,34 +213,66 @@ internal sealed unsafe class LibraryPanel(AppState state, Action<uint> openInVie
             state.LibraryRequest = LibraryAction.AddZip;
     }
 
+    // Everything that can be placed: the packs, the game's short choice, then the game's other object types.
+    private IEnumerable<ViewerItem> AllItems => _all.Concat(SelectionItems).Concat(_catalog).DistinctBy(i => i.Name, StringComparer.OrdinalIgnoreCase);
+
+    private static bool Matches(ViewerItem item, string search) =>
+        item.Name.Contains(search, StringComparison.OrdinalIgnoreCase)
+        || item.Label?.Contains(search, StringComparison.OrdinalIgnoreCase) == true
+        || item.Pack?.Contains(search, StringComparison.OrdinalIgnoreCase) == true;
+
     private void UpdateRows()
     {
         int favorites = state.Settings.LibraryFavorites.Count;
-        if (_rowsBuiltFor.All == _all && _rowsBuiltFor.Search == _search && _rowsBuiltFor.Pack == _pack && _rowsBuiltFor.Favorites == favorites)
+        if (_rowsBuiltFor.All == _all && _rowsBuiltFor.Catalog == _catalog && _rowsBuiltFor.Search == _search
+            && _rowsBuiltFor.Pack == _pack && _rowsBuiltFor.Favorites == favorites)
             return;
-        _rowsBuiltFor = (_search, _pack, favorites, _all);
+        _rowsBuiltFor = (_search, _pack, favorites, _all, _catalog);
         string search = _search.Trim();
+        // Favourites first.
+        List<ViewerItem> Filter(IEnumerable<ViewerItem> rows) =>
+            (search.Length > 0 ? rows.Where(i => Matches(i, search)) : rows).OrderBy(i => IsFavorite(i) ? 0 : 1).ToList();
+
+        _sections = [];
+        if (_pack is null)
+        {
+            // Two groups: the user's packs, then the game (its short choice, and by name every other object type).
+            var packs = Filter(_all);
+            var game = Filter(SelectionItems.DistinctBy(i => i.Name, StringComparer.OrdinalIgnoreCase));
+            if (search.Length > 0)
+            {
+                var shown = game.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                game.AddRange(_catalog.Where(i => !shown.Contains(i.Name) && Matches(i, search)).Take(MaxCatalogMatches));
+            }
+            if (packs.Count > 0)
+                _sections.Add((L($"Mes packs ({packs.Count})"), packs));
+            if (game.Count > 0)
+                _sections.Add((L($"GTA V ({game.Count})"), game));
+            return;
+        }
         IEnumerable<ViewerItem> rows = _pack switch
         {
-            null => _all,
-            FavoritesFilter => _all.Concat(SelectionItems).Where(IsFavorite).DistinctBy(i => i.Name),
+            PacksFilter => _all,
+            FavoritesFilter => AllItems.Where(IsFavorite),
             _ when SelectedCategory is { } category => _selection[category],
             _ => _all.Where(i => string.Equals(i.Pack, _pack, StringComparison.OrdinalIgnoreCase)),
         };
-        if (search.Length > 0)
-            rows = rows.Where(i => i.Name.Contains(search, StringComparison.OrdinalIgnoreCase)
-                                   || i.Label?.Contains(search, StringComparison.OrdinalIgnoreCase) == true
-                                   || i.Pack?.Contains(search, StringComparison.OrdinalIgnoreCase) == true);
-        // Favourites first.
-        _rows = rows.OrderBy(i => IsFavorite(i) ? 0 : 1).ToList();
+        var list = Filter(rows);
+        if (list.Count > 0)
+            _sections.Add((null, list));
     }
 
     private void DrawGrid()
     {
         UpdateRows();
-        if (_rows.Count == 0)
+        if (_sections.Count == 0)
         {
-            Widgets.Hint(_pack == FavoritesFilter ? L("Aucun favori : survole une vignette et clique sur l'étoile.") : L("Aucun résultat"));
+            if (_pack == FavoritesFilter)
+                Widgets.Hint(L("Aucun favori : survole une vignette et clique sur l'étoile."));
+            else if (_catalogBuilding is not null)
+                Widgets.Hint(L("Recherche dans les modèles du jeu..."));
+            else
+                Widgets.Hint(_pack is null ? L("Aucun résultat, ni dans le jeu ni dans tes packs.") : L("Aucun résultat"));
             return;
         }
         if (!ImGui.BeginChild("##library_grid", Vector2.Zero, ImGuiChildFlags.None))
@@ -231,29 +283,40 @@ internal sealed unsafe class LibraryPanel(AppState state, Action<uint> openInVie
         float spacing = 6f;
         float tileHeight = _tile + ImGui.GetTextLineHeight() + 6f;
         int columns = Math.Max(1, (int)((ImGui.GetContentRegionAvail().X + spacing) / (_tile + spacing)));
-        int rowCount = (_rows.Count + columns - 1) / columns;
         var drawList = ImGui.GetWindowDrawList();
-
-        var clipper = new ImGuiListClipperPtr(ImGuiNative.ImGuiListClipper_ImGuiListClipper());
-        clipper.Begin(rowCount, tileHeight + spacing);
-        while (clipper.Step())
+        int first = 0;
+        foreach (var (title, rows) in _sections)
         {
-            for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; row++)
+            if (title is not null)
+                ImGui.SeparatorText(title);
+            int rowCount = (rows.Count + columns - 1) / columns;
+            var clipper = new ImGuiListClipperPtr(ImGuiNative.ImGuiListClipper_ImGuiListClipper());
+            clipper.Begin(rowCount, tileHeight + spacing);
+            while (clipper.Step())
             {
-                for (int column = 0; column < columns; column++)
+                for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; row++)
                 {
-                    int index = row * columns + column;
-                    if (index >= _rows.Count)
-                        break;
-                    if (column > 0)
-                        ImGui.SameLine(0, spacing);
-                    DrawTile(drawList, _rows[index], index, tileHeight);
+                    for (int column = 0; column < columns; column++)
+                    {
+                        int index = row * columns + column;
+                        if (index >= rows.Count)
+                            break;
+                        if (column > 0)
+                            ImGui.SameLine(0, spacing);
+                        DrawTile(drawList, rows[index], first + index, tileHeight);
+                    }
+                    ImGui.Dummy(new Vector2(0, spacing - ImGui.GetStyle().ItemSpacing.Y));
                 }
-                ImGui.Dummy(new Vector2(0, spacing - ImGui.GetStyle().ItemSpacing.Y));
             }
+            clipper.End();
+            clipper.Destroy();
+            first += rows.Count;
         }
-        clipper.End();
-        clipper.Destroy();
+        if (_pack is null && _all.Count == 0 && _search.Trim().Length == 0)
+        {
+            ImGui.Dummy(new Vector2(0, 4));
+            Widgets.Hint(L("Tes propres props (packs addons) s'ajoutent avec le bouton « Ajouter un pack » en haut à droite."), wrap: true);
+        }
         ImGui.EndChild();
     }
 
