@@ -21,7 +21,7 @@ public readonly record struct RdrTerrainEntry(string Path, int Level, uint Hash,
 public sealed class RdrIndex
 {
     private const uint Magic = 0x49524E52; // "RNRI"
-    private const int Version = 4;
+    private const int Version = 5;
     // Drawable: bounds of the model at 0x20 / 0x30 (game axes).
     private const int DrawableBoundsMin = 0x20, DrawableBoundsMax = 0x30;
 
@@ -62,7 +62,8 @@ public sealed class RdrIndex
     public static bool IsPoolTextureFile(string path) =>
         path.EndsWith(".wtd", StringComparison.OrdinalIgnoreCase)
         && (path.Contains(@"\mapres.rpf\", StringComparison.OrdinalIgnoreCase)
-            || path.EndsWith(@"\fragmenttexturelist.wtd", StringComparison.OrdinalIgnoreCase));
+            || path.EndsWith(@"\fragmenttexturelist.wtd", StringComparison.OrdinalIgnoreCase)
+            || path.Contains(@"\grassres.rpf\", StringComparison.OrdinalIgnoreCase));
 
     // Identifies the state of the game's archives: their paths, sizes and dates.
     public static ulong StampOf(string gameFolder, IEnumerable<string> archives)

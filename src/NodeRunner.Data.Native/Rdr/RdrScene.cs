@@ -55,6 +55,9 @@ public sealed class RdrScene
     // The ground stays in view far away; the outer levels (mountains, sea around the map) even further.
     private const float GroundLodDistance = 4000f, OuterGroundLodDistance = 9000f;
 
+    // Grass is only drawn near (the game stops it at a few tens of metres).
+    private const float GrassLodDistance = 100f;
+
     // The detailed ground (level 0) takes over from level 1 within this distance.
     private const float DetailedGroundDistance = 400f;
 
@@ -290,6 +293,8 @@ public sealed class RdrScene
         AddGround(index, archetypes, dictionaries, names, maps, recentered);
         var fragments = new Dictionary<uint, string>();
         AddPlants(files, index, archetypes, fragments, names, maps, smallPlants);
+        if (smallPlants)
+            AddGrass(files, archetypes, dictionaries, names, maps);
         foreach (string path in modelFiles)
             names.Add(Path.GetFileNameWithoutExtension(path));
         return new RdrScene
@@ -441,6 +446,68 @@ public sealed class RdrScene
         }
     }
 
+    // Each square of grass is one object, its model built from the grass file (RdrGrass) and textured from the grass
+    // textures of the shared pool.
+    private static void AddGrass(RdrFileSystem files, Dictionary<uint, Archetype> archetypes, Dictionary<uint, string> dictionaries,
+        HashNames names, List<(MapData, string)> maps)
+    {
+        var paths = files.AllFiles.Where(RdrGrass.IsGrassFile).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        var patchesOf = new List<RdrGrassPatch>?[paths.Count];
+        Parallel.For(0, paths.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, 4) }, i =>
+        {
+            try
+            {
+                patchesOf[i] = files.ReadResource(paths[i]) is { } resource ? RdrGrass.Read(new Resource(resource.Data, resource.SystemSize)) : null;
+            }
+            catch (InvalidDataException)
+            {
+                // A damaged file only leaves its grass out.
+            }
+        });
+        for (int f = 0; f < paths.Count; f++)
+        {
+            if (patchesOf[f] is not { } patches)
+                continue;
+            string path = paths[f];
+            var entities = new List<MapEntity>(patches.Count);
+            var min = new Vector3(float.MaxValue);
+            var max = new Vector3(float.MinValue);
+            for (int i = 0; i < patches.Count; i++)
+            {
+                if (patches[i].Tufts == 0)
+                    continue;
+                var (middle, boxMin, boxMax) = RdrGrass.Bounds(patches[i]);
+                uint hash = RdrGrass.ModelHash(path, i);
+                var archetype = ToArchetype(hash, new RdrModelEntry(path, boxMin, boxMax), 0, lodDistance: GrassLodDistance);
+                archetypes[hash] = archetype;
+                entities.Add(new MapEntity
+                {
+                    ArchetypeHash = hash,
+                    Position = middle,
+                    StoredRotation = Quaternion.Identity,
+                    LodLevel = LodLevel.OrphanHd,
+                    LodDistance = GrassLodDistance,
+                });
+                min = Vector3.Min(min, middle + boxMin);
+                max = Vector3.Max(max, middle + boxMax);
+            }
+            if (entities.Count == 0)
+                continue;
+            dictionaries[DictionaryHash(path)] = path;
+            string name = "grass_" + Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
+            names.Add(name);
+            maps.Add((new MapData
+            {
+                NameHash = Joaat.Hash(name),
+                Entities = entities,
+                EntitiesExtentsMin = min,
+                EntitiesExtentsMax = max,
+                StreamingExtentsMin = min,
+                StreamingExtentsMax = max,
+            }, path));
+        }
+    }
+
     private static void Recenter(Dictionary<string, Dictionary<uint, Vector3>> recentered, string path, uint model, Vector3 middle)
     {
         if (!recentered.TryGetValue(path, out var models))
@@ -499,7 +566,8 @@ public sealed class RdrScene
         return end < 0 ? path : path[..(end + 4)];
     }
 
-    private static Archetype ToArchetype(uint hash, RdrModelEntry model, uint textureDictionary, bool fragment = false)
+    private static Archetype ToArchetype(uint hash, RdrModelEntry model, uint textureDictionary, bool fragment = false,
+        float? lodDistance = null)
     {
         var center = (model.BoundsMin + model.BoundsMax) * 0.5f;
         float radius = (model.BoundsMax - model.BoundsMin).Length() * 0.5f;
@@ -511,7 +579,7 @@ public sealed class RdrScene
             BoundsMax = model.BoundsMax,
             SphereCenter = center,
             SphereRadius = radius,
-            LodDistance = LodDistanceOf(model),
+            LodDistance = lodDistance ?? LodDistanceOf(model),
             TextureDictionaryHash = textureDictionary,
             AssetType = fragment ? ArchetypeAssetType.Fragment : ArchetypeAssetType.DrawableDictionary,
             DrawableDictionaryHash = fragment ? 0 : DictionaryHash(model.Path),

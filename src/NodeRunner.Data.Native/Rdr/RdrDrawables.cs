@@ -413,6 +413,14 @@ public sealed class RdrModelReader(RdrFileSystem files) : IModelReader
         .Distinct()
         .ToDictionary(Joaat.Hash, n => n);
 
+    private IReadOnlyDictionary<string, RdrGrassLook>? _grassLooks;
+
+    // The kinds of grass (patches.txt), read once.
+    public IReadOnlyDictionary<string, RdrGrassLook> GrassLooks => _grassLooks ??=
+        files.AllFiles.FirstOrDefault(RdrGrass.IsLookFile) is { } path && files.ReadFile(path) is { } bytes
+            ? RdrGrass.ReadLooks(System.Text.Encoding.ASCII.GetString(bytes))
+            : new Dictionary<string, RdrGrassLook>();
+
     // Models moved around their middle (RdrScene.Recentered), set once the map is built.
     public IReadOnlyDictionary<string, IReadOnlyDictionary<uint, Vector3>>? Recentered { get; set; }
 
@@ -428,6 +436,7 @@ public sealed class RdrModelReader(RdrFileSystem files) : IModelReader
             {
                 ".wvd" => RdrDrawables.ReadDictionary(res, ShaderNames),
                 ".wft" => Fragment(res, path),
+                ".wsg" => RdrGrass.Models(res, path, GrassLooks),
                 _ => new Dictionary<uint, ModelData>(),
             };
         }
