@@ -15,7 +15,7 @@ public readonly record struct RdrGrassLook(string Texture, Vector4 Clip);
 
 // Grass files (grassres.rpf, "grass_instancefile_<square>.wsg"): at 0x08 the list of the patches (pointers, count at
 // 0x0C). Patch (0x70 bytes, game axes): maximum at 0x10, minimum at 0x20, size at 0x30, tufts at 0x58 (count at 0x04,
-// data at 0x10), kind at 0x60. Tuft: 4 bytes, the fractions of the box along x, up and z, then its size. The game draws
+// data at 0x10), kind at 0x60. Tuft: 4 bytes, the fractions of the box along z, up and x, then its size. The game draws
 // every tuft as a card of blades built in its shader; NodeRunner builds one model per patch with a card of its own.
 public static class RdrGrass
 {
@@ -131,8 +131,8 @@ public static class RdrGrass
             for (int t = 0; t < count; t++)
             {
                 int at = patch.TuftData + (first + t) * 4;
-                // Fractions along x, up and z (game axes): along x, -y and up once turned Z-up.
-                float fx = res.Data[at] / 255f, fUp = res.Data[at + 1] / 255f, fz = res.Data[at + 2] / 255f;
+                // Fractions along z, up and x (game axes): along -y, up and x once turned Z-up.
+                float fz = res.Data[at] / 255f, fUp = res.Data[at + 1] / 255f, fx = res.Data[at + 2] / 255f;
                 float scale = res.Data[at + 3] / 255f;
                 var foot = new Vector3(patch.Min.X + fx * size.X, patch.Max.Y - fz * size.Y, patch.Min.Z + fUp * size.Z) - middle;
                 float angle = (first + t) % Turns * (MathF.PI / Turns);
