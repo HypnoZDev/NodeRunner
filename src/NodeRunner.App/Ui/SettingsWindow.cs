@@ -132,10 +132,7 @@ internal sealed class SettingsWindow(AppState state, Action browseGameFolder, Ac
             ImGui.SameLine();
             if (Widgets.Button(L("Détection automatique") + "##folder_" + id, L("Oublie le dossier choisi à la main et cherche le jeu dans Steam, Epic et Rockstar Games Launcher.")))
             {
-                if (game == OwnedGame.Gta5)
-                    state.RedetectGame(clearManualChoice: true);
-                else
-                    state.ForgetGameFolder(game);
+                state.ForgetGameFolder(game);
             }
             if (game != OwnedGame.Gta5 && state.ActiveGame.Owned() != game)
                 ImGui.TextColored(UiTheme.TextFaint, L("S'ouvre par Fichier > Changer de jeu."));

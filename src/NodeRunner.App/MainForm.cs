@@ -701,7 +701,7 @@ internal sealed unsafe partial class MainForm : Form
         if (dialog.ShowDialog(this) != DialogResult.OK)
             return;
 
-        if (!_state.TrySetManualGameFolder(dialog.SelectedPath))
+        if (!_state.TrySetGameFolder(OwnedGame.Gta5, dialog.SelectedPath))
         {
             MessageBox.Show(this,
                 L("Ce dossier ne contient ni GTA5.exe ni GTA5_Enhanced.exe."),

@@ -1206,33 +1206,44 @@ internal sealed partial class AppState
     // Optional names file of the user, in the data folder (one name per line, as CodeWalker's strings.txt).
     public const string UserNamesFileName = "strings.txt";
 
-    public void RedetectGame(bool clearManualChoice = false)
+    // Looks for every game (start-up). Later changes only look for the game they concern.
+    public void RedetectGame()
     {
-        if (clearManualChoice && Settings.GameFolder is not null)
+        foreach (var game in Enum.GetValues<OwnedGame>())
+            Redetect(game);
+    }
+
+    // Games the user does not own are not even looked for; the others keep what was found for them.
+    private void Redetect(OwnedGame game)
+    {
+        switch (game)
         {
-            Settings.GameFolder = null;
-            SaveSettings();
+            case OwnedGame.Gta5:
+                var found = Owns(OwnedGame.Gta5) ? GameInstallLocator.CreateDefault().FindAll() : [];
+                var manual = Owns(OwnedGame.Gta5) ? GameFolderValidator.TryCreate(Settings.GameFolder, L("Choix manuel")) : null;
+                Game = manual
+                       ?? found.FirstOrDefault(i => i.Edition == GameEdition.Legacy)
+                       ?? found.FirstOrDefault();
+                OtherInstallations = found
+                    .Where(i => Game is null || !string.Equals(i.FolderPath, Game.FolderPath, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                break;
+            case OwnedGame.Gta4:
+                Gta4Folder = Owns(OwnedGame.Gta4) ? Gta4InstallLocator.Resolve(Settings.Gta4Folder) ?? Gta4InstallLocator.Find() : null;
+                break;
+            case OwnedGame.RedDead:
+                RdrFolder = Owns(OwnedGame.RedDead) ? RdrInstallLocator.Resolve(Settings.RdrFolder) ?? RdrInstallLocator.Find() : null;
+                break;
+            case OwnedGame.Manhunt2:
+                Manhunt2Folder = Owns(OwnedGame.Manhunt2) ? Manhunt2InstallLocator.Resolve(Settings.Manhunt2Folder) ?? Manhunt2InstallLocator.Find() : null;
+                break;
+            case OwnedGame.Trilogy:
+                if (Owns(OwnedGame.Trilogy))
+                    RedetectClassicGames();
+                else
+                    ClassicFolders = new Dictionary<ClassicGame, string>();
+                break;
         }
-
-        // Games the user does not own are not even looked for.
-        var found = Owns(OwnedGame.Gta5) ? GameInstallLocator.CreateDefault().FindAll() : [];
-
-        var manual = Owns(OwnedGame.Gta5) ? GameFolderValidator.TryCreate(Settings.GameFolder, L("Choix manuel")) : null;
-        Game = manual
-               ?? found.FirstOrDefault(i => i.Edition == GameEdition.Legacy)
-               ?? found.FirstOrDefault();
-
-        OtherInstallations = found
-            .Where(i => Game is null || !string.Equals(i.FolderPath, Game.FolderPath, StringComparison.OrdinalIgnoreCase))
-            .ToList();
-
-        Gta4Folder = Owns(OwnedGame.Gta4) ? Gta4InstallLocator.Resolve(Settings.Gta4Folder) ?? Gta4InstallLocator.Find() : null;
-        RdrFolder = Owns(OwnedGame.RedDead) ? RdrInstallLocator.Resolve(Settings.RdrFolder) ?? RdrInstallLocator.Find() : null;
-        Manhunt2Folder = Owns(OwnedGame.Manhunt2) ? Manhunt2InstallLocator.Resolve(Settings.Manhunt2Folder) ?? Manhunt2InstallLocator.Find() : null;
-        if (Owns(OwnedGame.Trilogy))
-            RedetectClassicGames();
-        else
-            ClassicFolders = new Dictionary<ClassicGame, string>();
     }
 
     // True while the user has not said which games they own.
@@ -1252,16 +1263,36 @@ internal sealed partial class AppState
     // The games found on this computer, as offered when the user has never chosen.
     public HashSet<OwnedGame> FoundGames() => [.. Enum.GetValues<OwnedGame>().Where(g => FolderOf(g) is not null)];
 
+    // Games found now, plus those the settings point to: a game on a drive missing today is still owned.
+    public HashSet<OwnedGame> KnownGames()
+    {
+        var games = FoundGames();
+        if (Settings.GameFolder is not null)
+            games.Add(OwnedGame.Gta5);
+        if (Settings.Gta4Folder is not null)
+            games.Add(OwnedGame.Gta4);
+        if (Settings.ClassicFolder is not null)
+            games.Add(OwnedGame.Trilogy);
+        if (Settings.RdrFolder is not null)
+            games.Add(OwnedGame.RedDead);
+        if (Settings.Manhunt2Folder is not null)
+            games.Add(OwnedGame.Manhunt2);
+        games.Add(Settings.LastGame.Owned());
+        return games;
+    }
+
     public void SetOwnedGames(IEnumerable<OwnedGame> games)
     {
+        var before = Enum.GetValues<OwnedGame>().Where(Owns).ToHashSet();
         Settings.OwnedGames = [.. games];
         SaveSettings();
-        RedetectGame();
+        foreach (var game in Enum.GetValues<OwnedGame>().Where(g => before.Contains(g) != Owns(g)))
+            Redetect(game);
     }
 
     public void SetOwned(OwnedGame game, bool owned)
     {
-        var games = Settings.OwnedGames ?? FoundGames();
+        var games = Settings.OwnedGames ?? KnownGames();
         if (owned)
             games.Add(game);
         else
@@ -1302,7 +1333,7 @@ internal sealed partial class AppState
         }
         Settings.OwnedGames?.Add(game);
         SaveSettings();
-        RedetectGame();
+        Redetect(game);
         return true;
     }
 
@@ -1318,7 +1349,7 @@ internal sealed partial class AppState
             default: Settings.Manhunt2Folder = null; break;
         }
         SaveSettings();
-        RedetectGame();
+        Redetect(game);
     }
 
     // The folder kept in the settings first; otherwise a search, whose result is kept (the parent folder when it holds
@@ -1351,19 +1382,7 @@ internal sealed partial class AppState
         ClassicFolders = folders;
     }
 
-    public bool TrySetManualGameFolder(string folder)
-    {
-        var install = GameFolderValidator.TryCreate(folder, L("Choix manuel"));
-        if (install is null)
-            return false;
-
-        Settings.GameFolder = install.FolderPath;
-        SaveSettings();
-        RedetectGame();
-        return true;
-    }
-
-    public void UseInstallation(GameInstallation installation) => TrySetManualGameFolder(installation.FolderPath);
+    public void UseInstallation(GameInstallation installation) => TrySetGameFolder(OwnedGame.Gta5, installation.FolderPath);
 
     // settings.json could not be read, or its damaged content could not be kept elsewhere: never written over.
     public bool KeepSettingsFile { get; init; }

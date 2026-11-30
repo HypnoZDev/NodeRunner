@@ -77,7 +77,7 @@ internal static class Program
                 state.SetOwnedGames(owned.Owned);
             }
             else
-                state.SetOwnedGames(state.FoundGames());
+                state.SetOwnedGames(state.KnownGames());
         }
         state.SaveSettings(); // Creates settings.json on first launch so the user can find it.
 
