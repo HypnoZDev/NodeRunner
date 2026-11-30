@@ -503,13 +503,16 @@ internal sealed partial class AppState
 
     public PropPlacement Placing { get; } = new();
 
+    // Object type the user wanted to place without a project: placing starts once a project is open and its map loaded.
+    public uint? PlaceOnceProjectOpen { get; set; }
+
     // Starts placing objects of type archetypeHash with the mouse (each click adds one, Escape ends).
     public void StartPlacement(uint archetypeHash)
     {
         Notice = null;
         if (Project is null)
         {
-            Notify(L("Ouvre ou crée d'abord un projet pour placer un prop."), warning: true);
+            PlaceOnceProjectOpen = archetypeHash;
             return;
         }
         if (Online.BlocksType(archetypeHash) is { } blocked)

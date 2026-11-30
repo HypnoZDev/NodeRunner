@@ -97,6 +97,7 @@ internal sealed class MainUi
         _deleteWindow = new DeleteWindow(state);
         _interiorWindow = new InteriorWindow(state);
         _imagePropWindow = new ImagePropWindow(state);
+        _projectNeededWindow = new ProjectNeededWindow(state, this);
         _settingsWindow = new SettingsWindow(state, () => BrowseGameFolderRequested = true, game => BrowseOwnedGameRequested = game,
             () => ChooseProjectsFolderRequested = true);
         _shortcutsWindow.OpenSettings = _settingsWindow.OpenKeys;
@@ -311,6 +312,7 @@ internal sealed class MainUi
     private readonly SettingsWindow _settingsWindow;
     private readonly InteriorWindow _interiorWindow;
     private readonly ImagePropWindow _imagePropWindow;
+    private readonly ProjectNeededWindow _projectNeededWindow;
     private readonly ErrorWindow _errorWindow;
     private readonly ShortcutsWindow _shortcutsWindow;
     private readonly Mh2LevelsWindow _levelsWindow;
@@ -563,6 +565,7 @@ internal sealed class MainUi
         _socialWindow.Draw();
         _exportWindow.Draw();
         ProjectWindow.Draw();
+        _projectNeededWindow.Draw();
         _deleteWindow.Draw();
         _settingsWindow.Draw();
         _levelsWindow.Draw();

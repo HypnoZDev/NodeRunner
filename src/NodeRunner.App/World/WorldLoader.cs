@@ -504,6 +504,8 @@ internal sealed class WorldLoader : IDisposable
 
     public void RequestMapReload() => _reloadRequested = true;
 
+    public bool ReloadPending => _reloadRequested;
+
     // Occluder map files of the save folder: rebuilt from the project's occlusion changes, not map files to load.
     public IReadOnlySet<string> OccluderFileNames { get; set; } = new HashSet<string>();
 

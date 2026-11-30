@@ -161,10 +161,10 @@ internal sealed unsafe class LibraryPanel(AppState state, Action<uint> openInVie
         }
 
         ImGui.SameLine();
-        bool canPlace = _selected is not null && state.Project is not null;
+        bool canPlace = _selected is not null;
         if (Widgets.Button(L($"{Icons.MapPinned}  Placer##library_place"),
                 _selected is null ? L("Choisis d'abord un prop dans la liste.")
-                : state.Project is null ? L("Ouvre ou crée d'abord un projet.")
+                : state.Project is null ? L("Il faut un projet pour poser des objets : NodeRunner propose d'en créer un ou d'en ouvrir un, puis la pose commence.")
                 : L("Le prop suit la souris dans la vue 3D : un clic le pose, Échap termine (aussi : double-clic, ou glisser la vignette dans la vue 3D)."), enabled: canPlace))
             Place(_selected!, null);
         ImGui.SameLine();
@@ -351,14 +351,14 @@ internal sealed unsafe class LibraryPanel(AppState state, Action<uint> openInVie
             _dragging = item;
             _selected = item;
             ImGui.TextUnformatted(item.Label ?? item.Name);
-            ImGui.TextDisabled(state.Project is null ? L("Ouvre d'abord un projet pour placer ce prop.") : L("Relâche dans la vue 3D pour le poser à cet endroit."));
+            ImGui.TextDisabled(state.Project is null ? L("Relâche dans la vue 3D : NodeRunner te proposera de créer un projet.") : L("Relâche dans la vue 3D pour le poser à cet endroit."));
             ImGui.EndDragDropSource();
         }
 
         if (ImGui.BeginPopupContextItem("##tile_menu"))
         {
             _selected = item;
-            if (ImGui.MenuItem(L($"{Icons.MapPinned}  Placer avec la souris"), null, false, state.Project is not null))
+            if (ImGui.MenuItem(L($"{Icons.MapPinned}  Placer avec la souris")))
                 Place(item, null);
             if (ImGui.MenuItem(L($"{Icons.Box}  Voir dans la visionneuse")))
                 openInViewer(item.ArchetypeHash);
@@ -411,12 +411,8 @@ internal sealed unsafe class LibraryPanel(AppState state, Action<uint> openInVie
     private void Place(ViewerItem item, Vector2? at)
     {
         _selected = item;
-        if (state.Project is null)
-        {
-            state.Notify(L("Ouvre ou crée d'abord un projet pour placer un prop."), warning: true);
-            return;
-        }
-        if (at is null)
+        // Without a project, StartPlacement asks for one and placing starts once it is open.
+        if (at is null || state.Project is null)
         {
             state.StartPlacement(item.ArchetypeHash);
             return;
