@@ -61,6 +61,7 @@ internal sealed partial class PropertiesPanel
         if (Widgets.Button(linking ? L($"{Icons.GitBranch}  Cliquez sur l'autre nœud...") : L($"{Icons.GitBranch}  Relier à un autre nœud"),
                 L("Puis cliquez sur un autre nœud dans la vue 3D : ils sont reliés dans les deux sens. Échap pour annuler.")))
             state.PathLinkSource = linking ? null : node;
+        DrawPathTest(node, network);
 
         if (Widgets.Section(L("Nœud"), "path_node") && Widgets.BeginProperties("##path_node"))
         {
@@ -128,6 +129,40 @@ internal sealed partial class PropertiesPanel
             Widgets.EndProperties();
             Widgets.Hint(L("Un changement s'applique à tous les nœuds sélectionnés ; le reste de leurs valeurs ne change pas."), wrap: true);
         }
+    }
+
+    // Sends a car (a walker on pedestrian nodes) from this node along the links, and says where it stopped.
+    private void DrawPathTest(PathNode node, PathNetwork network)
+    {
+        var test = state.PathTest;
+        string what = node.IsPedestrian ? L("un piéton") : L("une voiture");
+        if (Widgets.Button(L($"{Icons.Play}  Tester avec {what}"),
+                L("Part de ce nœud et suit les liens comme le trafic du jeu : seulement dans le sens des voies, au hasard aux carrefours, sans faire demi-tour. S'arrête là où aucun lien ne continue.")))
+            test.Start(network, node);
+        if (!test.IsActive)
+            return;
+        ImGui.SameLine();
+        if (Widgets.Button(L($"{Icons.Square}  Arrêter le test")))
+        {
+            test.Stop();
+            return;
+        }
+        if (Widgets.Button(L($"{Icons.Crosshair}  Aller au test"), L("Place la caméra derrière la voiture ou le piéton.")))
+        {
+            var p = test.Position;
+            state.Camera.Position = p + new System.Numerics.Vector3(0f, -18f, 9f);
+            state.Camera.LookAt(p);
+        }
+        string where = test.StoppedAt is { } at ? $"{at.Id.AreaId}:{at.Id.NodeId}" : "";
+        string status = test.Stopped switch
+        {
+            PathTestDrive.Halt.DeadEnd => L($"Arrêté au nœud {where} : aucun lien ne continue (cul-de-sac, ou lien sans voie dans ce sens)."),
+            PathTestDrive.Halt.OnlyBack => L($"Arrêté au nœud {where} : le seul lien repart en arrière (cul-de-sac)."),
+            PathTestDrive.Halt.Unloaded => L($"Arrêté au nœud {where} : la suite est dans une zone de nœuds non chargée."),
+            PathTestDrive.Halt.NodeGone => L($"Arrêté : le nœud {where} a été supprimé ou renuméroté."),
+            _ => L($"En route : {test.Passed} nœud(s) passé(s)."),
+        };
+        Widgets.Hint(status, wrap: true);
     }
 
     private static readonly string[] LaneCounts = ["0", "1", "2", "3", "4", "5", "6", "7"];

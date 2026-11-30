@@ -254,6 +254,7 @@ internal sealed unsafe partial class MainForm : Form
         _state.PedViewer.Dispose();
         _state.Cutscenes.Dispose();
         _state.Recordings.Dispose();
+        _state.PathTest.Dispose();
         _state.SpotPreview.Dispose();
         _state.ScenarioPreview.Dispose();
         _state.ScenarioLife.Dispose();

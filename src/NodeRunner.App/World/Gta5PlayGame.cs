@@ -191,7 +191,7 @@ internal sealed class Gta5PlayGame(WorldLoader world, Func<CollisionEdits> edits
         }
     }
 
-    private static IReadOnlyDictionary<uint, AnimationClip> ReadDictionary(GameContent content, string dictionary)
+    internal static IReadOnlyDictionary<uint, AnimationClip> ReadDictionary(GameContent content, string dictionary)
     {
         // The last one listed: a DLC's version over the base game's.
         string? path = content.EnumerateFiles(".ycd")
@@ -204,7 +204,7 @@ internal sealed class Gta5PlayGame(WorldLoader world, Func<CollisionEdits> edits
     private static IReadOnlyList<AnimationClip> Clips(IReadOnlyDictionary<uint, AnimationClip> clips, params string[] names) =>
         names.Select(n => Find(clips, n)).OfType<AnimationClip>().ToList();
 
-    private static AnimationClip? Find(IReadOnlyDictionary<uint, AnimationClip> clips, string name) =>
+    internal static AnimationClip? Find(IReadOnlyDictionary<uint, AnimationClip> clips, string name) =>
         clips.GetValueOrDefault(Joaat.Hash(name))
         ?? clips.Values.FirstOrDefault(c => c.Name is { } full
             && Path.GetFileNameWithoutExtension(full.Replace('\\', '/').Split('/')[^1]).Equals(name, StringComparison.OrdinalIgnoreCase));

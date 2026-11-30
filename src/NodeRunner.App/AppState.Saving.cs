@@ -92,6 +92,9 @@ internal sealed partial class AppState
     public CutscenePlayer Cutscenes { get; } = new();
     public RecordingPlayer Recordings { get; } = new();
 
+    // The car or walker sent along the road network from a node, to test its links.
+    public PathTestDrive PathTest { get; } = new();
+
     // The car drawn on the selected parking spot.
     public CarGeneratorPreview SpotPreview { get; } = new();
 

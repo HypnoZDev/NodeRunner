@@ -261,6 +261,10 @@ internal sealed unsafe partial class MainForm
         _state.Recordings.Update(_state.World, _modelRenderer, lines);
         _state.Recordings.DrawModels(_modelRenderer, sceneViewProjection);
 
+        // The car or walker testing the road nodes.
+        _state.PathTest.Update(_state.World, _modelRenderer, ImGuiNET.ImGui.GetIO().DeltaTime);
+        _state.PathTest.DrawModel(_modelRenderer, sceneViewProjection);
+
         // The object about to be placed, under the mouse.
         if (!_state.Play.IsActive)
             DrawPlacementGhost(sceneViewProjection);
@@ -296,6 +300,7 @@ internal sealed unsafe partial class MainForm
         }
 
         _state.Recordings.DrawLines(lines, viewProjection, camera.Position);
+        _state.PathTest.DrawLines(lines, viewProjection, camera.Position);
 
         bool navMeshEnabled = NavMeshLayer.Surfaces.Any(s => _state.IsLayerVisible(NavMeshLayer.LayerName(s)));
         _navMeshLayer.Update(_state.World, lines, camera.Position, _state.Settings.NavMeshRadius, navMeshEnabled);
