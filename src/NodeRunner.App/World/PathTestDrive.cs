@@ -39,6 +39,9 @@ internal sealed class PathTestDrive : IDisposable
 
     public bool IsWalker { get; private set; }
 
+    // The node it left from, to start again.
+    public PathNode? StartNode { get; private set; }
+
     // Nodes passed since the start.
     public int Passed { get; private set; }
 
@@ -58,6 +61,7 @@ internal sealed class PathTestDrive : IDisposable
     public void Start(PathNetwork network, PathNode node)
     {
         _network = network;
+        StartNode = node;
         _previous = null;
         _from = node;
         _to = null;
@@ -78,6 +82,7 @@ internal sealed class PathTestDrive : IDisposable
     {
         _network = null;
         Following = false;
+        StartNode = null;
         _from = _to = _previous = null;
         _trail.Clear();
         Stopped = Halt.None;
@@ -102,6 +107,17 @@ internal sealed class PathTestDrive : IDisposable
             _walkLoading = null;
         }
         Advance(seconds);
+    }
+
+    // Starts again from the same node, the camera still following if it was.
+    public void Restart()
+    {
+        if (_network is { } network && StartNode is { } node && network.GetNode(node.Id) == node)
+        {
+            bool following = Following;
+            Start(network, node);
+            Following = following;
+        }
     }
 
     // Once a frame before the view is drawn: the camera eases to its place behind the car or the walker.

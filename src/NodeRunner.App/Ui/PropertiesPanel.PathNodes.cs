@@ -139,29 +139,8 @@ internal sealed partial class PropertiesPanel
         if (Widgets.Button(L($"{Icons.Play}  Tester avec {what}"),
                 L("Part de ce nœud et suit les liens comme le trafic du jeu : seulement dans le sens des voies, au hasard aux carrefours, sans faire demi-tour. S'arrête là où aucun lien ne continue.")))
             test.Start(network, node);
-        if (!test.IsActive)
-            return;
-        ImGui.SameLine();
-        if (Widgets.Button(L($"{Icons.Square}  Arrêter le test")))
-        {
-            test.Stop();
-            return;
-        }
-        if (!test.Following && Widgets.Button(L($"{Icons.Video}  Suivre"),
-                L("La caméra se place derrière la voiture ou le piéton et le suit. Bouger la caméra (touches, souris) arrête de suivre.")))
-            test.Following = true;
-        else if (test.Following && Widgets.Button(L($"{Icons.X}  Ne plus suivre")))
-            test.Following = false;
-        string where = test.StoppedAt is { } at ? $"{at.Id.AreaId}:{at.Id.NodeId}" : "";
-        string status = test.Stopped switch
-        {
-            PathTestDrive.Halt.DeadEnd => L($"Arrêté au nœud {where} : aucun lien ne continue (cul-de-sac, ou lien sans voie dans ce sens)."),
-            PathTestDrive.Halt.OnlyBack => L($"Arrêté au nœud {where} : le seul lien repart en arrière (cul-de-sac)."),
-            PathTestDrive.Halt.Unloaded => L($"Arrêté au nœud {where} : la suite est dans une zone de nœuds non chargée."),
-            PathTestDrive.Halt.NodeGone => L($"Arrêté : le nœud {where} a été supprimé ou renuméroté."),
-            _ => L($"En route : {test.Passed} nœud(s) passé(s)."),
-        };
-        Widgets.Hint(status, wrap: true);
+        if (test.IsActive)
+            Widgets.Hint(L("Le test se commande depuis le bandeau en bas de la vue 3D."), wrap: true);
     }
 
     private static readonly string[] LaneCounts = ["0", "1", "2", "3", "4", "5", "6", "7"];

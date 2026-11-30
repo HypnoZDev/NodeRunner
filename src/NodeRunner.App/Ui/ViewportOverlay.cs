@@ -67,6 +67,8 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
 
         if (state.Placing.IsActive)
             DrawPlacementHint(position, size);
+        else if (state.PathTest.IsActive && !state.MapCovered)
+            DrawPathTest(position, size);
         if (state.IsGta4)
             DrawGta4Notice(position, size);
         else if (state.IsClassic || state.IsRdr || state.IsManhunt2)
@@ -92,6 +94,52 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
             ImGui.TextDisabled(L($"Clic : poser · Molette ou {rotate} : tourner (Maj + molette : 15°) · Échap : terminer"));
             if (Widgets.Button(L("Terminer##placement_end"), L("Arrête la pose et sélectionne les props posés (aussi : Échap).")))
                 state.StopPlacement();
+        }
+        ImGui.End();
+        ImGui.PopStyleVar();
+    }
+
+    // A road node test under way: what it does and its buttons, whatever is selected meanwhile.
+    private void DrawPathTest(Vector2 position, Vector2 size)
+    {
+        var test = state.PathTest;
+        ImGui.SetNextWindowPos(new Vector2(position.X + size.X * 0.5f, position.Y + size.Y - Margin), ImGuiCond.Always, new Vector2(0.5f, 1f));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(12f, 8f));
+        if (ImGui.Begin("##path_test", OverlayFlags))
+        {
+            OverlayStyle.WindowBackground(8f, strong: true);
+            ImGui.TextColored(UiTheme.Accent, test.IsWalker ? $"{Icons.Footprints}  " + L("Test des nœuds : piéton") : $"{Icons.Car}  " + L("Test des nœuds : voiture"));
+            string where = test.StoppedAt is { } at ? $"{at.Id.AreaId}:{at.Id.NodeId}" : "";
+            string status = test.Stopped switch
+            {
+                PathTestDrive.Halt.DeadEnd => L($"Arrêté au nœud {where} : aucun lien ne continue (cul-de-sac, ou lien sans voie dans ce sens)."),
+                PathTestDrive.Halt.OnlyBack => L($"Arrêté au nœud {where} : le seul lien repart en arrière (cul-de-sac)."),
+                PathTestDrive.Halt.Unloaded => L($"Arrêté au nœud {where} : la suite est dans une zone de nœuds non chargée."),
+                PathTestDrive.Halt.NodeGone => L($"Arrêté : le nœud {where} a été supprimé ou renuméroté."),
+                _ => L($"En route : {test.Passed} nœud(s) passé(s)."),
+            };
+            if (test.Stopped == PathTestDrive.Halt.None)
+                ImGui.TextDisabled(status);
+            else
+                ImGui.TextColored(UiTheme.Error, status);
+
+            if (!test.Following && Widgets.Button(L($"{Icons.Video}  Suivre##path_test"),
+                    L("La caméra se place derrière la voiture ou le piéton et le suit. Bouger la caméra (touches, souris) arrête de suivre.")))
+                test.Following = true;
+            else if (test.Following && Widgets.Button(L($"{Icons.X}  Ne plus suivre##path_test")))
+                test.Following = false;
+            ImGui.SameLine();
+            if (Widgets.Button(L($"{Icons.Rotate}  Recommencer##path_test"), L("Repart du nœud de départ (le chemin pris aux carrefours peut changer).")))
+                test.Restart();
+            if (test.StoppedAt is { } stop && state.World.PathNetwork?.GetNode(stop.Id) == stop)
+            {
+                ImGui.SameLine();
+                if (Widgets.Button(L($"{Icons.MousePointer}  Sélectionner le nœud d'arrêt##path_test"), L("Sélectionne le nœud où le test s'est arrêté, pour voir ses liens.")))
+                    state.SelectedPathNode = stop;
+            }
+            ImGui.SameLine();
+            if (Widgets.Button(L($"{Icons.Square}  Arrêter##path_test"), L("Arrête le test : la voiture ou le piéton et son trajet disparaissent.")))
+                test.Stop();
         }
         ImGui.End();
         ImGui.PopStyleVar();
