@@ -6,12 +6,17 @@ namespace NodeRunner.Data.Native.Rdr;
 
 // The light of a Red Dead Redemption weather through the day ("tune\skyhat\kfskyhat_<weather>.xml"): curves of key
 // frames, each an hour (0 to 24) and up to four values, named by the path of their element ("TODLight/KeyColor",
-// "FillLights/SkyColor", "Fog/FarColorKF"...).
+// "FillLights/SkyColor", "Fog/FarColorKF"...), and a few single values.
 public sealed class RdrSkyhat
 {
     private readonly Dictionary<string, (float Hour, Vector4 Value)[]> _curves = new(StringComparer.OrdinalIgnoreCase);
 
     public IEnumerable<string> Curves => _curves.Keys;
+
+    // Single values that do not change with the hour ("Fog/fogStart", "Fog/fogEnd"...).
+    private readonly Dictionary<string, float> _values = new(StringComparer.OrdinalIgnoreCase);
+
+    public float? Value(string name) => _values.TryGetValue(name, out float value) ? value : null;
 
     public static RdrSkyhat Read(Stream xml)
     {
@@ -30,6 +35,11 @@ public sealed class RdrSkyhat
             {
                 if (Curve(data) is { Length: > 0 } keys)
                     _curves.TryAdd(name, keys);
+            }
+            else if (!child.HasElements && child.Attribute("value")?.Value is { } text)
+            {
+                if (float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float value))
+                    _values.TryAdd(name, value);
             }
             else
             {

@@ -19,6 +19,10 @@ public readonly record struct SceneLighting
 
     public float FogDistance { get; init; }
 
+    // A game's own haze instead of NodeRunner's fog (Red Dead Redemption), drawn only while FogDistance > 0; none for
+    // the other games.
+    public GameHaze? Haze { get; init; }
+
     // First trilogy pre-lit surfaces (ModelMesh.ClassicPrelit): ambient light added to their colours, blend towards
     // their night colours (0 day, 1 night), how much the sun shadows darken them.
     public Vector3 ClassicAmbient { get; init; }

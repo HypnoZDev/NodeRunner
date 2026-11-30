@@ -40,6 +40,9 @@ cbuffer Constants : register(b0)
     float4 IslandArea;   // The same for Cayo Perico's image.
     float4 Caustics;     // x = 1: light pattern on the bottom available, y: pixels of the view per pixel of the ray images.
     float4 Patterns;     // x = 1: the game's wave patterns (swell, waves along the shore, ripples, foam) available.
+    float4 Haze;         // The game's haze instead of the fog when w > 0 (GameHaze).
+    float4 HazeNear;
+    float4 HazeFar;
 };
 // Water meshes of the models (pools, fountains, streams): placement and wave strength of the model drawn.
 cbuffer MeshConstants : register(b1)
@@ -47,6 +50,7 @@ cbuffer MeshConstants : register(b1)
     float4x4 World;
     float4 MeshWaves; // x: wave strength.
 };
+" + GameHaze.Shader + @"
 Texture2D<float> SceneDepth : register(t0);
 Texture2D SceneColor : register(t1);
 Texture2D WaveTexture : register(t2);
@@ -611,6 +615,12 @@ float4 PS(PS_INPUT input) : SV_Target
     }
 
     // Same fog as the models.
+    if (Haze.w > 0.0f && Settings.x > 0.5f)
+    {
+        float blend;
+        float amount = GameHazeAmount(distance, Settings.y, blend);
+        return float4(lerp(color, GameHazeColor(distance, Settings.y, blend, Horizon.rgb) * alpha, amount), alpha);
+    }
     float fog = Settings.x * saturate((distance - 0.25f * Settings.y) / (0.75f * Settings.y));
     fog = fog * fog * (3.0f - 2.0f * fog);
     if (hdr)
@@ -639,6 +649,9 @@ float4 PS(PS_INPUT input) : SV_Target
         public Vector4 IslandArea;
         public Vector4 Caustics;
         public Vector4 Patterns;
+        public Vector4 Haze;
+        public Vector4 HazeNear;
+        public Vector4 HazeFar;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -1153,6 +1166,7 @@ float4 PS(PS_INPUT input) : SV_Target
             Caustics = new Vector4(_causticTexture is null ? 0f : 1f, 0f, 0f, 0f),
             Patterns = new Vector4(_patterns is null ? 0f : 1f, 0f, 0f, 0f),
         };
+        (_constants.Haze, _constants.HazeNear, _constants.HazeFar) = GameHaze.Constants(lighting);
         var map = _context.Map(_constantBuffer, 0, MapMode.WriteDiscard);
         Unsafe.Write((void*)map.DataPointer, _constants);
         _context.Unmap(_constantBuffer, 0);

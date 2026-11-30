@@ -26,7 +26,23 @@ internal static class RdrLighting
             SunColor = Hued("TODLight/KeyColor", lighting.SunColor),
             SkyAmbient = Hued("FillLights/SkyColor", lighting.SkyAmbient),
             GroundAmbient = Hued("FillLights/BounceColor", lighting.GroundAmbient),
+            Haze = Haze(skyhat, hour),
         };
+    }
+
+    // The weather's haze as the game's world shaders work it out (GameHaze): warm near the camera, bluer and darker far
+    // away by day; at dusk the far haze goes dark against the bright sky.
+    private static GameHaze? Haze(RdrSkyhat skyhat, float hour)
+    {
+        if (skyhat.Sample("Fog/FogDensityFinalFogOpacityColorBlendStartColorBlendEndKF", hour) is not { } fog
+            || skyhat.Sample("Fog/NearColorKF", hour) is not { } near || skyhat.Sample("Fog/FarColorKF", hour) is not { } far
+            || skyhat.Sample("SkyColorKF", hour) is not { } sky)
+            return null;
+        float start = skyhat.Value("Fog/fogStart") ?? 0f, end = skyhat.Value("Fog/fogEnd") ?? 0f;
+        if (end <= start + 1f)
+            return null;
+        static Vector3 Rgb(Vector4 v) => new(v.X, v.Y, v.Z);
+        return new GameHaze(Rgb(near), Rgb(far), Rgb(sky), MathF.Max(start, 0f), end, fog.Y, fog.Z, fog.W);
     }
 
     private static float Luminance(Vector3 c) => 0.2126f * c.X + 0.7152f * c.Y + 0.0722f * c.Z;

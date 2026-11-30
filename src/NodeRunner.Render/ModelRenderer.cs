@@ -38,6 +38,9 @@ cbuffer Frame : register(b0)
     float4 FogSun;        // Fog colour added towards the sun (sky worked out from the air), along SkySun.
     float4 SkySun;        // xyz: direction of the sun (even below the horizon).
     float4 Weather;       // x: how wet the surfaces are (rain, 0 to 1), y: how much snow lies on them, z: time (s).
+    float4 Haze;          // The game's haze instead of the fog when w > 0 (GameHaze).
+    float4 HazeNear;
+    float4 HazeFar;
 };
 cbuffer Object : register(b2)
 {
@@ -186,6 +189,7 @@ float3 FogTowards(float3 world)
     toward *= toward;
     return FogColor.rgb + FogSun.rgb * (toward * toward * toward * toward);
 }
+" + GameHaze.Shader + @"
 
 // Set by Shade for the second image of the solid pass (ambient occlusion): the normal of the surface, and the share of
 // its light coming from the surroundings (the part the occlusion darkens).
@@ -412,6 +416,13 @@ float4 Shade(PS_INPUT input, float4 color)
 
     // Distance fog, thicker towards the horizon colour; none on the first quarter of the distance.
     float distance = length(input.world - CameraFog.xyz);
+    if (Haze.w > 0.0f && FogColor.a > 0.5f)
+    {
+        float blend;
+        float amount = GameHazeAmount(distance, CameraFog.w, blend);
+        float3 hazeColor = GameHazeColor(distance, CameraFog.w, blend, FogColor.rgb) + FogTowards(input.world) - FogColor.rgb;
+        return float4(lerp(lit, hazeColor, amount), color.a);
+    }
     float fog = FogColor.a * saturate((distance - 0.25f * CameraFog.w) / (0.75f * CameraFog.w));
     fog = fog * fog * (3.0f - 2.0f * fog);
     if (Output.x > 0.5f)
@@ -613,6 +624,9 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
         public Vector4 FogSun;
         public Vector4 SkySun;
         public Vector4 Weather;
+        public Vector4 Haze;
+        public Vector4 HazeNear;
+        public Vector4 HazeFar;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -1401,6 +1415,7 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
                 SkySun = new Vector4(Lighting.Sun, 0f),
                 Weather = new Vector4(Lighting.Wetness, Lighting.Snow, Time, 0f),
             };
+            (frame.Haze, frame.HazeNear, frame.HazeFar) = GameHaze.Constants(Lighting);
             var frameMap = _context.Map(_frameBuffer, 0, MapMode.WriteDiscard);
             Unsafe.Write((void*)frameMap.DataPointer, frame);
             _context.Unmap(_frameBuffer, 0);
