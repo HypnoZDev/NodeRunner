@@ -377,9 +377,11 @@ public static class RdrDrawables
         return [.. list];
     }
 
-    // Surfaces only for the game's own passes (shadows), and the blurred wheels it swaps in at speed.
+    // Surfaces only for the game's own passes (shadows), the blurred wheels it swaps in at speed, and the untextured
+    // cards filling doorways and windows (the game's glow of a lit room, drawn white over every opening otherwise).
     private static bool IsHidden(Shader? shader) =>
-        shader?.Name is "rdr2_shadowonly" || shader?.Diffuse?.Contains("blur", StringComparison.Ordinal) == true;
+        shader?.Name is "rdr2_shadowonly" or "rdr2_door_glow" or "rdr2_window_glow"
+        || shader?.Diffuse?.Contains("blur", StringComparison.Ordinal) == true;
 
     // Rivers, lakes, ponds and the sea are drawn by NodeRunner's water; the foam laid on them ("waterdecal") is not.
     private static MeshBlendMode BlendModeOf(string? shader) => shader switch
