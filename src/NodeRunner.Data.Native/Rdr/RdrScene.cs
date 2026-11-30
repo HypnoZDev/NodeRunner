@@ -86,6 +86,7 @@ public sealed class RdrScene
         var offsets = new Dictionary<uint, Vector3>();
         var modelFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var dictionaries = new Dictionary<uint, string>();
+        var fragments = new Dictionary<uint, string>();
         var sharedTextures = new Dictionary<uint, string>();
         var names = new HashNames();
         var maps = new List<(MapData, string)>();
@@ -219,7 +220,7 @@ public sealed class RdrScene
                     // Another state of a building only shows when the story swaps it in.
                     if (IsMultiplayer(placement.Name) || placement.Variant)
                         continue;
-                    if (!index.Models.TryGetValue(placement.ModelHash, out var model))
+                    if (!(placement.Prop ? index.Fragments : index.Models).TryGetValue(placement.ModelHash, out var model))
                     {
                         missing++;
                         continue;
@@ -265,8 +266,17 @@ public sealed class RdrScene
         {
             if (placement.Name.Length > 0)
                 names.Add(placement.Name);
-            modelFiles.Add(model.Path);
-            dictionaries[DictionaryHash(model.Path)] = model.Path;
+            if (placement.Prop && !archetypes.ContainsKey(placement.ModelHash))
+            {
+                archetypes[placement.ModelHash] = ToArchetype(placement.ModelHash, model, 0, fragment: true);
+                fragments[placement.ModelHash] = model.Path;
+                offsets[placement.ModelHash] = Vector3.Zero;
+            }
+            else if (!placement.Prop)
+            {
+                modelFiles.Add(model.Path);
+                dictionaries[DictionaryHash(model.Path)] = model.Path;
+            }
             if (!archetypes.TryGetValue(placement.ModelHash, out var archetype))
             {
                 // Placed where it was modelled: moved around its middle (no model is both placed so and moved).
@@ -292,7 +302,6 @@ public sealed class RdrScene
         }
 
         AddGround(index, archetypes, dictionaries, names, maps, recentered);
-        var fragments = new Dictionary<uint, string>();
         AddPlants(files, index, archetypes, fragments, names, maps, smallPlants);
         if (smallPlants)
             AddGrass(files, archetypes, dictionaries, names, maps);
@@ -419,7 +428,7 @@ public sealed class RdrScene
             foreach (var plant in plants)
             {
                 uint hash = Joaat.Hash(plant.Model);
-                if (!index.Plants.TryGetValue(hash, out var model)
+                if (!index.Fragments.TryGetValue(hash, out var model)
                     || !smallPlants && (model.BoundsMax - model.BoundsMin).Length() * 0.5f < SmallPlantRadius)
                     continue;
                 if (!archetypes.TryGetValue(hash, out var archetype))

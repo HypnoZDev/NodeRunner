@@ -100,6 +100,36 @@ public class RdrPlacementTests
     }
 
     [Fact]
+    public void Sector_ReadsTheSharedPropsOfAGroup()
+    {
+        var data = new byte[0x400];
+        void UInt(int at, uint value) => BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(at), value);
+        void Float(int at, float value) => BinaryPrimitives.WriteSingleLittleEndian(data.AsSpan(at), value);
+        void Half(int at, float value) => BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(at), BitConverter.HalfToUInt16Bits((Half)value));
+        const int group = 0x000, list = 0x200;
+        UInt(group, 0x01909C38);
+        UInt(group + 0xD4, Base + list);
+        UInt(group + 0xD8, 1);
+        // A theatre chair turned a quarter turn around the game's vertical axis (Y), standing at (10, 2, 30).
+        UInt(list, Base + 0x300);
+        Encoding.ASCII.GetBytes("p_gen_chairtheater01x\0").CopyTo(data, 0x300);
+        Half(list + 0x0A, MathF.PI / 2);
+        Float(list + 0x10, 10);
+        Float(list + 0x14, 2);
+        Float(list + 0x18, 30);
+
+        var chair = Assert.Single(RdrSector.Read(new Gta4Drawables.Resource(data, data.Length)));
+
+        Assert.True(chair.Prop);
+        Assert.Equal(Joaat.Hash("p_gen_chairtheater01x"), chair.ModelHash);
+        Assert.Equal(new Vector3(10, -30, 2), chair.Transform.Translation);
+        // As the records: the game's X axis turned to its -Z (north), the vertical kept.
+        var east = Vector3.TransformNormal(Vector3.UnitX, chair.Transform);
+        Assert.True(Vector3.Distance(new Vector3(0, 1, 0), east) < 1e-3f, east.ToString());
+        Assert.True(Vector3.Distance(Vector3.UnitZ, Vector3.TransformNormal(Vector3.UnitZ, chair.Transform)) < 1e-3f);
+    }
+
+    [Fact]
     public void Index_IsSavedAndReadBackForTheSameArchivesOnly()
     {
         var index = new RdrIndex
@@ -111,7 +141,7 @@ public class RdrPlacementTests
                 [2] = new(@"game\a.rpf\a\b.wvd", Vector3.Zero, Vector3.One),
             },
             Textures = new Dictionary<uint, string> { [7] = @"game\mapres.rpf\mapres\smic_x.wtd" },
-            Plants = new Dictionary<uint, RdrModelEntry> { [5] = new(@"game\fragments.rpf\fragments\st_agave01x.wft", -Vector3.One, Vector3.One) },
+            Fragments = new Dictionary<uint, RdrModelEntry> { [5] = new(@"game\fragments.rpf\fragments\st_agave01x.wft", -Vector3.One, Vector3.One) },
             Terrain = [new(@"game\terrainlodres.rpf\terrainlodres\territory_swall_noid\resource_1\tile_1_2.wvd", 1, 9, -Vector3.One, Vector3.One)],
         };
         var file = new MemoryStream();
@@ -128,7 +158,7 @@ public class RdrPlacementTests
         Assert.Equal(index.Models[2], read.Models[2]);
         Assert.Equal(@"game\mapres.rpf\mapres\smic_x.wtd", read.Textures[7]);
         Assert.Equal(index.Terrain[0], Assert.Single(read.Terrain));
-        Assert.Equal(index.Plants[5], read.Plants[5]);
+        Assert.Equal(index.Fragments[5], read.Fragments[5]);
         Assert.Null(other);
         Assert.Null(damaged);
     }

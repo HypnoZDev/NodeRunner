@@ -14,14 +14,14 @@ public readonly record struct RdrModelEntry(string Path, Vector3 BoundsMin, Vect
 public readonly record struct RdrTerrainEntry(string Path, int Level, uint Hash, Vector3 BoundsMin, Vector3 BoundsMax);
 
 // What the names alone do not tell: the ".wvd" file holding each model of the places (a file holds many, under their
-// name hashes only), the pieces of ground and their bounds, the plants' models and their bounds, and the shared
+// name hashes only), the pieces of ground and their bounds, the plants' and props' models and their bounds, and the shared
 // dictionary holding each texture of the pool
 // ("mapres.rpf\mapres\smic_*.wtd", "swall.wtd", the characters' "fragmenttexturelist.wtd"). Built by opening those
 // files (a few seconds), so kept in a file and rebuilt only when the archives change.
 public sealed class RdrIndex
 {
     private const uint Magic = 0x49524E52; // "RNRI"
-    private const int Version = 5;
+    private const int Version = 6;
     // Drawable: bounds of the model at 0x20 / 0x30 (game axes).
     private const int DrawableBoundsMin = 0x20, DrawableBoundsMax = 0x30;
 
@@ -33,8 +33,9 @@ public sealed class RdrIndex
 
     public IReadOnlyList<RdrTerrainEntry> Terrain { get; init; } = [];
 
-    // Fragment of each plant species of the vegetation files, by the hash of its name.
-    public IReadOnlyDictionary<uint, RdrModelEntry> Plants { get; init; } = new Dictionary<uint, RdrModelEntry>();
+    // Fragment of each plant species of the vegetation files and of each prop the sector files place, by the hash of its
+    // name.
+    public IReadOnlyDictionary<uint, RdrModelEntry> Fragments { get; init; } = new Dictionary<uint, RdrModelEntry>();
 
     public static bool IsVegetationFile(string path) =>
         path.EndsWith("_spd.wsp", StringComparison.OrdinalIgnoreCase)
@@ -127,19 +128,24 @@ public sealed class RdrIndex
             foreach (uint hash in texturesOf[i] ?? [])
                 textures.TryAdd(hash, textureFiles[i]);
         }
-        return new RdrIndex { Stamp = stamp, Models = models, Textures = textures, Terrain = terrain, Plants = ReadPlants(files) };
+        return new RdrIndex { Stamp = stamp, Models = models, Textures = textures, Terrain = terrain, Fragments = ReadFragments(files) };
     }
 
-    // The species of every vegetation file, then the bounds of their fragments (the drawable at 0xB4).
-    private static Dictionary<uint, RdrModelEntry> ReadPlants(RdrFileSystem files)
+    // The species of every vegetation file and the props of every sector file, then the bounds of their fragments (the
+    // drawable at 0xB4).
+    private static Dictionary<uint, RdrModelEntry> ReadFragments(RdrFileSystem files)
     {
         var species = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string path in files.AllFiles.Where(IsVegetationFile))
+        foreach (string path in files.AllFiles.Where(p => IsVegetationFile(p) || p.EndsWith(".wsi", StringComparison.OrdinalIgnoreCase)))
         {
             try
             {
-                if (files.ReadResource(path) is { } resource)
-                    species.UnionWith(RdrTrees.Read(new Resource(resource.Data, resource.SystemSize)).Select(t => t.Model).Distinct());
+                if (files.ReadResource(path) is not { } resource)
+                    continue;
+                var res = new Resource(resource.Data, resource.SystemSize);
+                species.UnionWith(IsVegetationFile(path)
+                    ? RdrTrees.Read(res).Select(t => t.Model)
+                    : RdrSector.Read(res).Where(p => p.Prop).Select(p => p.Name));
             }
             catch (InvalidDataException)
             {
@@ -148,7 +154,7 @@ public sealed class RdrIndex
         var fragments = files.EnumerateFiles(".wft")
             .GroupBy(p => Path.GetFileNameWithoutExtension(p), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
-        var plants = new Dictionary<uint, RdrModelEntry>();
+        var found = new Dictionary<uint, RdrModelEntry>();
         foreach (string model in species)
         {
             if (!fragments.TryGetValue(model, out var path))
@@ -163,13 +169,13 @@ public sealed class RdrIndex
                     continue;
                 var a = RdrDrawables.ToZUp(res.Vector(drawable + DrawableBoundsMin));
                 var b = RdrDrawables.ToZUp(res.Vector(drawable + DrawableBoundsMax));
-                plants[Joaat.Hash(model)] = new RdrModelEntry(path, Vector3.Min(a, b), Vector3.Max(a, b));
+                found[Joaat.Hash(model)] = new RdrModelEntry(path, Vector3.Min(a, b), Vector3.Max(a, b));
             }
             catch (InvalidDataException)
             {
             }
         }
-        return plants;
+        return found;
     }
 
     private static List<(uint, Vector3, Vector3)> ReadModels(RdrFileSystem files, string path)
@@ -215,7 +221,7 @@ public sealed class RdrIndex
         writer.Write(Version);
         writer.Write(Stamp);
         var paths = Models.Values.Select(m => m.Path).Concat(Textures.Values).Concat(Terrain.Select(t => t.Path))
-            .Concat(Plants.Values.Select(p => p.Path)).Distinct().ToList();
+            .Concat(Fragments.Values.Select(p => p.Path)).Distinct().ToList();
         var pathIndex = paths.Select((p, i) => (p, i)).ToDictionary(x => x.p, x => x.i);
         writer.Write(paths.Count);
         foreach (string path in paths)
@@ -238,8 +244,8 @@ public sealed class RdrIndex
             writer.Write(hash);
             writer.Write(pathIndex[path]);
         }
-        writer.Write(Plants.Count);
-        foreach (var (hash, plant) in Plants)
+        writer.Write(Fragments.Count);
+        foreach (var (hash, plant) in Fragments)
         {
             writer.Write(hash);
             writer.Write(pathIndex[plant.Path]);
@@ -325,7 +331,7 @@ public sealed class RdrIndex
                 var max = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
                 terrain.Add(new RdrTerrainEntry(path, level, hash, min, max));
             }
-            return new RdrIndex { Stamp = stamp, Models = models, Textures = textures, Terrain = terrain, Plants = plants };
+            return new RdrIndex { Stamp = stamp, Models = models, Textures = textures, Terrain = terrain, Fragments = plants };
         }
         catch (Exception ex) when (ex is EndOfStreamException or IndexOutOfRangeException or IOException or FormatException)
         {

@@ -1,25 +1,30 @@
 using System.Numerics;
 using System.Text.RegularExpressions;
+using NodeRunner.Data.Hashing;
 using Resource = NodeRunner.Data.Native.Gta4.Gta4Drawables.Resource;
 
 namespace NodeRunner.Data.Native.Rdr;
 
 // An object placed by a place's sector file: its model (by name hash, found in the place's ".wvd" files), its name and
 // its placement, turned Z-up like the models. A building already modelled where it stands has no move. A variant is
-// another state of a building the story swaps in (boarded up, burnt down), standing where its usual state stands.
+// another state of a building the story swaps in (boarded up, burnt down), standing where its usual state stands. A
+// prop is a shared model (a fragment), found by its name.
 public readonly record struct RdrPlacement(uint ModelHash, string Name, Matrix4x4 Transform, Vector3 SphereCenter, float SphereRadius,
-    bool Variant = false);
+    bool Variant = false, bool Prop = false);
 
 // Sector file of a place (".wsi"): among much else, one record of 0xE0 bytes per placed object, starting with the same
 // type identifier: matrix at 0x40 (three axes then the position, each row ending with the 0x7F800001 marker), bounding
 // sphere at 0x80, model name hash at 0xA0, name at 0xB8. Records come in groups (a building, its props), each a block
 // starting with its own identifier: name at 0x08, box at 0x24 (min, then max at 0x10), records array at 0xFC, count at
-// 0x100.
+// 0x100. A group of props also lists shared props (chairs, barrels, lanterns: fragments of "fragments.rpf") at 0xD4,
+// count at 0xD8, in entries of 0x30 bytes: name, three angles as half floats at 0x08, position at 0x10.
 public static partial class RdrSector
 {
     private const uint RecordType = 0x01913300, GroupType = 0x01909C38;
     private const int RecordSize = 0xE0, RecordMatrix = 0x40, RecordSphere = 0x80, RecordModel = 0xA0, RecordName = 0xB8;
-    private const int GroupName = 0x08, GroupBox = 0x24, GroupRecords = 0xFC, GroupCount = 0x100, GroupSize = 0x104;
+    private const int GroupName = 0x08, GroupBox = 0x24, GroupProps = 0xD4, GroupPropCount = 0xD8, GroupRecords = 0xFC, GroupCount = 0x100,
+        GroupSize = 0x104;
+    private const int PropSize = 0x30, PropName = 0x00, PropAngles = 0x08, PropPosition = 0x10;
     private const uint RowMarker = 0x7F800001;
     // Share of each box two groups must have in common to be states of one building.
     private const float SameSpot = 0.9f;
@@ -32,7 +37,13 @@ public static partial class RdrSector
     {
         var placements = new List<RdrPlacement>();
         var data = res.Data;
-        var variants = VariantRecords(res);
+        var groups = ReadGroups(res);
+        var variants = new HashSet<int>();
+        foreach (var group in groups.Where(g => g.Variant))
+        {
+            for (int k = 0; k < group.RecordCount; k++)
+                variants.Add(group.Records + k * RecordSize);
+        }
         for (int at = 0; at + RecordSize <= data.Length; at += 16)
         {
             if (res.UInt(at) != RecordType || !IsRecord(res, at))
@@ -48,35 +59,69 @@ public static partial class RdrSector
                 FromZUp * game * ToZUp, RdrDrawables.ToZUp(center), res.Float(at + RecordSphere + 12), variants.Contains(at)));
             at += RecordSize - 16;
         }
+        foreach (var group in groups)
+        {
+            for (int k = 0; k < group.PropCount; k++)
+            {
+                int at = group.Props + k * PropSize;
+                if (at + PropSize > data.Length || res.String(res.Pointer(at + PropName)) is not { Length: > 0 } name)
+                    continue;
+                // Angles around the game's X, then Y (vertical), then Z axes.
+                var game = Matrix4x4.CreateRotationX(Half(res, at + PropAngles)) * Matrix4x4.CreateRotationY(Half(res, at + PropAngles + 2))
+                    * Matrix4x4.CreateRotationZ(Half(res, at + PropAngles + 4)) * Matrix4x4.CreateTranslation(res.Vector(at + PropPosition));
+                var transform = FromZUp * game * ToZUp;
+                placements.Add(new RdrPlacement(Joaat.Hash(name), name, transform, transform.Translation, 0f, group.Variant, Prop: true));
+            }
+        }
         return placements;
     }
 
-    // Records of the groups that are another state of a group of the same name but a higher number, in the same place
-    // (beh_house02x, the boarded-up house, over beh_house01x): the lowest number is the usual state.
-    private static HashSet<int> VariantRecords(Resource res)
+    private static float Half(Resource res, int at) => (float)BitConverter.UInt16BitsToHalf(res.UShort(at));
+
+    // The groups of the sector. A group is another state of a group of the same name but a lower number, standing on
+    // the same ground (beh_house02x, the boarded-up house, over beh_house01x) or sharing props at the very same spot
+    // (rwf_barn01xprops02x): the lowest number is the usual state.
+    private static List<Group> ReadGroups(Resource res)
     {
-        var groups = new List<(string Stem, int Number, Vector3 Min, Vector3 Max, int Records, int Count)>();
+        var groups = new List<Group>();
         for (int at = 0; at + GroupSize <= res.Data.Length; at += 16)
         {
             if (res.UInt(at) != GroupType)
                 continue;
-            int box = res.Pointer(at + GroupBox), records = res.Pointer(at + GroupRecords);
+            int box = res.Pointer(at + GroupBox), props = res.Pointer(at + GroupProps), records = res.Pointer(at + GroupRecords);
             var match = res.String(res.Pointer(at + GroupName)) is { } name ? Numbered().Match(name) : Match.Empty;
-            if (!match.Success || box < 0 || records < 0)
-                continue;
-            var (a, b) = (res.Vector(box), res.Vector(box + 16));
-            groups.Add((match.Groups[1].Value.ToLowerInvariant() + match.Groups[3].Value.ToLowerInvariant(), int.Parse(match.Groups[2].Value),
-                Vector3.Min(a, b), Vector3.Max(a, b), records, res.UShort(at + GroupCount)));
+            var (a, b) = box >= 0 ? (res.Vector(box), res.Vector(box + 16)) : (Vector3.Zero, Vector3.Zero);
+            int propCount = props >= 0 ? res.UShort(at + GroupPropCount) : 0;
+            var spots = new HashSet<(uint, Vector3)>();
+            for (int k = 0; k < propCount; k++)
+            {
+                int prop = props + k * PropSize;
+                spots.Add((Joaat.Hash(res.String(res.Pointer(prop + PropName)) ?? ""), res.Vector(prop + PropPosition)));
+            }
+            groups.Add(new Group(res.String(res.Pointer(at + GroupName)) ?? "",
+                match.Success ? match.Groups[1].Value.ToLowerInvariant() + match.Groups[3].Value.ToLowerInvariant() : null,
+                match.Success ? int.Parse(match.Groups[2].Value) : 0, box >= 0, Vector3.Min(a, b), Vector3.Max(a, b),
+                records, records >= 0 ? res.UShort(at + GroupCount) : 0, props, propCount, spots));
         }
-        var variants = new HashSet<int>();
         foreach (var group in groups)
         {
-            if (!groups.Any(other => other.Stem == group.Stem && other.Number < group.Number && SameGround(group.Min, group.Max, other.Min, other.Max)))
-                continue;
-            for (int k = 0; k < group.Count; k++)
-                variants.Add(group.Records + k * RecordSize);
+            group.Variant = group.Stem is not null && groups.Any(other => other.Stem == group.Stem && other.Number < group.Number
+                && (group.HasBox && other.HasBox && SameGround(group.Min, group.Max, other.Min, other.Max) || group.Spots.Overlaps(other.Spots)));
         }
-        return variants;
+        // The props of a state go with it (beh_house02props01x with beh_house02x).
+        var states = groups.Where(g => g.Variant).Select(g => g.Name.TrimEnd('x', 'X')).ToList();
+        foreach (var group in groups)
+        {
+            group.Variant |= states.Any(state => group.Name.StartsWith(state, StringComparison.OrdinalIgnoreCase)
+                && group.Name.AsSpan(state.Length).TrimStart('x').StartsWith("props", StringComparison.OrdinalIgnoreCase));
+        }
+        return groups;
+    }
+
+    private sealed record Group(string Name, string? Stem, int Number, bool HasBox, Vector3 Min, Vector3 Max, int Records,
+        int RecordCount, int Props, int PropCount, HashSet<(uint Name, Vector3 Position)> Spots)
+    {
+        public bool Variant { get; set; }
     }
 
     // Two boxes (game axes, Y up) covering mostly the same ground.
