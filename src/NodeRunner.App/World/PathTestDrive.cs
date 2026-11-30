@@ -17,9 +17,6 @@ internal sealed class PathTestDrive : IDisposable
     private const float WalkSpeed = 1.5f;
     // Metres per second for the node speeds slow, normal, fast, very fast.
     private static readonly float[] Speeds = [8f, 13f, 19f, 26f];
-    // Lane widths of the game (normal, narrow road).
-    private const float LaneWidth = 5.4f;
-    private const float NarrowLaneWidth = 4f;
     private const float Acceleration = 4f;
     private const float Braking = 6f;
     private const int MaxTrail = 600;
@@ -290,7 +287,7 @@ internal sealed class PathTestDrive : IDisposable
         var (chosen, to) = ways[_random.Next(ways.Count)];
         if (!IsWalker && chosen.LanesForward > 0)
             _lane = Math.Min(_lane, chosen.LanesForward - 1);
-        return (new Leg(node, to, IsWalker ? 0f : LaneCentre(chosen, _lane)), Halt.None);
+        return (new Leg(node, to, IsWalker ? 0f : PathLanes.Centre(chosen, _lane)), Halt.None);
     }
 
     // Sharper than 120°: the link of the other way of a divided road, or a U-turn through the central reservation.
@@ -301,19 +298,6 @@ internal sealed class PathTestDrive : IDisposable
         if (a.LengthSquared() < 1e-6f || b.LengthSquared() < 1e-6f)
             return false;
         return Vector3.Dot(Vector3.Normalize(a), Vector3.Normalize(b)) < -0.5f;
-    }
-
-    // Distance from the node line to the middle of the lane, to the right: lanes of a one-way link spread around the
-    // line, those of a two-way link start past half the central reservation; a single track keeps to the middle.
-    public static float LaneCentre(PathLink link, int lane)
-    {
-        float width = link.IsNarrowRoad ? NarrowLaneWidth : LaneWidth;
-        lane = Math.Clamp(lane, 0, Math.Max(link.LanesForward - 1, 0));
-        if (link.LanesBackward == 0)
-            return (lane - (link.LanesForward - 1) * 0.5f) * width;
-        if (link.IsSingleTrack)
-            return 0f;
-        return link.CentreWidth * 0.5f + (lane + 0.5f) * width;
     }
 
     // The speed of the node, low enough for the turns ahead (braking in time) and down to a crawl at the stop.

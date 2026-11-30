@@ -99,9 +99,16 @@ internal sealed class PathNodeLayer : IDisposable
                     // Shortcuts are lane changes between parallel chains of a multi-lane road: no surface of their own.
                     if (link.IsShortcut)
                         continue;
-                    float width = node.IsPedestrian || target.IsPedestrian ? FootpathWidth
-                        : Math.Max(1, link.LanesForward + link.LanesBackward) * LaneWidth;
-                    AddStrip(surfaces[(int)category], node.Position + SurfaceOffset, target.Position + SurfaceOffset, width, color with { W = SurfaceAlpha });
+                    var a = node.Position + SurfaceOffset;
+                    var b = target.Position + SurfaceOffset;
+                    if (node.IsPedestrian || target.IsPedestrian)
+                        AddStrip(surfaces[(int)category], a, b, FootpathWidth, color with { W = SurfaceAlpha });
+                    else
+                    {
+                        // Where the game puts the lanes: each way on its side of the central reservation.
+                        foreach (var (from, to) in PathLanes.Bands(link))
+                            AddBand(surfaces[(int)category], a, b, from, to, color with { W = SurfaceAlpha });
+                    }
                 }
             }
         }
@@ -201,6 +208,18 @@ internal sealed class PathNodeLayer : IDisposable
         var side = new Vector3(-along.Y, along.X, 0f) * (width * 0.5f);
         batch.AddTriangle(a - side, a + side, b + side, color);
         batch.AddTriangle(a - side, b + side, b - side, color);
+    }
+
+    // Flat band along a link, between from and to metres to the right of it.
+    private static void AddBand(TriangleBatch batch, Vector3 a, Vector3 b, float from, float to, Vector4 color)
+    {
+        var along = new Vector2(b.X - a.X, b.Y - a.Y);
+        if (along.LengthSquared() < 1e-4f)
+            return;
+        along = Vector2.Normalize(along);
+        var right = new Vector3(along.Y, -along.X, 0f);
+        batch.AddTriangle(a + right * from, a + right * to, b + right * to, color);
+        batch.AddTriangle(a + right * from, b + right * to, b + right * from, color);
     }
 
     // Small flat diamond on the node.

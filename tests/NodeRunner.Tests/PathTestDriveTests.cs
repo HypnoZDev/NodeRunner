@@ -115,8 +115,13 @@ public class PathTestDriveTests
         var divided = Drive(Network(straight, Road(0x40)), 0, seconds: 2f);
         Assert.Equal(-4.7f, divided.Position.Y, 0.05f);
 
-        Assert.Equal(-2.7f, PathTestDrive.LaneCentre(Link(1, 2, 0), 0), 0.01f);
-        Assert.Equal(2.7f, PathTestDrive.LaneCentre(Link(1, 2, 0), 1), 0.01f);
+        Assert.Equal(-2.7f, PathLanes.Centre(Link(1, 2, 0), 0), 0.01f);
+        Assert.Equal(2.7f, PathLanes.Centre(Link(1, 2, 0), 1), 0.01f);
+
+        // Bands drawn: two ways with a 4 m reservation, one way, single track.
+        Assert.Equal([(2f, 7.4f), (-7.4f, -2f)], PathLanes.Bands(Link(1, 1, 1, 0x40)).ToArray());
+        Assert.Equal([(-5.4f, 5.4f)], PathLanes.Bands(Link(1, 2, 0)).ToArray());
+        Assert.Equal([(-2.7f, 2.7f)], PathLanes.Bands(Link(1, 1, 1, 0xF0)).ToArray());
     }
 
     [Fact]
