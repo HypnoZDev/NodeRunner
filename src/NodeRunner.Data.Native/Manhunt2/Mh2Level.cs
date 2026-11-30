@@ -1,0 +1,229 @@
+using System.Numerics;
+using NodeRunner.Data.Hashing;
+using NodeRunner.Data.Maps;
+using NodeRunner.Data.Models;
+using NodeRunner.Data.Textures;
+
+namespace NodeRunner.Data.Native.Manhunt2;
+
+// One Manhunt 2 level in the form the 3D view draws: its scenery sectors where they stand, and the objects of
+// entity_pc.inst with the models their records name (from the level's .mdl, else from the global ones).
+public sealed class Mh2Level
+{
+    // Objects not drawn yet: characters (their body and head are put together by the game) and the light halos
+    // (ADDITIVEBLEND, drawn by adding light).
+    private static readonly HashSet<string> CharacterClasses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "EC_HUNTER", "EC_PEDHEAD", "EC_PLAYER", "EC_PED",
+    };
+
+    private const float DrawDistance = 400f;
+
+    public required string Name { get; init; }
+
+    public required MapLibrary Library { get; init; }
+
+    public required ModelCatalog Models { get; init; }
+
+    public required TextureCatalog Textures { get; init; }
+
+    public required HashNames Names { get; init; }
+
+    public required Vector3 BoundsMin { get; init; }
+
+    public required Vector3 BoundsMax { get; init; }
+
+    // Where the player starts the level (camera placed there when the level opens), null when the file has none.
+    public (Vector3 Position, Quaternion Rotation)? PlayerStart { get; init; }
+
+    public int SectorCount { get; init; }
+
+    public int ObjectCount { get; init; }
+
+    // Placed objects whose model is in none of the files.
+    public int MissingModels { get; init; }
+
+    public List<string> Errors { get; } = [];
+
+    public static Mh2Level Build(Mh2FileSystem files, string level, Mh2ModelReader reader)
+    {
+        var names = new HashNames();
+        var errors = new List<string>();
+        string Tex(string mdlOrBsp) => Path.ChangeExtension(mdlOrBsp, ".tex");
+
+        // Texture files and the one each falls back to: scenery -> level models -> global models.
+        var dictionaries = new Dictionary<uint, string>();
+        var parents = new Dictionary<uint, uint>();
+        uint Dictionary(string path)
+        {
+            uint hash = Joaat.Hash(path);
+            if (files.FileExists(path))
+                dictionaries[hash] = path;
+            names.Add(path);
+            return hash;
+        }
+        uint globalTextures = Dictionary(Path.Combine("global", "gmodelspc.tex"));
+        string levelModels = files.LevelFile(level, "modelspc.mdl");
+        uint levelTextures = Dictionary(Tex(levelModels));
+        uint sceneTextures = Dictionary(files.LevelFile(level, "scene1_pc.tex"));
+        parents[sceneTextures] = levelTextures;
+        parents[levelTextures] = globalTextures;
+
+        // Records of the global files first: the level's own win.
+        var glg = files.AllFiles.Where(p => p.StartsWith("global", StringComparison.OrdinalIgnoreCase) && p.EndsWith(".glg", StringComparison.OrdinalIgnoreCase))
+            .Concat(files.AllFiles.Where(p => p.StartsWith(files.LevelFile(level, ""), StringComparison.OrdinalIgnoreCase)
+                && p.EndsWith(".glg", StringComparison.OrdinalIgnoreCase)))
+            .Select(files.ReadFile).OfType<byte[]>();
+        var records = Mh2Placements.ReadRecords(glg);
+        reader.Translucent = records.Values.Where(r => r.Model is not null && r.Flags.Contains("TRANSPARENT"))
+            .Select(r => Joaat.Hash(r.Model!)).ToHashSet();
+
+        var archetypes = new Dictionary<uint, Archetype>();
+        var modelFiles = new Dictionary<uint, string>();
+        void AddArchetype(string name, ModelData model, string path, uint textures)
+        {
+            if (archetypes.ContainsKey(model.NameHash))
+                return;
+            if (name.Length > 0)
+                names.Add(name);
+            modelFiles[model.NameHash] = path;
+            var center = (model.BoundsMin + model.BoundsMax) * 0.5f;
+            archetypes[model.NameHash] = new Archetype
+            {
+                NameHash = model.NameHash,
+                BoundsMin = model.BoundsMin,
+                BoundsMax = model.BoundsMax,
+                SphereCenter = center,
+                SphereRadius = Vector3.Distance(center, model.BoundsMax),
+                LodDistance = DrawDistance,
+                TextureDictionaryHash = textures,
+                AssetType = ArchetypeAssetType.Drawable,
+                AssetNameHash = model.NameHash,
+            };
+        }
+
+        // Scenery: every sector at its place.
+        var maps = new List<(MapData, string)>();
+        var min = new Vector3(float.MaxValue);
+        var max = new Vector3(float.MinValue);
+        int sectors = 0;
+        foreach (string path in Mh2ModelReader.SceneFiles(files, level))
+        {
+            var entities = new List<MapEntity>();
+            string prefix = Mh2ModelReader.SectorPrefix(path);
+            try
+            {
+                foreach (var (hash, model) in reader.ReadModels(path).OrderBy(m => m.Key))
+                {
+                    AddArchetype("", model, path, sceneTextures);
+                    entities.Add(Entity(hash, Vector3.Zero, Quaternion.Identity));
+                    min = Vector3.Min(min, model.BoundsMin);
+                    max = Vector3.Max(max, model.BoundsMax);
+                }
+                for (int i = 0; i < entities.Count; i++)
+                    names.Add($"{prefix}_{i:D3}");
+            }
+            catch (InvalidDataException ex)
+            {
+                errors.Add(ex.Message);
+            }
+            sectors += entities.Count;
+            maps.Add((MapOf(path, entities, min, max), path));
+        }
+
+        // Models: the level's file, then the global ones (weapons, characters).
+        var modelSources = new List<string> { levelModels };
+        modelSources.AddRange(files.AllFiles.Where(p => p.StartsWith("global", StringComparison.OrdinalIgnoreCase)
+            && p.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase)));
+        var known = new Dictionary<uint, (string Path, uint Textures)>();
+        foreach (string path in modelSources.Where(files.FileExists))
+        {
+            uint textures = files.FileExists(Tex(path)) ? Dictionary(Tex(path)) : globalTextures;
+            if (textures != globalTextures)
+                parents.TryAdd(textures, globalTextures);
+            try
+            {
+                foreach (uint hash in reader.ReadModels(path).Keys)
+                    known.TryAdd(hash, (path, textures));
+            }
+            catch (InvalidDataException ex)
+            {
+                errors.Add(ex.Message);
+            }
+        }
+
+        // Objects placed in the level.
+        var placed = new List<MapEntity>();
+        int missing = 0;
+        (Vector3, Quaternion)? start = null;
+        string instPath = files.LevelFile(level, "entity_pc.inst");
+        if (files.ReadFile(instPath) is { } inst)
+        {
+            try
+            {
+                foreach (var placement in Mh2Placements.Read(inst, instPath))
+                {
+                    if (start is null && placement.Class.Equals("Player_Inst", StringComparison.OrdinalIgnoreCase))
+                        start = (placement.Position, placement.Rotation);
+                    if (!records.TryGetValue(placement.Record, out var record) || record.Model is null
+                        || record.Class is { } kind && CharacterClasses.Contains(kind) || record.Flags.Contains("ADDITIVEBLEND"))
+                        continue;
+                    uint hash = Joaat.Hash(record.Model);
+                    if (!known.TryGetValue(hash, out var source))
+                    {
+                        missing++;
+                        continue;
+                    }
+                    var model = reader.ReadModels(source.Path)[hash];
+                    AddArchetype(record.Model, model, source.Path, source.Textures);
+                    names.Add(placement.Name);
+                    names.Add(placement.Record);
+                    placed.Add(Entity(hash, placement.Position, placement.Rotation));
+                }
+            }
+            catch (InvalidDataException ex)
+            {
+                errors.Add(ex.Message);
+            }
+        }
+        maps.Add((MapOf(instPath, placed, min, max), instPath));
+
+        var built = new Mh2Level
+        {
+            Name = level,
+            Library = MapLibrary.FromMaps(archetypes.Values, maps),
+            Models = ModelCatalog.FromIndex(modelFiles, new Dictionary<uint, string>(), new Dictionary<uint, string>()),
+            Textures = new TextureCatalog(dictionaries, parents),
+            Names = names,
+            BoundsMin = min,
+            BoundsMax = max,
+            SectorCount = sectors,
+            ObjectCount = placed.Count,
+            PlayerStart = start,
+            MissingModels = missing,
+        };
+        built.Errors.AddRange(errors);
+        return built;
+    }
+
+    private static MapEntity Entity(uint archetype, Vector3 position, Quaternion rotation) => new()
+    {
+        ArchetypeHash = archetype,
+        Position = position,
+        // Stored inverted, as in the GTA V maps.
+        StoredRotation = Quaternion.Conjugate(rotation),
+        Scale = Vector3.One,
+        LodDistance = DrawDistance,
+        LodLevel = LodLevel.OrphanHd,
+    };
+
+    private static MapData MapOf(string path, List<MapEntity> entities, Vector3 min, Vector3 max) => new()
+    {
+        NameHash = Joaat.Hash(path),
+        Entities = entities,
+        EntitiesExtentsMin = entities.Count == 0 ? Vector3.Zero : min,
+        EntitiesExtentsMax = entities.Count == 0 ? Vector3.Zero : max,
+        StreamingExtentsMin = entities.Count == 0 ? Vector3.Zero : min - new Vector3(DrawDistance),
+        StreamingExtentsMax = entities.Count == 0 ? Vector3.Zero : max + new Vector3(DrawDistance),
+    };
+}

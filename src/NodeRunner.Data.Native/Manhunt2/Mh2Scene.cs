@@ -6,14 +6,16 @@ namespace NodeRunner.Data.Native.Manhunt2;
 
 // The scenery of a Manhunt 2 level (scene1_pc.bsp, scene2_pc.bsp: "WRLD" once decompressed): a tree of sectors whose
 // leaves point to blocks of triangles placed in the world. Materials: table at +0x50, count at +0x54, 12 bytes each
-// (name offset, two colours). scene3_pc.bsp is the collision world, in another layout: it holds no such block.
+// (name offset, two colours). scene2_pc.bsp holds the see-through surfaces ("alpha BSP"); scene3_pc.bsp is the collision
+// world, in another layout: it holds no such block.
 public static class Mh2Scene
 {
     private const uint Magic = 0x57524C44;
     private const int MaterialTable = 0x50, MaterialCount = 0x54, MaterialSize = 12;
 
     // The sectors of the file, one model each, named "<prefix>_<number>" in file order.
-    public static List<(string Name, ModelData Model)> Read(byte[] data, string path, string prefix)
+    public static List<(string Name, ModelData Model)> Read(byte[] data, string path, string prefix,
+        MeshBlendMode blend = MeshBlendMode.Cutout)
     {
         var file = new Mh2Resource(data, Magic, path);
         int table = file.U32(MaterialTable), count = file.U32(MaterialCount);
@@ -29,7 +31,7 @@ public static class Mh2Scene
         {
             if (!Mh2Geometry.IsAt(file, target))
                 continue;
-            var meshes = Mh2Geometry.Read(file, target, m => m < textures.Length ? textures[m] : null);
+            var meshes = Mh2Geometry.Read(file, target, m => m < textures.Length ? textures[m] : null, blend);
             if (meshes.Count == 0)
                 continue;
             string name = $"{prefix}_{sectors.Count:D3}";

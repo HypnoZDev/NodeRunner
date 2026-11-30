@@ -30,8 +30,9 @@ internal static class Mh2Geometry
         return file.U32(start + 4) == size && file.Holds(start, size);
     }
 
-    // One mesh per material, its vertices those its triangles use; texture(material number) gives its texture.
-    public static List<ModelMesh> Read(Mh2Resource file, int start, Func<int, string?> texture)
+    // One mesh per material, its vertices those its triangles use; texture(material number) gives its texture. Drawn
+    // with holes where the texture is transparent (leaves, fences) unless told otherwise.
+    public static List<ModelMesh> Read(Mh2Resource file, int start, Func<int, string?> texture, MeshBlendMode blend = MeshBlendMode.Cutout)
     {
         if (!IsAt(file, start))
             throw new InvalidDataException($"{file.Path} : bloc de géométrie illisible à 0x{start:X}.");
@@ -94,10 +95,23 @@ internal static class Mh2Geometry
                 Colors = colors,
                 Indices = indices,
                 DiffuseTextureName = textured ? texture(material) : null,
+                BlendMode = blend,
             });
         }
         return meshes;
     }
+
+    // The same mesh drawn another way (models the .glg files call TRANSPARENT).
+    public static ModelMesh WithBlend(ModelMesh mesh, MeshBlendMode blend) => new()
+    {
+        Positions = mesh.Positions,
+        Normals = mesh.Normals,
+        TexCoords = mesh.TexCoords,
+        Colors = mesh.Colors,
+        Indices = mesh.Indices,
+        DiffuseTextureName = mesh.DiffuseTextureName,
+        BlendMode = blend,
+    };
 
     public static Vector3 ZUp(Vector3 yUp) => new(yUp.X, -yUp.Z, yUp.Y);
 

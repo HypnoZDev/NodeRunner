@@ -128,7 +128,7 @@ internal static class Program
                     }
                     else if (chosen == GameKind.Manhunt2)
                     {
-                        state.Manhunt2.Load(state.Manhunt2Folder!);
+                        state.Manhunt2.Load(state.Manhunt2Folder!, settings.Manhunt2Level);
                     }
                     else if (chosen.Classic() is { } classicGame)
                     {

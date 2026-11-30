@@ -330,6 +330,8 @@ internal sealed unsafe partial class MainForm
                 entitiesEnabled);
             if (_state.IsGta4)
                 ShowGta4Map(gta4Boxes);
+            else if (_state.IsManhunt2)
+                ShowManhuntStart();
             else
                 ShowClassicMap(_state.Other?.Library, _state.IsRdr ? "armadillo" : null);
         }
@@ -508,6 +510,25 @@ internal sealed unsafe partial class MainForm
         var center = outside.Select(m => (m.EntitiesExtentsMin + m.EntitiesExtentsMax) * 0.5f).Aggregate((a, b) => a + b) / outside.Count;
         _state.Camera.Position = new Vector3(center.X, center.Y - 400f, 350f);
         _state.Camera.LookAt(new Vector3(center.X, center.Y, 0f));
+    }
+
+    // Manhunt 2: the camera at the player's eyes where the level starts, the first time and at each level opened.
+    private void ShowManhuntStart()
+    {
+        if (_gta4CameraPending)
+        {
+            _gta4CameraPending = false;
+            _state.Manhunt2.GoToStart();
+        }
+        if (_state.Manhunt2.TakeStart() is not { } start)
+            return;
+        var eyes = start.Position + new Vector3(0f, 0f, 1.6f);
+        var ahead = Vector3.Transform(Vector3.UnitY, start.Rotation);
+        ahead.Z = 0f;
+        if (ahead.LengthSquared() < 1e-4f)
+            ahead = Vector3.UnitY;
+        _state.Camera.Position = eyes;
+        _state.Camera.LookAt(eyes + Vector3.Normalize(ahead) * 10f - new Vector3(0f, 0f, 1f));
     }
 
     private static float Median(List<Vector3> points, Func<Vector3, float> axis)

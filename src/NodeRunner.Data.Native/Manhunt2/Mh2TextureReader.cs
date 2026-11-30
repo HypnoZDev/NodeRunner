@@ -12,9 +12,15 @@ public sealed class Mh2TextureReader(Mh2FileSystem files) : ITextureReader
     private const int ListHead = 0x24;
     private const int NameOffset = 0x08, NameLength = 0x40, DdsOffset = 0x60, DdsSize = 0x68, NodeSize = 0x6C;
 
-    public IReadOnlyDictionary<uint, TextureData> ReadTextures(string path) =>
-        files.ReadFile(path) is { } data ? Read(data, path).ToDictionary(t => t.NameHash, t => t)
-            : new Dictionary<uint, TextureData>();
+    // A file can hold two textures of the same name: the first one is kept.
+    public IReadOnlyDictionary<uint, TextureData> ReadTextures(string path)
+    {
+        var textures = new Dictionary<uint, TextureData>();
+        if (files.ReadFile(path) is { } data)
+            foreach (var texture in Read(data, path))
+                textures.TryAdd(texture.NameHash, texture);
+        return textures;
+    }
 
     public static bool IsTextureFile(ReadOnlySpan<byte> data) =>
         data.Length >= 0x2C && BinaryPrimitives.ReadUInt32LittleEndian(data) == Magic;
