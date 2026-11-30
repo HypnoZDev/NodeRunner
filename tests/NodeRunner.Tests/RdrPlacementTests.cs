@@ -130,6 +130,44 @@ public class RdrPlacementTests
     }
 
     [Fact]
+    public void Sector_ReadsTheLampsButNotTheCutsceneLights()
+    {
+        var data = new byte[0x400];
+        void UInt(int at, uint value) => BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(at), value);
+        void Float(int at, float value) => BinaryPrimitives.WriteSingleLittleEndian(data.AsSpan(at), value);
+        void Half(int at, float value) => BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(at), BitConverter.HalfToUInt16Bits((Half)value));
+        void Light(int at, uint flags, string name, int nameAt)
+        {
+            Float(at, 10);
+            Float(at + 4, 2);
+            Float(at + 8, 30);
+            UInt(at + 0x0C, 0x7FC00001);
+            UInt(at + 0x1C, 0x7F800001);
+            Half(at + 0x28, 1f);
+            Half(at + 0x2A, 0.84f);
+            Half(at + 0x2C, 0.48f);
+            UInt(at + 0x60, flags);
+            Float(at + 0x64, 4);
+            Float(at + 0x68, 0.5f);
+            UInt(at + 0x88, Base + (uint)nameAt);
+            Encoding.ASCII.GetBytes(name + "\0").CopyTo(data, nameAt);
+        }
+        Light(0x000, 0x86E, "blk_bank01props01x_night_light_lamp_oil_01Shape", 0x300);
+        Light(0x100, 0x92A, "cscam_3_n_01Shape", 0x340);
+        Light(0x200, 0x86F, "torch01Shape", 0x360);
+
+        var lights = RdrSector.ReadLights(new Gta4Drawables.Resource(data, data.Length));
+
+        Assert.Equal(2, lights.Count);
+        Assert.Equal(new Vector3(10, -30, 2), lights[0].Position);
+        Assert.Equal(4f, lights[0].Reach);
+        Assert.Equal(0.5f, lights[0].Intensity);
+        Assert.True(Vector3.Distance(new Vector3(1f, 0.84f, 0.48f), lights[0].Color) < 1e-3f);
+        Assert.False(lights[0].AlwaysOn);
+        Assert.True(lights[1].AlwaysOn);
+    }
+
+    [Fact]
     public void Index_IsSavedAndReadBackForTheSameArchivesOnly()
     {
         var index = new RdrIndex

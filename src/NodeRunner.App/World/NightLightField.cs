@@ -1,6 +1,7 @@
 using System.Numerics;
 using NodeRunner.Data.Maps;
 using NodeRunner.Data.Native.Gta4;
+using NodeRunner.Data.Native.Rdr;
 using NodeRunner.Render;
 
 namespace NodeRunner.App.World;
@@ -14,12 +15,13 @@ internal sealed class NightLightField
     private int _revision = -1;
     private Task<(MapLibrary Library, NightLight[] Lights)>? _building;
     private Gta4Definitions? _gta4;
+    private IReadOnlyList<RdrLight>? _rdr;
 
     // Lights to send to the renderer (null: unchanged since the last call). With GTA IV's definitions: the lamps of
-    // its models (lit all night, whatever the hour).
-    public NightLight[]? Update(MapLibrary? library, int hour, Gta4Definitions? gta4 = null)
+    // its models; with Red Dead Redemption's lamps: those (both lit all night, whatever the hour).
+    public NightLight[]? Update(MapLibrary? library, int hour, Gta4Definitions? gta4 = null, IReadOnlyList<RdrLight>? rdr = null)
     {
-        if (gta4 is not null)
+        if (gta4 is not null || rdr is not null)
             hour = 0;
         NightLight[]? result = null;
         if (_building is { IsCompleted: true } finished)
@@ -42,10 +44,10 @@ internal sealed class NightLightField
             _library = null;
             return [];
         }
-        if (_building is null && (library != _library || hour != _hour || gta4 != _gta4 || _revision != MapData.LodLightRevision))
+        if (_building is null && (library != _library || hour != _hour || gta4 != _gta4 || rdr != _rdr || _revision != MapData.LodLightRevision))
         {
-            (_library, _hour, _gta4, _revision) = (library, hour, gta4, MapData.LodLightRevision);
-            _building = Task.Run(() => (library, gta4 is null ? Build(library, hour) : BuildGta4(library, gta4)));
+            (_library, _hour, _gta4, _rdr, _revision) = (library, hour, gta4, rdr, MapData.LodLightRevision);
+            _building = Task.Run(() => (library, rdr is not null ? BuildRdr(rdr) : gta4 is null ? Build(library, hour) : BuildGta4(library, gta4)));
         }
         return result;
     }
@@ -112,6 +114,19 @@ internal sealed class NightLightField
             }
         }
         return lights.ToArray();
+    }
+
+    // Red Dead Redemption: point lights, their colour given straight (half floats).
+    private static NightLight[] BuildRdr(IReadOnlyList<RdrLight> lamps)
+    {
+        var lights = new NightLight[lamps.Count];
+        for (int i = 0; i < lamps.Count; i++)
+        {
+            var lamp = lamps[i];
+            float brightness = 2.5f * Math.Clamp(lamp.Intensity, 0.1f, 2f);
+            lights[i] = new NightLight(lamp.Position, Math.Clamp(lamp.Reach, 1f, 60f), lamp.Color * brightness, 0.8f, Vector3.Zero, -2f, -2f);
+        }
+        return lights;
     }
 
     private static NightLight Make(Gta4ModelLight lamp, Matrix4x4 transform, Quaternion orientation)

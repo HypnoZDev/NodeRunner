@@ -12,6 +12,10 @@ namespace NodeRunner.Data.Native.Rdr;
 public readonly record struct RdrPlacement(uint ModelHash, string Name, Matrix4x4 Transform, Vector3 SphereCenter, float SphereRadius,
     bool Variant = false, bool Prop = false);
 
+// A lamp of a place (oil lamp, torch, fire, chandelier, candle), Z-up: its colour, how far it reaches (metres) and how
+// strong it is; lit at night only unless always on.
+public readonly record struct RdrLight(Vector3 Position, Vector3 Color, float Reach, float Intensity, bool AlwaysOn);
+
 // Sector file of a place (".wsi"): among much else, one record of 0xE0 bytes per placed object, starting with the same
 // type identifier: matrix at 0x40 (three axes then the position, each row ending with the 0x7F800001 marker), bounding
 // sphere at 0x80, model name hash at 0xA0, name at 0xB8. Records come in groups (a building, its props), each a block
@@ -24,6 +28,9 @@ public static partial class RdrSector
     private const int RecordSize = 0xE0, RecordMatrix = 0x40, RecordSphere = 0x80, RecordModel = 0xA0, RecordName = 0xB8;
     private const int GroupName = 0x08, GroupBox = 0x24, GroupProps = 0xD4, GroupPropCount = 0xD8, GroupRecords = 0xFC, GroupCount = 0x100,
         GroupSize = 0x104;
+    private const int LightSize = 0xA0, LightPoint = 0x10, LightColor = 0x28, LightFlags = 0x60, LightReach = 0x64, LightIntensity = 0x68,
+        LightName = 0x88;
+    private const uint LightMarker = 0x7FC00001, LampFlag = 0x4, DayFlag = 0x1;
     private const int PropSize = 0x30, PropName = 0x00, PropAngles = 0x08, PropPosition = 0x10;
     private const uint RowMarker = 0x7F800001;
     // Share of each box two groups must have in common to be states of one building.
@@ -74,6 +81,30 @@ public static partial class RdrSector
             }
         }
         return placements;
+    }
+
+    // Lights are records of 0xA0 bytes: position at 0x00 (ending with 0x7FC00001), a point at 0x10 (ending with
+    // 0x7F800001), colour as half floats at 0x28, flags at 0x60, reach at 0x64, intensity at 0x68, name at 0x88 (the
+    // light's shape in the scene the place was made in, "..._light_lamp_oil_012Shape"). Lamps have flag 0x4, lit by day
+    // too with 0x1; the others light the cutscenes filmed there.
+    public static List<RdrLight> ReadLights(Resource res)
+    {
+        var lights = new List<RdrLight>();
+        for (int at = 0; at + LightSize <= res.Data.Length; at += 16)
+        {
+            if (res.UInt(at + 12) != LightMarker || res.UInt(at + LightPoint + 12) != RowMarker)
+                continue;
+            uint flags = res.UInt(at + LightFlags);
+            float reach = res.Float(at + LightReach), intensity = res.Float(at + LightIntensity);
+            if ((flags & LampFlag) == 0 || !(reach is > 0f and <= 200f) || !(intensity is > 0f and <= 100f)
+                || res.String(res.Pointer(at + LightName)) is not { } name || !name.EndsWith("Shape", StringComparison.Ordinal))
+                continue;
+            var color = new Vector3(Half(res, at + LightColor), Half(res, at + LightColor + 2), Half(res, at + LightColor + 4));
+            lights.Add(new RdrLight(RdrDrawables.ToZUp(res.Vector(at)), Vector3.Clamp(color, Vector3.Zero, new Vector3(4f)), reach, intensity,
+                (flags & DayFlag) != 0));
+            at += LightSize - 16;
+        }
+        return lights;
     }
 
     private static float Half(Resource res, int at) => (float)BitConverter.UInt16BitsToHalf(res.UShort(at));

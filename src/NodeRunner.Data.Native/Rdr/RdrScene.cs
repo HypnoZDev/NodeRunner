@@ -35,6 +35,9 @@ public sealed class RdrScene
     // Placed objects whose model was found in no place file.
     public int MissingModels { get; private init; }
 
+    // The places' lamps.
+    public IReadOnlyList<RdrLight> Lights { get; private init; } = [];
+
     private const string PlacesFolder = @"game\redemption\territory_swall\";
 
     // Small objects disappear sooner than buildings, as in the game.
@@ -87,6 +90,7 @@ public sealed class RdrScene
         var modelFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var dictionaries = new Dictionary<uint, string>();
         var fragments = new Dictionary<uint, string>();
+        var lights = new List<RdrLight>();
         var sharedTextures = new Dictionary<uint, string>();
         var names = new HashNames();
         var maps = new List<(MapData, string)>();
@@ -109,7 +113,8 @@ public sealed class RdrScene
             foreach (string sectorPath in sectorsByArchive.GetValueOrDefault(archive) ?? [])
             {
                 string name = Path.GetFileNameWithoutExtension(sectorPath).ToLowerInvariant();
-                var placements = ReadSector(files, sectorPath);
+                var (placements, sectorLights) = ReadSector(files, sectorPath);
+                lights.AddRange(sectorLights);
                 placed.UnionWith(placements.Select(p => p.ModelHash));
                 sectors.Add((name, sectorPath, SharedTextures(files, Path.ChangeExtension(sectorPath, ".wvd"), name, sharedTextures), placements));
             }
@@ -316,6 +321,7 @@ public sealed class RdrScene
             TexturePool = index.Textures,
             Recentered = recentered.ToDictionary(r => r.Key, r => (IReadOnlyDictionary<uint, Vector3>)r.Value, StringComparer.OrdinalIgnoreCase),
             MissingModels = missing,
+            Lights = lights,
         };
     }
 
@@ -558,15 +564,18 @@ public sealed class RdrScene
     // Files are found by their whole path: names repeat across folders (the ground's levels, multiplayer copies).
     private static uint DictionaryHash(string path) => Joaat.Hash(path.ToLowerInvariant());
 
-    private static List<RdrPlacement> ReadSector(RdrFileSystem files, string path)
+    private static (List<RdrPlacement>, List<RdrLight>) ReadSector(RdrFileSystem files, string path)
     {
         try
         {
-            return files.ReadResource(path) is { } sector ? RdrSector.Read(new Resource(sector.Data, sector.SystemSize)) : [];
+            if (files.ReadResource(path) is not { } sector)
+                return ([], []);
+            var res = new Resource(sector.Data, sector.SystemSize);
+            return (RdrSector.Read(res), RdrSector.ReadLights(res));
         }
         catch (InvalidDataException)
         {
-            return [];
+            return ([], []);
         }
     }
 

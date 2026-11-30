@@ -397,15 +397,18 @@ internal sealed unsafe partial class MainForm
         DrawMarker(lines, viewProjection);
     }
 
-    // Brightness of the map's lamps (0: not drawn): HDR image only, at night, GTA V's or GTA IV's map.
+    // Brightness of the map's lamps (0: not drawn): HDR image only, at night, GTA V's, GTA IV's or Red Dead Redemption's
+    // map.
     private float NightLightStrength(SceneImage? image, SceneImageOptions options, SceneLighting lighting, bool modelsEnabled)
     {
         var settings = _state.Settings;
-        if (image is null || !options.Hdr || !settings.NightLights || !modelsEnabled || _state.IsClassic || _state.IsRdr || lighting.NightLights < 0.01f)
+        if (image is null || !options.Hdr || !settings.NightLights || !modelsEnabled || _state.IsClassic || lighting.NightLights < 0.01f)
             return 0f;
         _nightLights ??= new NightLights(_graphics!.Device, _graphics.Context);
         var lightsOf = _state.IsGta4 ? _state.Gta4.Scene : null;
-        if (_nightLightField.Update(lightsOf?.Library ?? (_state.IsGta4 ? null : _state.World.Maps), (int)settings.TimeOfDay % 24, lightsOf?.Definitions) is { } lights)
+        var rdr = _state.IsRdr ? _state.Rdr.Scene : null;
+        var library = _state.IsRdr ? rdr?.Library : _state.IsGta4 ? lightsOf?.Library : _state.World.Maps;
+        if (_nightLightField.Update(library, (int)settings.TimeOfDay % 24, lightsOf?.Definitions, rdr?.Lights) is { } lights)
             _nightLights.SetLights(lights);
         return lighting.NightLights * Math.Clamp(settings.NightLightStrength, 0f, 2f);
     }
