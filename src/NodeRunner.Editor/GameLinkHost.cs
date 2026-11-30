@@ -20,6 +20,41 @@ public sealed record GameLinkPlayer(int Id, string Name, Vector3 Position, float
     public float CameraPitch => CameraRotation.X * MathF.PI / 180f;
 }
 
+// What came back about one reload of a resource: the server took the command, the state FiveM gives the resource on the
+// server once restarted ("started", "stopped"...), and the players whose game started it again or not.
+public sealed class RestartReport(string resource)
+{
+    private readonly object _lock = new();
+    private readonly Dictionary<int, bool> _players = [];
+    private volatile bool _taken;
+    private volatile string? _serverState;
+
+    public string Resource => resource;
+
+    public DateTime SentAt { get; } = DateTime.UtcNow;
+
+    public bool Taken { get => _taken; internal set => _taken = value; }
+
+    public string? ServerState { get => _serverState; internal set => _serverState = value; }
+
+    public bool StartedOnServer => ServerState == "started";
+
+    public (int Started, int Failed) Players
+    {
+        get
+        {
+            lock (_lock)
+                return (_players.Count(p => p.Value), _players.Count(p => !p.Value));
+        }
+    }
+
+    internal void Player(int id, bool started)
+    {
+        lock (_lock)
+            _players[id] = started;
+    }
+}
+
 // The editor side of the live link: a tiny HTTP endpoint on the loopback only, polled by the noderunner-link resource
 // of the local FiveM server. Each poll brings the players' state and takes the waiting commands back.
 public sealed class GameLinkHost : IDisposable
@@ -133,12 +168,22 @@ public sealed class GameLinkHost : IDisposable
             ["h"] = heading,
         });
 
-    // Has the server reload a resource (after an export into it).
-    public void Restart(string resource)
+    // Has the server reload a resource (after an export into it); its number finds what the server and the players said
+    // about this reload (RestartOf), 0 for an invalid name.
+    public int Restart(string resource)
     {
-        if (FiveMResource.IsValidName(resource))
-            Enqueue(new JsonObject { ["type"] = "restart", ["resource"] = resource });
+        if (!FiveMResource.IsValidName(resource))
+            return 0;
+        int id = Interlocked.Increment(ref _lastRestart);
+        _restarts[id] = new RestartReport(resource);
+        Enqueue(new JsonObject { ["type"] = "restart", ["resource"] = resource, ["id"] = id });
+        return id;
     }
+
+    public RestartReport? RestartOf(int id) => _restarts.TryGetValue(id, out var report) ? report : null;
+
+    private int _lastRestart;
+    private readonly ConcurrentDictionary<int, RestartReport> _restarts = new();
 
     // What the game must show instead of the server's objects (GameLinkPreview.Items); sent once per revision, and again
     // to a player who did not get it.
@@ -231,8 +276,13 @@ public sealed class GameLinkHost : IDisposable
                 (_sentRevision, _sentAt) = (_previewRevision, now);
             }
         }
+        ReadReports(body);
         while (commands.Count < 64 && _commands.TryDequeue(out var command))
+        {
             commands.Add(command);
+            if (command["type"]?.GetValue<string>() == "restart" && RestartOf((int?)command["id"] ?? 0) is { } restart)
+                restart.Taken = true;
+        }
         return ("200 OK", new JsonObject { ["v"] = GameLinkResource.Version, ["commands"] = commands }.ToJsonString());
     }
 
@@ -309,6 +359,37 @@ public sealed class GameLinkHost : IDisposable
         {
         }
         return players;
+    }
+
+    // {"restarts": [{"id", "state"}], "loaded": [{"id", "player", "ok"}]}: the server's state of a reloaded resource
+    // (FiveM's GetResourceState), and each player whose game started it again (ok) or not.
+    internal void ReadReports(string body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                return;
+            if (root.TryGetProperty("restarts", out var restarts) && restarts.ValueKind == JsonValueKind.Array)
+                foreach (var item in restarts.EnumerateArray())
+                    if (item.ValueKind == JsonValueKind.Object && RestartOf((int)Number(item, "id")) is { } report
+                        && item.TryGetProperty("state", out var state) && state.ValueKind == JsonValueKind.String)
+                    {
+                        report.Taken = true;
+                        report.ServerState = state.GetString();
+                    }
+            if (root.TryGetProperty("loaded", out var loaded) && loaded.ValueKind == JsonValueKind.Array)
+                foreach (var item in loaded.EnumerateArray())
+                    if (item.ValueKind == JsonValueKind.Object && RestartOf((int)Number(item, "id")) is { } report)
+                    {
+                        bool ok = item.TryGetProperty("ok", out var flag) && flag.ValueKind == JsonValueKind.True;
+                        report.Player((int)Number(item, "player"), ok);
+                    }
+        }
+        catch (JsonException)
+        {
+        }
     }
 
     private static float Number(JsonElement item, string name) =>

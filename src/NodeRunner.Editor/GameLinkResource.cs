@@ -10,7 +10,7 @@ public static class GameLinkResource
 {
     public const string ResourceName = "noderunner-link";
     public const string CategoryFolder = "[noderunner]";
-    public const int Version = 4;
+    public const int Version = 5;
 
     public const string ConfigFileName = "server.cfg";
     public const string ResourcesFolderName = "resources";
@@ -461,8 +461,27 @@ public static class GameLinkResource
             end
         end)
 
-        RegisterNetEvent('noderunner-link:reloaded', function(resource)
-            notify('~b~NodeRunner Studio~s~ : ' .. tostring(resource) .. ' rechargée / reloaded')
+        -- Last start of each resource on this client, to confirm a reload to the editor.
+        local startedAt = {}
+        AddEventHandler('onClientResourceStart', function(name)
+            startedAt[name] = GetGameTimer()
+        end)
+
+        RegisterNetEvent('noderunner-link:reloaded', function(resource, id)
+            local asked = GetGameTimer()
+            CreateThread(function()
+                -- The restart may reach this client just before or after the editor's message.
+                while not (startedAt[resource] and startedAt[resource] > asked - 10000) and GetGameTimer() - asked < 20000 do
+                    Wait(100)
+                end
+                local ok = startedAt[resource] ~= nil and startedAt[resource] > asked - 10000 and GetResourceState(resource) == 'started'
+                TriggerServerEvent('noderunner-link:loaded', id, ok)
+                if ok then
+                    notify('~b~NodeRunner Studio~s~ : ' .. tostring(resource) .. ' rechargée / reloaded')
+                else
+                    notify('~r~NodeRunner Studio~s~ : ' .. tostring(resource) .. ' pas démarrée / not started')
+                end
+            end)
         end)
 
         RegisterNetEvent('noderunner-link:teleport', function(c)
@@ -514,6 +533,32 @@ public static class GameLinkResource
             states[source] = nil
         end)
 
+        -- Reports for the editor, sent with the next poll: state of each reloaded resource, players that started it.
+        local restarts = {}
+        local loaded = {}
+
+        RegisterNetEvent('noderunner-link:loaded', function(id, ok)
+            local source = source
+            loaded[#loaded + 1] = { id = tonumber(id) or 0, player = source, ok = ok == true }
+        end)
+
+        local function restart(resource, id)
+            ExecuteCommand('refresh')
+            ExecuteCommand('ensure ' .. resource)
+            CreateThread(function()
+                local waited = 0
+                while GetResourceState(resource) == 'starting' and waited < 10000 do
+                    Wait(100)
+                    waited = waited + 100
+                end
+                local state = GetResourceState(resource)
+                restarts[#restarts + 1] = { id = id, state = state }
+                if state == 'started' then
+                    TriggerClientEvent('noderunner-link:reloaded', -1, resource, id)
+                end
+            end)
+        end
+
         CreateThread(function()
             while true do
                 local players = {}
@@ -521,11 +566,22 @@ public static class GameLinkResource
                     players[#players + 1] = state
                 end
                 local done = false
+                local sentRestarts, sentLoaded = restarts, loaded
+                restarts, loaded = {}, {}
                 PerformHttpRequest(url, function(status, body)
                     local ok = status == 200
                     if ok ~= connected then
                         connected = ok
                         TriggerClientEvent('noderunner-link:status', -1, ok)
+                    end
+                    if not ok then
+                        -- Not received: sent again with the next poll.
+                        for _, report in ipairs(sentRestarts) do
+                            restarts[#restarts + 1] = report
+                        end
+                        for _, report in ipairs(sentLoaded) do
+                            loaded[#loaded + 1] = report
+                        end
                     end
                     if ok and body then
                         local reply = json.decode(body)
@@ -533,9 +589,7 @@ public static class GameLinkResource
                             for _, command in ipairs(reply.commands) do
                                 if command.type == 'restart' and type(command.resource) == 'string'
                                     and command.resource:match('^[%w_%-]+$') then
-                                    ExecuteCommand('refresh')
-                                    ExecuteCommand('ensure ' .. command.resource)
-                                    TriggerClientEvent('noderunner-link:reloaded', -1, command.resource)
+                                    restart(command.resource, tonumber(command.id) or 0)
                                 end
                                 if allowed[command.type] then
                                     TriggerClientEvent('noderunner-link:' .. command.type, tonumber(command.player) or -1, command)
@@ -544,7 +598,8 @@ public static class GameLinkResource
                         end
                     end
                     done = true
-                end, 'POST', json.encode({ v = 2, players = players }), { ['Content-Type'] = 'application/json' })
+                end, 'POST', json.encode({ v = 2, players = players, restarts = sentRestarts, loaded = sentLoaded }),
+                    { ['Content-Type'] = 'application/json' })
                 local waited = 0
                 while not done and waited < 3000 do
                     Wait(20)

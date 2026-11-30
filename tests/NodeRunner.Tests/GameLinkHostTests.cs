@@ -130,6 +130,39 @@ public class GameLinkHostTests
     }
 
     [Fact]
+    public async Task A_reload_is_confirmed_only_by_its_own_answers()
+    {
+        using var host = new GameLinkHost();
+        Assert.True(host.Start(0));
+        int first = host.Restart("my_map");
+        int second = host.Restart("my_map");
+        Assert.NotEqual(first, second);
+        Assert.Equal(0, host.Restart("Not valid!"));
+
+        using var http = new HttpClient();
+        string url = $"http://127.0.0.1:{host.Port}{GameLinkHost.Route}";
+        var reply = await http.PostAsync(url, new StringContent("""{"players":[]}"""));
+        using (var json = JsonDocument.Parse(await reply.Content.ReadAsStringAsync()))
+        {
+            var commands = json.RootElement.GetProperty("commands").EnumerateArray().ToList();
+            Assert.Equal([first, second], commands.Select(c => c.GetProperty("id").GetInt32()));
+        }
+        Assert.True(host.RestartOf(first)!.Taken);
+        Assert.Null(host.RestartOf(first)!.ServerState);
+
+        // The second reload answers first; the first one's answer comes late and stays its own.
+        await http.PostAsync(url, new StringContent($$"""{"restarts":[{"id":{{second}},"state":"started"}],"loaded":[{"id":{{second}},"player":3,"ok":true}]}"""));
+        Assert.True(host.RestartOf(second)!.StartedOnServer);
+        Assert.Equal((1, 0), host.RestartOf(second)!.Players);
+        Assert.Null(host.RestartOf(first)!.ServerState);
+
+        await http.PostAsync(url, new StringContent($$"""{"restarts":[{"id":{{first}},"state":"stopped"}],"loaded":[]}"""));
+        Assert.False(host.RestartOf(first)!.StartedOnServer);
+        Assert.Equal("stopped", host.RestartOf(first)!.ServerState);
+        Assert.Equal((0, 0), host.RestartOf(first)!.Players);
+    }
+
+    [Fact]
     public void Commands_nobody_takes_do_not_pile_up()
     {
         using var host = new GameLinkHost();

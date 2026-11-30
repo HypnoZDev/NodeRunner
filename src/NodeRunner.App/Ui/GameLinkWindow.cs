@@ -85,6 +85,7 @@ internal sealed class GameLinkWindow(AppState state)
         var world = state.World;
         _sendStamp = state.CurrentExportStamp;
         _sendTarget = (server, folder, name);
+        _delivery = null;
         _sendText = L($"{Icons.LoaderCircle}  Envoi de « {name} » au serveur...");
         _sendFailed = false;
         _sending = Task.Run(() => World.ExportChecker.Run(input, world));
@@ -108,9 +109,10 @@ internal sealed class GameLinkWindow(AppState state)
             Report(L($"Échec de la vérification avant l'envoi : {sending.Exception?.GetBaseException().Message}"), failed: true);
             return;
         }
-        if (!_export.ExportForLink(target.Folder, sending.Result, _sendStamp, out string text))
+        var outcome = _export.ExportForLink(target.Folder, sending.Result, _sendStamp);
+        if (!outcome.Success)
         {
-            Report(text, failed: true);
+            Report(outcome.Text, failed: true);
             return;
         }
         try
@@ -122,17 +124,126 @@ internal sealed class GameLinkWindow(AppState state)
             Report(L($"Exporté, mais server.cfg n'a pas pu être modifié : {e.Message}"), failed: true);
             return;
         }
-        state.Link.Restart(target.Name);
         // The server now streams what NodeRunner shows: nothing left to preview.
         _preview.Reset();
         _previewDirty = true;
-        Report(L($"{Icons.Check}  « {target.Name} » envoyée au serveur et rechargée en jeu."), failed: false);
+        _sendText = null;
+        _delivery = new Delivery(target.Name, state.Link.Restart(target.Name), outcome.Scan?.Issues.Count, outcome.ReportPath);
     }
 
     private void Report(string text, bool failed)
     {
+        _delivery = null;
         (_sendText, _sendFailed) = (text, failed);
         state.Notify(text, warning: failed);
+    }
+
+    // The last send, followed step by step: files written, resource checked (issues found, null: not checked), started
+    // on the server, started in the game. Restart = the number of the reload, which only its own answers can confirm.
+    private sealed record Delivery(string Name, int Restart, int? Issues, string? Report)
+    {
+        public bool Announced { get; set; }
+    }
+
+    private Delivery? _delivery;
+
+    private enum StepState { Done, Warning, Failed, Waiting, Skipped }
+
+    private static readonly TimeSpan ServerAnswer = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan GameAnswer = TimeSpan.FromSeconds(45);
+
+    private List<(StepState State, string Text)> DeliverySteps(Delivery delivery)
+    {
+        var steps = new List<(StepState, string)> { (StepState.Done, L("Fichiers écrits dans la ressource du serveur")) };
+        steps.Add(delivery.Issues switch
+        {
+            null => (StepState.Warning, L("Ressource pas vérifiée (le catalogue du jeu n'était pas prêt)")),
+            0 => (StepState.Done, L("Ressource vérifiée : aucun problème")),
+            int issues => (StepState.Warning, L($"Ressource vérifiée : {issues} problème(s), voir le rapport")),
+        });
+
+        var report = state.Link.RestartOf(delivery.Restart);
+        var waited = report is null ? TimeSpan.Zero : DateTime.UtcNow - report.SentAt;
+        if (report is null || report.ServerState is null)
+        {
+            steps.Add(!state.Link.IsConnected
+                ? (StepState.Waiting, L("Serveur pas connecté : la ressource sera rechargée quand il le sera"))
+                : waited > ServerAnswer
+                    ? (StepState.Failed, L("Pas de réponse du serveur : redémarre-le pour mettre à jour la ressource noderunner-link, puis renvoie"))
+                    : (StepState.Waiting, L("Démarrage sur le serveur...")));
+            steps.Add((StepState.Skipped, L("Chargée dans le jeu")));
+            return steps;
+        }
+        if (!report.StartedOnServer)
+        {
+            steps.Add((StepState.Failed, L($"Ne démarre pas sur le serveur (état : {report.ServerState}) : regarde la console du serveur")));
+            steps.Add((StepState.Skipped, L("Chargée dans le jeu")));
+            return steps;
+        }
+        steps.Add((StepState.Done, L("Démarrée sur le serveur")));
+        var (started, failed) = report.Players;
+        if (failed > 0)
+            steps.Add((StepState.Failed, L($"Pas démarrée dans le jeu de {failed} joueur(s) : regarde la console F8 du jeu")));
+        else if (started > 0)
+            steps.Add((StepState.Done, L($"Chargée dans le jeu ({started} joueur(s))")));
+        else if (state.Link.Players.Count == 0)
+            steps.Add((StepState.Warning, L("Personne en jeu : rejoins ton serveur pour voir le résultat")));
+        else if (waited > GameAnswer)
+            steps.Add((StepState.Failed, L("Pas de confirmation du jeu")));
+        else
+            steps.Add((StepState.Waiting, L("Chargement dans le jeu...")));
+        return steps;
+    }
+
+    // The send's result in a notice, once it is known for sure (or known to have failed).
+    private void AnnounceDelivery()
+    {
+        if (_delivery is not { Announced: false } delivery)
+            return;
+        var steps = DeliverySteps(delivery);
+        var (last, text) = steps[^1];
+        if (steps.Any(s => s.State == StepState.Failed))
+            state.Notify(L($"« {delivery.Name} » : {steps.First(s => s.State == StepState.Failed).Text}"), warning: true);
+        else if (last == StepState.Done)
+            state.Notify(L($"{Icons.Check}  « {delivery.Name} » envoyée au serveur et chargée en jeu."));
+        else if (last == StepState.Warning)
+            state.Notify(L($"« {delivery.Name} » démarrée sur le serveur. {text}."));
+        else
+            return;
+        delivery.Announced = true;
+    }
+
+    private void DrawDelivery(Delivery delivery)
+    {
+        ImGui.TextUnformatted(L($"Envoi de « {delivery.Name} »"));
+        foreach (var (step, text) in DeliverySteps(delivery))
+        {
+            var (icon, color) = step switch
+            {
+                StepState.Done => (Icons.Check, UiTheme.Success),
+                StepState.Warning => (Icons.TriangleAlert, UiTheme.Warning),
+                StepState.Failed => (Icons.X, UiTheme.Error),
+                StepState.Waiting => (Icons.LoaderCircle, UiTheme.TextMuted),
+                _ => ("-", UiTheme.TextMuted),
+            };
+            ImGui.TextColored(color, $"{icon}  {text}");
+        }
+        if (delivery.Issues > 0 && delivery.Report is { } path && File.Exists(path))
+        {
+            if (Widgets.Button(L($"{Icons.File}  Ouvrir le rapport")))
+                OpenFile(path);
+        }
+    }
+
+    private static void OpenFile(string path)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+        }
     }
 
     public void Open()
@@ -206,6 +317,7 @@ internal sealed class GameLinkWindow(AppState state)
         Follow();
         UpdatePreview();
         FinishSend();
+        AnnounceDelivery();
         if (!_open)
             return;
         if (_search is { IsCompleted: true })
@@ -479,7 +591,12 @@ internal sealed class GameLinkWindow(AppState state)
             state.Settings.GameLinkSendOnSave = onSave;
             state.SaveSettings();
         }
-        if (_sendText is not null)
+        if (_delivery is { } delivery && _sending is null)
+        {
+            ImGui.Spacing();
+            DrawDelivery(delivery);
+        }
+        else if (_sendText is not null)
         {
             if (_sendFailed)
                 ImGui.TextColored(UiTheme.Error, _sendText);

@@ -816,17 +816,15 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
     // occluder files unticked here stay out). Text: what was exported, or why it failed.
     // Stamp: CurrentExportStamp when the check started; another one now means the check is out of date (false, nothing
     // written).
-    public bool ExportForLink(string target, ExportChecker.Result check, AppState.ExportStamp stamp, out string text)
+    public ProjectExport.Outcome ExportForLink(string target, ExportChecker.Result check, AppState.ExportStamp stamp)
     {
         if (stamp != state.CurrentExportStamp)
         {
-            text = L("le projet a changé pendant la vérification");
-            return false;
+            string changed = L("le projet a changé pendant la vérification");
+            return new ProjectExport.Outcome(false, changed, null, changed, Refused: true);
         }
-        var outcome = ProjectExport.Run(state, new ProjectExport.Request(target, Path.GetFileName(Path.TrimEndingDirectorySeparator(target)),
+        return ProjectExport.Run(state, new ProjectExport.Request(target, Path.GetFileName(Path.TrimEndingDirectorySeparator(target)),
             Solo: false, check, CheckIsCurrent: true, _excludedCollisions, _excludedOccluders));
-        text = outcome.Text;
-        return outcome.Success;
     }
 
     private bool Export(string target, out string summary)
