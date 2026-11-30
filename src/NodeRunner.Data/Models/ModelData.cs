@@ -150,6 +150,16 @@ public sealed class ModelMesh
 
     public Vector2[]? TintTexCoords { get; init; }
 
+    // The tint texture is laid over the colour as dirt, by its alpha (Red Dead Redemption's layered shaders), instead
+    // of multiplying it.
+    public bool TintOverlay { get; init; }
+
+    // Shade of the whole object (its ambient occlusion, green channel), read with OcclusionTexCoords: darkens the light
+    // of the surroundings, the sun's a little.
+    public string? OcclusionTextureName { get; init; }
+
+    public Vector2[]? OcclusionTexCoords { get; init; }
+
     // Tint palette of the _tnt shaders (TintPaletteSampler): the colour texture is multiplied by the palette's column
     // given by the vertex colour's blue (first row).
     public string? PaletteTextureName { get; init; }
@@ -159,13 +169,15 @@ public sealed class ModelMesh
     // A tint palette always comes last.
     public IReadOnlyList<string?> TextureNames => Terrain is not null
         ? HasPalette ? [DiffuseTextureName, .. Terrain.TextureNames, PaletteTextureName] : [DiffuseTextureName, .. Terrain.TextureNames]
+        : OcclusionTextureName is not null ? [DiffuseTextureName, TintTextureName, OcclusionTextureName]
         : TintTextureName is not null ? [DiffuseTextureName, TintTextureName]
         : IsCharacter ? [DiffuseTextureName, NormalTextureName, SpecularTextureName]
         : HasPalette ? [DiffuseTextureName, PaletteTextureName]
         : [DiffuseTextureName];
 
     // TextureNames, plus the relief and shine textures of every other mesh that has them (buildings, vehicles, props).
-    public IReadOnlyList<string?> TextureNamesWithSurface => Terrain is null && TintTextureName is null && !IsCharacter
+    public IReadOnlyList<string?> TextureNamesWithSurface => Terrain is null && TintTextureName is null && OcclusionTextureName is null
+        && !IsCharacter
         && (NormalTextureName is not null || SpecularTextureName is not null)
         ? HasPalette ? [DiffuseTextureName, NormalTextureName, SpecularTextureName, PaletteTextureName]
             : [DiffuseTextureName, NormalTextureName, SpecularTextureName]

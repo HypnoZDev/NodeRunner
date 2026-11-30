@@ -259,6 +259,13 @@ public static class RdrDrawables
         var normals = new Vector3[vertexCount];
         var texCoords = new Vector2[vertexCount];
         var colors = new Vector4[vertexCount];
+        // Buildings: the dirt laid over the colour ("<place>_dr_*", the second texture, with the second coordinates) and
+        // the shade of the whole building ("<place>_ao_*", with the next coordinates).
+        string? dirt = layers is null && layout.HasTexCoord(1) ? Dirt(shader) : null;
+        int occlusionSet = dirt is null ? 1 : 2;
+        string? occlusion = layers is null && layout.HasTexCoord(occlusionSet) ? Occlusion(shader) : null;
+        var dirtCoords = dirt is null ? null : new Vector2[vertexCount];
+        var occlusionCoords = occlusion is null ? null : new Vector2[vertexCount];
         var maskCoords = layers is null ? null : new Vector2[vertexCount];
         var weights = layers is null ? null : new Vector4[vertexCount];
         var span = res.Data.AsSpan(vertices, vertexCount * stride);
@@ -273,6 +280,10 @@ public static class RdrDrawables
                 : normal);
             texCoords[v] = second ? layout.TexCoord(vertex, 1) * SecondSetScale : layout.TexCoord(vertex);
             colors[v] = layout.Color(vertex);
+            if (dirtCoords is not null)
+                dirtCoords[v] = layout.TexCoord(vertex, 1);
+            if (occlusionCoords is not null)
+                occlusionCoords[v] = layout.TexCoord(vertex, occlusionSet);
             if (layers is not null)
             {
                 maskCoords![v] = layout.TexCoord(vertex) * layers.MaskScale + layers.MaskOffset;
@@ -312,6 +323,11 @@ public static class RdrDrawables
                 MaskTexCoords = maskCoords!,
                 DetailScale = layers.DetailScale,
             },
+            TintTextureName = dirt,
+            TintTexCoords = dirtCoords,
+            TintOverlay = dirt is not null,
+            OcclusionTextureName = occlusion,
+            OcclusionTexCoords = occlusionCoords,
             ShaderHash = name is null ? 0 : Joaat.Hash(name),
             BlendMode = BlendModeOf(name),
             // The vertex colour tints the texture (white on most meshes: a building's paint, a roof's colour, the
@@ -323,6 +339,16 @@ public static class RdrDrawables
     }
 
     private const float SecondSetScale = 32f;
+
+    // The dirt layer of the layered shaders ("rdr2_layer_2/3_*"): their second texture, named "<place>_dr_*".
+    private static string? Dirt(Shader? shader) =>
+        shader?.Name?.StartsWith("rdr2_layer_", StringComparison.Ordinal) == true && shader.Textures.Count > 1
+        && shader.Textures[1].Contains("_dr_", StringComparison.Ordinal) ? shader.Textures[1] : null;
+
+    // The shade of a whole building of the "*_ambocc" shaders: their last texture, named "<place>_ao_*".
+    private static string? Occlusion(Shader? shader) =>
+        shader?.Name?.Contains("ambocc", StringComparison.Ordinal) == true && shader.Textures.Count > 1
+        && shader.Textures[^1].Contains("_ao_", StringComparison.Ordinal) ? shader.Textures[^1] : null;
 
     // The detailed ground (level 0 of terrainlodres.rpf): six layers ("<area>_0N_dst_x", their relief "_dst_nn*" left
     // out) weighed by two masks ("cm1_*": layers 1 to 3 in red, green, blue; "cm2_*": 4 to 6), and, where the ground

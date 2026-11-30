@@ -105,7 +105,7 @@ PS_INPUT VS(VS_INPUT input)
     output.maskUv = input.maskUv;
     // Terrain.w = 2: tint palette (_tnt shaders), the column picked by the vertex colour's blue. Read per vertex: the
     // columns between two vertices may hold unrelated colours.
-    output.palette = Terrain.w > 1.5f ? Palette.Load(int3(min(input.color.b * 255.0f + 0.5f, 255.0f), 0, 0)).rgb : 1.0f;
+    output.palette = abs(Terrain.w - 2.0f) < 0.5f ? Palette.Load(int3(min(input.color.b * 255.0f + 0.5f, 255.0f), 0, 0)).rgb : 1.0f;
     return output;
 }
 
@@ -192,6 +192,7 @@ float3 FogTowards(float3 world)
 static float3 ShadedNormal = float3(0.0f, 0.0f, 1.0f);
 static float AmbientShare = 1.0f;
 static float3 SurfaceColor = 0.0f; // Its colour without the light (lit by NightLights).
+static float Occlusion = 1.0f;     // Shade of the whole object (its occlusion texture), 1 if none.
 static float WetMirror = 1.0f;     // How much a wet surface mirrors the sky (little for leaves and grass).
 static float WetReflect = 0.0f;    // How much it mirrors what is around (the reflections drawn over it, SceneImage).
 
@@ -324,7 +325,9 @@ float4 Shade(PS_INPUT input, float4 color)
         color.rgb = ToLinear(color.rgb);
     color.rgb = lerp(color.rgb, Output.x > 0.5f ? float3(0.72f, 0.75f, 0.8f) : float3(0.88f, 0.9f, 0.93f), snow);
     float sky = 0.5f + 0.5f * n.z;
-    float3 ambient = lerp(GroundAmbient.rgb, SkyAmbient.rgb, sky);
+    float3 ambient = lerp(GroundAmbient.rgb, SkyAmbient.rgb, sky) * (0.1f + 0.9f * Occlusion);
+    float direct = 0.9f + 0.1f * Occlusion;
+    sun *= direct * direct;
     if (Emission.y > 0.5f)
     {
         // About 0.5 in the open: doubled, so only nooks and the ground under objects get darker. The sun is
@@ -421,10 +424,23 @@ float4 Shade(PS_INPUT input)
     float4 color = ColorTexture.Sample(ColorSampler, input.uv);
     if (Terrain.z > 0.5f)
         color.rgb *= input.color.rgb;
-    if (Terrain.w > 1.5f)
+    if (abs(Terrain.w - 2.0f) < 0.5f)
         color.rgb *= input.palette;
+    else if (Terrain.w > 2.5f)
+    {
+        // Dirt laid over the colour (overlay blend, as the game's layered shaders), as much as its alpha says.
+        float4 dirt = Layer1.Sample(ColorSampler, input.maskUv);
+        float3 over = dirt.rgb < 0.5f ? 2.0f * dirt.rgb * color.rgb : 1.0f - 2.0f * (1.0f - dirt.rgb) * (1.0f - color.rgb);
+        color.rgb = lerp(color.rgb, over, saturate(dirt.a));
+    }
     else if (Terrain.w > 0.5f)
         color.rgb *= Layer1.Sample(ColorSampler, input.maskUv).rgb;
+    if (Terrain.x > 0.5f)
+    {
+        // Coordinates kept in two bytes each (ModelRenderer.Split).
+        float shade = Layer2.Sample(ColorSampler, input.weights.xz + input.weights.yw / 255.0f).g;
+        Occlusion = shade * shade;
+    }
     return Shade(input, color);
 }
 
@@ -480,7 +496,7 @@ float4 PSTerrain(PS_INPUT input) : SV_Target
     // Terrain.z: each layer laid over the previous ones by its own weight (x, y, z), as GTA IV does.
     float4 color = Terrain.z > 0.5f ? lerp(lerp(lerp(c0, c1, w.x), c2, w.y), c3, w.z)
         : lerp(lerp(c0, c1, w.b), lerp(c2, c3, w.b), w.g);
-    if (Terrain.w > 1.5f)
+    if (abs(Terrain.w - 2.0f) < 0.5f)
         color.rgb *= input.palette;
     return float4(Shade(input, color).rgb, 1.0f);
 }
@@ -618,6 +634,15 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
         public Vector4 Splits;
         public Vector4 Texels;
         public Vector4 Forward;
+    }
+
+    // Coordinates from 0 to 1 in the four bytes of the second vertex colour: each in two bytes (high, then low).
+    private static Vector4 Split(Vector2 uv)
+    {
+        var scaled = Vector2.Clamp(uv, Vector2.Zero, Vector2.One) * 255f;
+        var high = new Vector2(MathF.Floor(scaled.X), MathF.Floor(scaled.Y));
+        var low = Vector2.Clamp(uv * 255f - high, Vector2.Zero, Vector2.One);
+        return new Vector4(high.X / 255f, low.X, high.Y / 255f, low.Y);
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -951,11 +976,13 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
             ranges.Add(new PreparedModel.Range(m, x, mesh.Indices.Length, v, mesh.BlendMode, mesh.Emission, terrain is not null,
                 terrain?.Mode ?? TerrainBlendMode.VertexOnly, mesh.VertexColored, VehiclePaints.SlotOf(mesh.DiffuseColor),
                 terrain is null && mesh.TintTextureName is not null, mesh.ClassicPrelit ? 2 : mesh.BakedLighting ? 1 : 0, mesh.DarkeningDecal, mesh.IsCharacter,
-                new Vector2(mesh.SpecularIntensity, mesh.SpecularFalloff), mesh.HasPalette, terrain?.DetailScale ?? 1f));
+                new Vector2(mesh.SpecularIntensity, mesh.SpecularFalloff), mesh.HasPalette, terrain?.DetailScale ?? 1f,
+                terrain is null && mesh.TintOverlay, terrain is null && mesh.OcclusionTextureName is not null));
             for (int i = 0; i < mesh.Positions.Length; i++)
             {
                 vertices[v++] = new ModelVertex(mesh.Positions[i], mesh.Normals[i], mesh.TexCoords[i], mesh.Colors[i],
-                    terrain?.Weights[i] ?? (mesh.ClassicPrelit ? mesh.NightColors?[i] ?? mesh.Colors[i] : Vector4.Zero),
+                    terrain?.Weights[i] ?? (mesh.ClassicPrelit ? mesh.NightColors?[i] ?? mesh.Colors[i]
+                        : mesh.OcclusionTexCoords is { } occlusion ? Split(occlusion[i]) : Vector4.Zero),
                     terrain?.MaskTexCoords[i] ?? mesh.TintTexCoords?[i] ?? Vector2.Zero);
             }
             mesh.Indices.CopyTo(indices, x);
@@ -1065,14 +1092,15 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
                 textures = textures[..Math.Max(textures.Length - 1, 0)];
             var texture = textures.Length > 0 ? textures[0] : null;
             // Relief and shine textures: characters always, other meshes when loaded with them (TextureNamesWithSurface).
-            bool surface = !r.Terrain && !r.Tinted;
+            bool surface = !r.Terrain && !r.Tinted && !r.Occluded;
             GpuTexture?[]? layers = r.Terrain
                 ? textures.Skip(1).Concat(new GpuTexture?[8]).Take(r.TerrainMode == TerrainBlendMode.SixLayers ? 8 : 4).ToArray()
                 : null;
             parts[i] = new GpuModel.Part(r.FirstIndex, r.IndexCount, r.BaseVertex, texture, r.BlendMode, r.Emission, layers,
                 r.TerrainMode, r.VertexColored, r.PaintSlot, r.Mesh, r.Tinted && textures.Length > 1 ? textures[1] : null, r.BakedLighting,
                 r.DarkeningDecal, r.Character, surface && textures.Length > 1 ? textures[1] : null,
-                surface && textures.Length > 2 ? textures[2] : null, r.Shine, palette, r.DetailScale);
+                surface && textures.Length > 2 ? textures[2] : null, r.Shine, palette, r.DetailScale,
+                r.Occluded && textures.Length > 2 ? textures[2] : null, r.TintOverlay);
         }
         return new GpuModel(prepared.TakeVertexBuffer(), prepared.TakeIndexBuffer(), parts, prepared.TriangleCount, prepared.ByteSize)
         {
@@ -1290,9 +1318,12 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
             else
             {
                 SetMesh(emission, part.BakedLighting, part.DarkeningDecal, part.Character,
-                    new Vector4(0f, 0f, part.VertexColored ? 1f : 0f, part.TintTexture is not null ? 1f : part.Palette is not null ? 2f : 0f));
+                    new Vector4(part.Occlusion is not null ? 1f : 0f, 0f, part.VertexColored ? 1f : 0f,
+                        part.TintTexture is not null ? part.TintOverlay ? 3f : 1f : part.Palette is not null ? 2f : 0f));
                 if (part.TintTexture is not null)
                     _context.PSSetShaderResource(1, part.TintTexture.View);
+                if (part.Occlusion is not null)
+                    _context.PSSetShaderResource(2, part.Occlusion.View);
             }
             if (part.Palette is not null)
                 _context.VSSetShaderResource(8, part.Palette.View);
@@ -1513,7 +1544,8 @@ public sealed class GpuModel : IDisposable
     internal readonly record struct Part(int FirstIndex, int IndexCount, int BaseVertex, GpuTexture? Texture, MeshBlendMode BlendMode,
         MeshEmission Emission, GpuTexture?[]? Layers, TerrainBlendMode TerrainMode, bool VertexColored, VehiclePaintSlot PaintSlot,
         int Mesh, GpuTexture? TintTexture, int BakedLighting, bool DarkeningDecal, bool Character, GpuTexture? NormalTexture = null,
-        GpuTexture? SpecularTexture = null, Vector2 Shine = default, GpuTexture? Palette = null, float DetailScale = 1f);
+        GpuTexture? SpecularTexture = null, Vector2 Shine = default, GpuTexture? Palette = null, float DetailScale = 1f,
+        GpuTexture? Occlusion = null, bool TintOverlay = false);
 
     internal GpuModel(ID3D11Buffer vertexBuffer, ID3D11Buffer indexBuffer, Part[] parts, int triangleCount, long byteSize)
     {
@@ -1576,7 +1608,8 @@ public sealed class PreparedModel : IDisposable
 {
     internal readonly record struct Range(int Mesh, int FirstIndex, int IndexCount, int BaseVertex, MeshBlendMode BlendMode,
         MeshEmission Emission, bool Terrain, TerrainBlendMode TerrainMode, bool VertexColored, VehiclePaintSlot PaintSlot, bool Tinted,
-        int BakedLighting, bool DarkeningDecal, bool Character, Vector2 Shine, bool Palette = false, float DetailScale = 1f);
+        int BakedLighting, bool DarkeningDecal, bool Character, Vector2 Shine, bool Palette = false, float DetailScale = 1f,
+        bool TintOverlay = false, bool Occluded = false);
 
     private ID3D11Buffer? _vertexBuffer;
     private ID3D11Buffer? _indexBuffer;
