@@ -121,6 +121,8 @@ internal sealed partial class PropertiesPanel(AppState state, Action<uint> showM
                 DrawPlacement(entity, library, names);
             if (!Simple && Widgets.Section(L("Fichiers"), "files"))
                 DrawFiles(entity, library, names);
+            if (Widgets.Section(DependenciesTitle(entity, library), "dependencies", defaultOpen: false))
+                DrawDependencies(entity, library, names);
             if (state.OpeningTool is { } openingTool && openingTool.Building != entity)
                 state.OpeningTool = null;
             if (!entity.IsInterior && entity.Interior is null && !Doors.IsDoor(names.TryGet(entity.ArchetypeHash))

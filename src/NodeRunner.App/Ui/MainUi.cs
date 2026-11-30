@@ -43,6 +43,7 @@ internal sealed class MainUi
         _propertiesPanel.WorkshopContent = _viewerPanel.DrawWorkshopProperties;
         _scenePanel.WorkshopContent = _viewerPanel.DrawWorkshopParts;
         _propertiesPanel.PedContent = _pedStudio.DrawProperties;
+        _propertiesPanel.AddFiles = () => AddFilesRequested = true;
         _scenePanel.PedContent = _pedStudio.DrawList;
         _scenePanel.CutsceneContent = _cutscenePanel.DrawList;
         _recordingPanel = new RecordingPanel(state);
