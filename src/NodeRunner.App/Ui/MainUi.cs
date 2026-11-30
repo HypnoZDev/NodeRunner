@@ -95,7 +95,8 @@ internal sealed class MainUi
         _deleteWindow = new DeleteWindow(state);
         _interiorWindow = new InteriorWindow(state);
         _imagePropWindow = new ImagePropWindow(state);
-        _settingsWindow = new SettingsWindow(state, () => BrowseGameFolderRequested = true, () => ChooseProjectsFolderRequested = true);
+        _settingsWindow = new SettingsWindow(state, () => BrowseGameFolderRequested = true, game => BrowseOwnedGameRequested = game,
+            () => ChooseProjectsFolderRequested = true);
         _shortcutsWindow.OpenSettings = _settingsWindow.OpenKeys;
         _playOverlay = new PlayOverlay(state);
     }
@@ -313,6 +314,9 @@ internal sealed class MainUi
     private readonly PlayOverlay _playOverlay;
 
     public bool BrowseGameFolderRequested { get; set; }
+
+    // Folder of another game to pick by hand (Settings > Folders).
+    public Configuration.OwnedGame? BrowseOwnedGameRequested { get; set; }
 
     public bool ExitRequested { get; set; }
 

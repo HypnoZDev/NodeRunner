@@ -103,6 +103,11 @@ internal sealed unsafe partial class MainForm
             _ui.BrowseGameFolderRequested = false;
             BrowseForGameFolder();
         }
+        if (_ui.BrowseOwnedGameRequested is { } owned)
+        {
+            _ui.BrowseOwnedGameRequested = null;
+            OwnedGamesForm.Browse(this, _state, owned);
+        }
     }
 
     // Saves the modified map files into the project.

@@ -35,6 +35,9 @@ public sealed class AppSettings
     // Red Dead Redemption folder chosen by hand (otherwise found automatically); its camera is kept with the trilogy's.
     public string? RdrFolder { get; set; }
 
+    // Games the user owns: only these are looked for and offered. null = never asked (every game is looked for).
+    public HashSet<OwnedGame>? OwnedGames { get; set; }
+
     // Camera bookmarks of each game, slots 1 to 9 (Ctrl+Shift+digit saves, Ctrl+digit goes back).
     public Dictionary<GameKind, Dictionary<int, CameraSettings>> CameraBookmarks { get; set; } = new();
 

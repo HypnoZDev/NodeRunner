@@ -27,10 +27,30 @@ public static class GameKinds
         _ => null,
     };
 
+    public static OwnedGame Owned(this GameKind game) => game switch
+    {
+        GameKind.Gta5 => OwnedGame.Gta5,
+        GameKind.Gta4 => OwnedGame.Gta4,
+        GameKind.RedDead => OwnedGame.RedDead,
+        _ => OwnedGame.Trilogy,
+    };
+
     public static GameKind Kind(this NodeRunner.Data.Installation.ClassicGame game) => game switch
     {
         NodeRunner.Data.Installation.ClassicGame.Gta3 => GameKind.Gta3,
         NodeRunner.Data.Installation.ClassicGame.ViceCity => GameKind.ViceCity,
         _ => GameKind.SanAndreas,
     };
+}
+
+// A game the user says they own, as listed on the first start-up and in Settings > Folders (the trilogy is one entry).
+public enum OwnedGame
+{
+    Gta5,
+
+    Gta4,
+
+    Trilogy,
+
+    RedDead,
 }

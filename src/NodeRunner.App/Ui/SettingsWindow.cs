@@ -8,7 +8,7 @@ namespace NodeRunner.App.Ui;
 
 // "Display settings" window: quality presets for smaller PCs (view distance, fog, texture filtering, shadows), sky
 // and time of day, VSync, interface size.
-internal sealed class SettingsWindow(AppState state, Action browseGameFolder, Action chooseProjectsFolder)
+internal sealed class SettingsWindow(AppState state, Action browseGameFolder, Action<OwnedGame> browseOtherGame, Action chooseProjectsFolder)
 {
     public const string Title = $"{Icons.Settings}  Paramètres d'affichage###Settings";
 
@@ -91,6 +91,55 @@ internal sealed class SettingsWindow(AppState state, Action browseGameFolder, Ac
         ImGui.PopFont();
         ImGui.Dummy(new Vector2(0, 4));
         return true;
+    }
+
+    // One line per game: owned or not, its folder, a folder picked by hand, or looked for again.
+    private void DrawGameFolders()
+    {
+        foreach (var game in Enum.GetValues<OwnedGame>())
+        {
+            string id = game.ToString();
+            Widgets.Property(OwnedGamesForm.GameName(game), game == OwnedGame.Gta5
+                ? L("Installation du jeu lue par NodeRunner (rien n'y est jamais écrit). Détection automatique = Steam, Epic ou Rockstar Games Launcher.")
+                : L("Installation du jeu lue par NodeRunner (rien n'y est jamais écrit). Décoché : le jeu n'est ni cherché ni proposé."));
+            bool owned = state.Owns(game);
+            bool open = state.ActiveGame.Owned() == game && state.FolderOf(game) is not null;
+            ImGui.BeginDisabled(open);
+            if (ImGui.Checkbox(L("Je possède ce jeu") + "##owned_" + id, ref owned))
+                state.SetOwned(game, owned);
+            ImGui.EndDisabled();
+            if (open && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip(L("C'est le jeu ouvert."));
+            if (!owned)
+                continue;
+            if (state.FolderOf(game) is { } folder)
+            {
+                ImGui.TextUnformatted(Widgets.Fit(folder, FolderTextWidth));
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip(game == OwnedGame.Gta5 && state.Game is { } install ? L($"{folder}\nTrouvé via : {install.Source}") : folder);
+            }
+            else
+            {
+                ImGui.TextColored(UiTheme.Warning, L("Introuvable"));
+            }
+            if (Widgets.Button($"{Icons.FolderOpen}  {L("Choisir...")}##folder_{id}"))
+            {
+                if (game == OwnedGame.Gta5)
+                    browseGameFolder();
+                else
+                    browseOtherGame(game);
+            }
+            ImGui.SameLine();
+            if (Widgets.Button(L("Détection automatique") + "##folder_" + id, L("Oublie le dossier choisi à la main et cherche le jeu dans Steam, Epic et Rockstar Games Launcher.")))
+            {
+                if (game == OwnedGame.Gta5)
+                    state.RedetectGame(clearManualChoice: true);
+                else
+                    state.ForgetGameFolder(game);
+            }
+            if (game != OwnedGame.Gta5 && state.ActiveGame.Owned() != game)
+                ImGui.TextColored(UiTheme.TextFaint, L("S'ouvre par Fichier > Changer de jeu."));
+        }
     }
 
     private void DrawContent()
@@ -571,22 +620,7 @@ internal sealed class SettingsWindow(AppState state, Action browseGameFolder, Ac
         {
             if (Widgets.BeginProperties("##folders_grid", 0.42f))
             {
-                Widgets.Property(L("Dossier de GTA V"), L("Installation du jeu lue par NodeRunner (rien n'y est jamais écrit). Détection automatique = Steam, Epic ou Rockstar Games Launcher."));
-                if (state.Game is { } game)
-                {
-                    ImGui.TextUnformatted(Widgets.Fit(game.FolderPath, FolderTextWidth));
-                    if (ImGui.IsItemHovered())
-                        ImGui.SetTooltip(L($"{game.FolderPath}\nTrouvé via : {game.Source}"));
-                }
-                else
-                {
-                    ImGui.TextColored(UiTheme.Warning, L("Introuvable"));
-                }
-                if (Widgets.Button(L($"{Icons.FolderOpen}  Choisir...##game_folder")))
-                    browseGameFolder();
-                ImGui.SameLine();
-                if (Widgets.Button(L("Détection automatique##game_folder"), L("Oublie le dossier choisi à la main et cherche le jeu dans Steam, Epic et Rockstar Games Launcher.")))
-                    state.RedetectGame(clearManualChoice: true);
+                DrawGameFolders();
 
                 Widgets.Property(L("Dossier des projets"), L("Dossier où sont créés les nouveaux projets (chacun dans son sous-dossier). Les projets déjà créés ne bougent pas."));
                 string projects = state.ProjectsFolder;

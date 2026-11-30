@@ -1208,9 +1208,10 @@ internal sealed partial class AppState
             SaveSettings();
         }
 
-        var found = GameInstallLocator.CreateDefault().FindAll();
+        // Games the user does not own are not even looked for.
+        var found = Owns(OwnedGame.Gta5) ? GameInstallLocator.CreateDefault().FindAll() : [];
 
-        var manual = GameFolderValidator.TryCreate(Settings.GameFolder, L("Choix manuel"));
+        var manual = Owns(OwnedGame.Gta5) ? GameFolderValidator.TryCreate(Settings.GameFolder, L("Choix manuel")) : null;
         Game = manual
                ?? found.FirstOrDefault(i => i.Edition == GameEdition.Legacy)
                ?? found.FirstOrDefault();
@@ -1219,9 +1220,91 @@ internal sealed partial class AppState
             .Where(i => Game is null || !string.Equals(i.FolderPath, Game.FolderPath, StringComparison.OrdinalIgnoreCase))
             .ToList();
 
-        Gta4Folder = Gta4InstallLocator.Resolve(Settings.Gta4Folder) ?? Gta4InstallLocator.Find();
-        RdrFolder = RdrInstallLocator.Resolve(Settings.RdrFolder) ?? RdrInstallLocator.Find();
-        RedetectClassicGames();
+        Gta4Folder = Owns(OwnedGame.Gta4) ? Gta4InstallLocator.Resolve(Settings.Gta4Folder) ?? Gta4InstallLocator.Find() : null;
+        RdrFolder = Owns(OwnedGame.RedDead) ? RdrInstallLocator.Resolve(Settings.RdrFolder) ?? RdrInstallLocator.Find() : null;
+        if (Owns(OwnedGame.Trilogy))
+            RedetectClassicGames();
+        else
+            ClassicFolders = new Dictionary<ClassicGame, string>();
+    }
+
+    // True while the user has not said which games they own.
+    public bool Owns(OwnedGame game) => Settings.OwnedGames is null || Settings.OwnedGames.Contains(game);
+
+    // Folder used for the game, null when it is not owned or not found.
+    public string? FolderOf(OwnedGame game) => game switch
+    {
+        OwnedGame.Gta5 => Game?.FolderPath,
+        OwnedGame.Gta4 => Gta4Folder,
+        OwnedGame.Trilogy => ClassicFolders.Count == 0 ? null
+            : ClassicFolders.Count == 1 ? ClassicFolders.Values.First() : Settings.ClassicFolder ?? ClassicFolders.Values.First(),
+        _ => RdrFolder,
+    };
+
+    // The games found on this computer, as offered when the user has never chosen.
+    public HashSet<OwnedGame> FoundGames() => [.. Enum.GetValues<OwnedGame>().Where(g => FolderOf(g) is not null)];
+
+    public void SetOwnedGames(IEnumerable<OwnedGame> games)
+    {
+        Settings.OwnedGames = [.. games];
+        SaveSettings();
+        RedetectGame();
+    }
+
+    public void SetOwned(OwnedGame game, bool owned)
+    {
+        var games = Settings.OwnedGames ?? FoundGames();
+        if (owned)
+            games.Add(game);
+        else
+            games.Remove(game);
+        SetOwnedGames(games);
+    }
+
+    // Folder chosen by hand; false when it does not hold the game. The game is then owned.
+    public bool TrySetGameFolder(OwnedGame game, string folder)
+    {
+        switch (game)
+        {
+            case OwnedGame.Gta5:
+                if (GameFolderValidator.TryCreate(folder, L("Choix manuel")) is not { } install)
+                    return false;
+                Settings.GameFolder = install.FolderPath;
+                break;
+            case OwnedGame.Gta4:
+                if (Gta4InstallLocator.Resolve(folder) is not { } gta4)
+                    return false;
+                Settings.Gta4Folder = gta4;
+                break;
+            case OwnedGame.Trilogy:
+                if (!ClassicInstallLocator.Games.Any(g => ClassicInstallLocator.Resolve(folder, g) is not null))
+                    return false;
+                Settings.ClassicFolder = Path.GetFullPath(folder.Trim().Trim('"'));
+                break;
+            default:
+                if (RdrInstallLocator.Resolve(folder) is not { } rdr)
+                    return false;
+                Settings.RdrFolder = rdr;
+                break;
+        }
+        Settings.OwnedGames?.Add(game);
+        SaveSettings();
+        RedetectGame();
+        return true;
+    }
+
+    // Forgets the folder chosen by hand: the game is looked for again.
+    public void ForgetGameFolder(OwnedGame game)
+    {
+        switch (game)
+        {
+            case OwnedGame.Gta5: Settings.GameFolder = null; break;
+            case OwnedGame.Gta4: Settings.Gta4Folder = null; break;
+            case OwnedGame.Trilogy: Settings.ClassicFolder = null; break;
+            default: Settings.RdrFolder = null; break;
+        }
+        SaveSettings();
+        RedetectGame();
     }
 
     // The folder kept in the settings first; otherwise a search, whose result is kept (the parent folder when it holds

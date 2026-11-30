@@ -39,6 +39,7 @@ internal static class Program
         // Started by an update: the previous copy has closed before the installation is looked at.
         Updater.WaitForPrevious(args);
         var paths = AppPaths.Resolve();
+        bool firstLaunch = !File.Exists(paths.SettingsFile);
         var loaded = AppSettings.Read(paths.SettingsFile);
         var settings = loaded.Settings;
         NodeRunner.Editor.Localization.Loc.Current = settings.InterfaceLanguage;
@@ -66,6 +67,18 @@ internal static class Program
             state.Notify(settingsProblem, warning: true);
         }
         state.RedetectGame();
+        if (settings.OwnedGames is null)
+        {
+            // First launch: the user says which games they own. Earlier versions: the games found so far are kept.
+            if (firstLaunch)
+            {
+                using var owned = new OwnedGamesForm(state);
+                owned.ShowDialog();
+                state.SetOwnedGames(owned.Owned);
+            }
+            else
+                state.SetOwnedGames(state.FoundGames());
+        }
         state.SaveSettings(); // Creates settings.json on first launch so the user can find it.
 
         try
