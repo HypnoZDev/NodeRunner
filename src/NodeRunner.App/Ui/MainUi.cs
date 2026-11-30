@@ -536,13 +536,14 @@ internal sealed class MainUi
         _updateNotice.Draw();
         if (_showLayers) DrawLayersWindow();
         if (_showScene) _scenePanel.Draw(ref _showScene);
-        if (_showLibrary) _libraryPanel.Draw(ref _showLibrary);
+        // Props can only be placed in GTA V: the library stays hidden in the other games (and comes back with GTA V).
+        if (_showLibrary && _state.Features.Editing) _libraryPanel.Draw(ref _showLibrary);
         if (_showProperties) _propertiesPanel.Draw(ref _showProperties);
         if (_showStatus) _statusPanel.Draw(ref _showStatus);
         if (_showArchives) _archivePanel.Draw(ref _showArchives);
         if (_showProject) _projectPanel.Draw(ref _showProject);
         if (_showHistory) _historyPanel.Draw(ref _showHistory);
-        if (_focusLibrary && _showLibrary)
+        if (_focusLibrary && _showLibrary && _state.Features.Editing)
         {
             _focusLibrary = false;
             ImGui.SetWindowFocus(L(LibraryPanel.Title));
@@ -948,7 +949,7 @@ internal sealed class MainUi
                 ToggleRecordings();
             if (ImGui.MenuItem(L($"{Icons.Play}  Mode Play (marcher sur la carte)"), KeyText(KeyAction.Play), false, _state.Features.Play && !_state.MapCovered))
                 _state.PlayRequest = true;
-            if (ImGui.BeginMenu(L($"{Icons.LibraryBig}  Bibliothèque de props")))
+            if (ImGui.BeginMenu(L($"{Icons.LibraryBig}  Bibliothèque de props"), _state.Features.Editing))
             {
                 bool shown = _showLibrary;
                 if (ImGui.MenuItem(L("Afficher la bibliothèque"), null, ref shown))
