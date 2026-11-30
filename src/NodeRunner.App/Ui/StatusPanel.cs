@@ -17,7 +17,8 @@ internal sealed class StatusPanel(AppState state, MainUi ui, CameraController ca
     {
         if (ImGui.Begin(L(Title), ref visible))
         {
-            if (Widgets.Section(L("Projet"), "status_project"))
+            // Read-only games have no projects.
+            if (state.Features.Editing && Widgets.Section(L("Projet"), "status_project"))
                 DrawProject();
             if (state.IsGta4)
             {
@@ -28,7 +29,7 @@ internal sealed class StatusPanel(AppState state, MainUi ui, CameraController ca
             }
             else if ((state.IsClassic || state.IsRdr || state.IsManhunt2) && state.Other is { } other)
             {
-                if (Widgets.Section(other.GameName + "###status_game", "status_game"))
+                if (Widgets.Section(other.GameName, "status_game"))
                     DrawClassicGame();
             }
             else
