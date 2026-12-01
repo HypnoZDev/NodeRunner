@@ -89,7 +89,16 @@ internal sealed class MainUi
             WorkshopHints = _viewerPanel.WorkshopHints,
             PedHints = _pedStudio.Hints,
         };
-        _viewportOverlay = new ViewportOverlay(state, cameraController);
+        _viewportOverlay = new ViewportOverlay(state, cameraController)
+        {
+            ShowProject = ShowProjectPanel,
+            RevealMap = map =>
+            {
+                _showScene = true;
+                _scenePanel.RevealMap(map);
+                ImGui.SetWindowFocus(ScenePanel.Title);
+            },
+        };
         _noticeToast = new NoticeToast(state);
         _updateNotice = new UpdateNotice(state);
         _gizmo = new TransformGizmo(state);

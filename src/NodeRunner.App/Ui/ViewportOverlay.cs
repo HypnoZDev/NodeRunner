@@ -65,6 +65,7 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
 
         ImGui.PopStyleVar(2);
 
+        DrawBreadcrumb(position, size);
         if (state.Placing.IsActive)
             DrawPlacementHint(position, size);
         else if (state.PathTest.IsActive && !state.MapCovered)
@@ -73,6 +74,93 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
             DrawGta4Notice(position, size);
         else if (state.IsClassic || state.IsRdr || state.IsManhunt2)
             DrawClassicNotice(position, size);
+    }
+
+    // Set by the interface: show the Project panel, and a map in the Scene panel.
+    public Action? ShowProject { get; set; }
+    public Action<Data.Maps.MapData>? RevealMap { get; set; }
+
+    private const int CrumbLength = 32;
+
+    // Where the selection sits, top left: project > map > interior > object. Each part takes back up a level.
+    private void DrawBreadcrumb(Vector2 position, Vector2 size)
+    {
+        if (size.X < 760f || state.MapCovered || state.Play.IsActive)
+            return;
+        var selection = state.Selection;
+        if (selection is null && state.Project is null)
+            return;
+        var names = state.ShownNames ?? new Data.Hashing.HashNames();
+
+        ImGui.SetNextWindowPos(new Vector2(position.X + Margin, position.Y + Margin), ImGuiCond.Always);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(10f, 6f));
+        if (ImGui.Begin("##breadcrumb", OverlayFlags))
+        {
+            OverlayStyle.WindowBackground(8f);
+            bool first = true;
+            void Arrow()
+            {
+                if (!first)
+                {
+                    ImGui.SameLine(0, 6f);
+                    ImGui.TextDisabled(Icons.ChevronRight);
+                    ImGui.SameLine(0, 6f);
+                }
+                first = false;
+            }
+
+            if (state.Project is { } project)
+            {
+                Arrow();
+                if (Crumb(Icons.FolderOpen, project.Name, L("Afficher le panneau Projet"), selection is null))
+                    ShowProject?.Invoke();
+            }
+            if (selection is not null)
+            {
+                var owner = selection.Interior ?? selection;
+                if (owner.Map is { } map)
+                {
+                    Arrow();
+                    string mapName = map.FilePath is { } path ? Path.GetFileName(path) : $"0x{map.NameHash:X8}";
+                    if (Crumb(Icons.Map, mapName, L("Montrer ce fichier dans le panneau Scène"), false))
+                        RevealMap?.Invoke(map);
+                }
+                if (selection.Interior is { } interior)
+                {
+                    Arrow();
+                    if (Crumb(Icons.House, names.Describe(interior.ArchetypeHash), L("Sélectionner l'intérieur qui contient cet objet"), false))
+                        state.Select(interior);
+                }
+                Arrow();
+                string name = names.Describe(selection.ArchetypeHash);
+                if (state.SelectedEntities.Count > 1)
+                    name += L($"  (+{state.SelectedEntities.Count - 1})");
+                if (Crumb(selection.IsInterior ? Icons.House : Icons.Box, name, L("Aller à l'objet"), true))
+                    state.FocusOn(selection);
+            }
+        }
+        ImGui.End();
+        ImGui.PopStyleVar();
+    }
+
+    // One part of the breadcrumb, true when clicked.
+    private static bool Crumb(string icon, string text, string tooltip, bool current)
+    {
+        if (text.Length > CrumbLength)
+            text = text[..(CrumbLength - 1)] + "…";
+        string label = $"{icon}  {text}";
+        var at = ImGui.GetCursorScreenPos();
+        var textSize = ImGui.CalcTextSize(label);
+        bool clicked = ImGui.InvisibleButton($"##crumb_{icon}{text}", textSize);
+        bool hovered = ImGui.IsItemHovered();
+        if (hovered)
+        {
+            ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+            ImGui.SetTooltip(tooltip);
+        }
+        var color = hovered ? UiTheme.Accent : current ? ImGui.GetStyle().Colors[(int)ImGuiCol.Text] : UiTheme.TextMuted;
+        ImGui.GetWindowDrawList().AddText(at, Widgets.Col(color), label);
+        return clicked;
     }
 
     // Placing a prop with the mouse: what it is and the keys.

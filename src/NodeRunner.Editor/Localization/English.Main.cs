@@ -366,6 +366,8 @@ public static partial class English
         ("Messages", "Messages"),
         ("Messages récents : clic pour les relire", "Recent messages: click to read them again"),
         ("Vider", "Clear"),
+        ("Montrer ce fichier dans le panneau Scène", "Show this file in the Scene panel"),
+        ("Sélectionner l'intérieur qui contient cet objet", "Select the interior that holds this object"),
         ("{0} message(s) non lu(s) : clic pour les relire", "{0} unread message(s): click to read them"),
     ];
 }
