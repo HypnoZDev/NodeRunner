@@ -28,7 +28,7 @@ relay/dist/
 /imgui.ini
 
 # ---------------------------------------------------------------------------
-# GAME FILES: rule #2, nothing coming from the game is ever committed.
+# GAME FILES
 # ---------------------------------------------------------------------------
 *.rpf
 *.ymap
