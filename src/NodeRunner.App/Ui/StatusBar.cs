@@ -236,13 +236,14 @@ internal sealed class StatusBar(AppState state, ModelLayer modelLayer, Action op
         if (state.Selection is not null)
         {
             return state.Tool == TransformTool.Select
-                ? [(L("Double-clic"), L("modifier le modèle (porte : l'ouvrir)")), (L("Clic droit"), L("menu")), (tools, L("déplacer / tourner / échelle")),
+                ? [(K(Input.KeyAction.PieMenu), L("menu circulaire")), (L("Double-clic"), L("modifier le modèle (porte : l'ouvrir)")), (L("Clic droit"), L("menu")), (tools, L("déplacer / tourner / échelle")),
                    (K(Input.KeyAction.PutOnGround), L("poser au sol")), (delete, L("supprimer")), (escape, L("désélectionner"))]
                 : [(L("Tirer une poignée"), L("modifier")), ("Ctrl", L("par pas")), (K(Input.KeyAction.PutOnGround), L("poser au sol")), (delete, L("supprimer")),
                    (K(Input.KeyAction.ToolSelect), L("sélection")), (escape, L("désélectionner"))];
         }
         return [(L("Clic"), L("sélectionner")), (L("Glisser"), L("rectangle de sélection")), (L("Clic droit maintenu"), L("regarder autour")), (move, L("se déplacer")),
-                (L("Molette"), L("vitesse")), (K(Input.KeyAction.Search), L("rechercher")), (K(Input.KeyAction.Shortcuts), L("raccourcis"))];
+                (K(Input.KeyAction.PieMenu), L("menu circulaire")), (L("Molette"), L("vitesse")), (K(Input.KeyAction.Search), L("rechercher")),
+                (K(Input.KeyAction.Shortcuts), L("raccourcis"))];
     }
 
     private readonly record struct RightPart(string Bell, string Errors, string Position, string Edition, string Fps, int ErrorCount);

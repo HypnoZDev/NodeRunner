@@ -304,6 +304,7 @@ internal sealed class MainUi
     private readonly Toolbar _toolbar;
     private readonly StatusBar _statusBar;
     private readonly ViewportOverlay _viewportOverlay;
+    private readonly PieMenu _pieMenu = new();
     private readonly NoticeToast _noticeToast;
     private readonly UpdateNotice _updateNotice;
 
@@ -504,6 +505,64 @@ internal sealed class MainUi
         ImGui.EndPopup();
     }
 
+    // The pie menu (KeyAction.PieMenu) at the mouse over the 3D view: actions on the selection, or the usual ones
+    // when nothing is selected.
+    private void OpenPieMenu()
+    {
+        var (position, size) = DockLayout.SceneArea;
+        var mouse = ImGui.GetIO().MousePos;
+        bool overScene = mouse.X >= position.X && mouse.Y >= position.Y && mouse.X < position.X + size.X && mouse.Y < position.Y + size.Y;
+        if (!overScene || _pieMenu.IsOpen || _state.Placing.IsActive || _state.CollisionDraw is not null || _state.MapCovered)
+            return;
+        var at = (mouse - position) / size;
+        bool editing = _state.Features.Editing;
+        PieSlice[] slices;
+        if (_state.Selection is { } entity)
+        {
+            bool canEdit = editing && _state.EditableSelection.Count > 0;
+            slices =
+            [
+                new(Icons.Move, L("Déplacer"), () => _state.Tool = TransformTool.Move, canEdit),
+                new(Icons.Rotate, L("Tourner"), () => _state.Tool = TransformTool.Rotate, canEdit),
+                new(Icons.Scale, L("Échelle"), () => _state.Tool = TransformTool.Scale, canEdit),
+                new(Icons.ArrowDownToLine, L("Poser au sol"), _state.PutSelectionOnGround, canEdit),
+                new(Icons.Trash, L("Supprimer..."), _state.RequestDelete, editing && _state.DeletableSelection.Count > 0),
+                new(Icons.Copy, L("Dupliquer ici"), () =>
+                {
+                    _state.CopySelection();
+                    _state.PlacePoint = at;
+                    _state.PasteRequest = true;
+                }, editing),
+                new(Icons.Copy, L("Copier le vector4"), () =>
+                {
+                    ImGui.SetClipboardText(_state.FormatPosition(entity.Position, FiveMFormat.Heading(entity)));
+                    _state.Notify(L("Position avec le cap copiée."));
+                }),
+                new(Icons.Crosshair, L("Aller à l'objet"), () => _state.FocusOn(entity)),
+            ];
+        }
+        else
+        {
+            slices =
+            [
+                new(Icons.LibraryBig, L("Placer un prop"), ShowLibrary, editing),
+                new(Icons.Redo, L("Rétablir"), _state.Redo, editing && _state.History.CanRedo),
+                new(Icons.Copy, _state.Copied.Count > 1 ? L($"Coller les {_state.Copied.Count} objets ici") : L("Coller ici"), () =>
+                {
+                    _state.PlacePoint = at;
+                    _state.PasteRequest = true;
+                }, editing && _state.Copied.Count > 0),
+                new(Icons.Save, L("Enregistrer"), () => SaveRequested = true, editing && _state.History.HasUnsavedChanges),
+                new(Icons.Search, L("Rechercher..."), _searchPalette.Open),
+                new(Icons.Box, L("Visionneuse"), ToggleViewer),
+                new(Icons.Undo, L("Annuler"), _state.Undo, editing && _state.History.CanUndo),
+                new(Icons.Play, L("Parcourir en 3D"), () => _state.PlayRequest = true, _state.Features.Play),
+            ];
+        }
+        var keys = _state.Keys;
+        _pieMenu.Open(mouse, slices, () => keys.Held(KeyAction.PieMenu));
+    }
+
     public bool IsGizmoHovered => _gizmo.IsHovered || _roomGizmo.IsHovered || _collisionGizmo.IsHovered;
 
     public bool IsGizmoDragging => _gizmo.IsDragging || _roomGizmo.IsDragging || _collisionGizmo.IsDragging;
@@ -597,6 +656,7 @@ internal sealed class MainUi
         _welcomeWindow.Draw();
         _shortcutsWindow.Draw();
         DrawViewportMenu();
+        _pieMenu.Draw();
         if (_showImGuiDemo) ImGui.ShowDemoWindow(ref _showImGuiDemo);
         _searchPalette.Draw(); // Last: above the panels.
     }
@@ -647,6 +707,8 @@ internal sealed class MainUi
             else
                 _state.RequestDelete();
         }
+        if (map && keys.Pressed(KeyAction.PieMenu))
+            OpenPieMenu();
         if (map && keys.Pressed(KeyAction.PutOnGround))
             _state.PutSelectionOnGround();
         if (keys.Pressed(KeyAction.NewProject))

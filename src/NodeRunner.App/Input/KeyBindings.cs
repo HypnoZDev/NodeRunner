@@ -45,6 +45,7 @@ public enum KeyAction
     ViewerGround,
     ViewerBounds,
     PlaceRotate,
+    PieMenu,
 }
 
 // The base the user's changes apply to.
@@ -93,7 +94,7 @@ public static class KeyBindings
 
     // Actions only acted upon on the map, or only in the workshop / ped viewer: they may share a key.
     private static bool MapOnly(KeyAction action) => action is KeyAction.Copy or KeyAction.Paste or KeyAction.Delete or KeyAction.PutOnGround
-        or KeyAction.Undo or KeyAction.Redo or KeyAction.Grid or KeyAction.SpeedDown or KeyAction.SpeedUp or KeyAction.PlaceRotate;
+        or KeyAction.Undo or KeyAction.Redo or KeyAction.Grid or KeyAction.SpeedDown or KeyAction.SpeedUp or KeyAction.PlaceRotate or KeyAction.PieMenu;
 
     private static bool ViewerOnly(KeyAction action) => action is KeyAction.FrameModel;
 
@@ -158,6 +159,7 @@ public static class KeyBindings
             [KeyAction.ViewerGround] = [K(ImGuiKey.S)],
             [KeyAction.ViewerBounds] = [K(ImGuiKey.B)],
             [KeyAction.PlaceRotate] = [K(ImGuiKey.R)],
+            [KeyAction.PieMenu] = [K(ImGuiKey.V)],
         };
         if (preset == KeyPreset.CodeWalker)
         {
