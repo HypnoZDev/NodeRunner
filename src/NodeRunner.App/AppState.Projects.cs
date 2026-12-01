@@ -301,6 +301,7 @@ internal sealed partial class AppState
             Notify(blocked, warning: true);
             return;
         }
+        RememberProjectSpot();
         Project = null;
         Settings.ProjectFolder = null;
         SetExtraProjects([]);
@@ -312,6 +313,8 @@ internal sealed partial class AppState
 
     private void UseProject(MapProject project, bool reload = true)
     {
+        if (Project is { } previous && !SameFolder(previous.Folder, project.Folder))
+            RememberProjectSpot();
         Project = project;
         if (ExtraProjects.Any(p => SameFolder(p.Folder, project.Folder)))
             SetExtraProjects(ExtraProjects.Where(p => !SameFolder(p.Folder, project.Folder)));
@@ -333,6 +336,62 @@ internal sealed partial class AppState
     {
         Settings.MapVersion = project.MapVersion;
         Settings.LastDlcPack = project.LastDlcPack;
+    }
+
+    private static string SpotKey(string folder)
+    {
+        try
+        {
+            folder = Path.GetFullPath(folder);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+        }
+        return folder.TrimEnd('\\', '/').ToLowerInvariant();
+    }
+
+    public Configuration.ProjectSpot? SpotOf(string folder) => Settings.ProjectSpots.GetValueOrDefault(SpotKey(folder));
+
+    // Keeps where the open project is left: the camera, now, and its size when its map is loaded (objects of its own
+    // YMAPs, YMAPs of the game it changes). Saved with the settings by the caller.
+    public void RememberProjectSpot()
+    {
+        if (Project is not { } project || IsOtherGame)
+            return;
+        string key = SpotKey(project.Folder);
+        if (!Settings.ProjectSpots.TryGetValue(key, out var spot))
+            Settings.ProjectSpots[key] = spot = new Configuration.ProjectSpot();
+        spot.LastOpened = DateTime.Now;
+        spot.Camera = new Configuration.CameraSettings
+        {
+            X = Camera.Position.X,
+            Y = Camera.Position.Y,
+            Z = Camera.Position.Z,
+            Yaw = Camera.Yaw,
+            Pitch = Camera.Pitch,
+        };
+        if (World.Maps is not null && !World.IsBusy)
+        {
+            var maps = MapsToExport;
+            spot.Objects = maps.Where(m => m.IsCustom).Sum(m => m.Entities.Count(e => !e.IsDeleted));
+            spot.GameMaps = maps.Count(m => !m.IsCustom);
+        }
+        // Only the recent projects are kept.
+        var recent = Settings.RecentProjects.Select(SpotKey).ToHashSet();
+        recent.Add(key);
+        foreach (var gone in Settings.ProjectSpots.Keys.Where(k => !recent.Contains(k)).ToList())
+            Settings.ProjectSpots.Remove(gone);
+    }
+
+    // Puts the camera back where the project was left, if known.
+    public bool ResumeProjectCamera(string folder)
+    {
+        if (SpotOf(folder)?.Camera is not { } saved)
+            return false;
+        Camera.Position = new System.Numerics.Vector3(saved.X, saved.Y, saved.Z);
+        Camera.Yaw = saved.Yaw;
+        Camera.Pitch = saved.Pitch;
+        return true;
     }
 
     private void AddRecentProject(string folder)

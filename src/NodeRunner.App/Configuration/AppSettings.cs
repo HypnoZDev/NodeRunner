@@ -242,6 +242,9 @@ public sealed class AppSettings
 
     public List<string> RecentProjects { get; set; } = [];
 
+    // Where each recent project was left (key: full folder path in lower case), for the welcome screen.
+    public Dictionary<string, ProjectSpot> ProjectSpots { get; set; } = new();
+
     public string? ProjectsFolder { get; set; }
 
     // Prop library shared by every project (null = Documents/NodeRunner/Bibliothèque).
@@ -412,6 +415,15 @@ public sealed record SettingsLoad(AppSettings Settings, SettingsTrouble Trouble,
 }
 
 // Saved camera: world position (metres), angles (radians) and base speed (m/s).
+// A project as it was last left: its camera, when, and how big it was then.
+public sealed class ProjectSpot
+{
+    public CameraSettings? Camera { get; set; }
+    public DateTime? LastOpened { get; set; }
+    public int? Objects { get; set; }
+    public int? GameMaps { get; set; }
+}
+
 public sealed class CameraSettings
 {
     public float X { get; set; }

@@ -14,7 +14,11 @@ internal sealed class WelcomeWindow(AppState state, MainUi ui, Action showShortc
     private bool _open;
     private bool _checkedStartup;
 
-    public void Open() => _open = true;
+    public void Open()
+    {
+        _open = true;
+        _recentInfo.Clear();
+    }
 
     public void Draw()
     {
@@ -112,15 +116,7 @@ internal sealed class WelcomeWindow(AppState state, MainUi ui, Action showShortc
             ImGui.Spacing();
             ImGui.TextColored(UiTheme.TextMuted, L("Projets récents"));
             foreach (var folder in recent)
-            {
-                if (ImGui.Selectable($"{Icons.FolderOpen}  {Path.GetFileName(folder)}##{folder}", false, ImGuiSelectableFlags.None, new Vector2(width, 0)))
-                {
-                    ui.RecentProjectRequested = folder;
-                    Close();
-                }
-                if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort))
-                    ImGui.SetTooltip(folder);
-            }
+                DrawRecent(folder, width);
         }
         else
         {
@@ -155,6 +151,82 @@ internal sealed class WelcomeWindow(AppState state, MainUi ui, Action showShortc
         ImGui.SetCursorPosX(ImGui.GetStyle().WindowPadding.X + width - 120f);
         if (Widgets.PrimaryButton(L("Commencer"), 120f))
             Close();
+    }
+
+    // Name and details of each recent project, read once per opening of the window.
+    private readonly Dictionary<string, (string Name, string Details)> _recentInfo = new(StringComparer.OrdinalIgnoreCase);
+
+    // A recent project on two lines: name and when it was last opened, then its size and map. A click opens it with
+    // the camera where it was left.
+    private void DrawRecent(string folder, float width)
+    {
+        if (!_recentInfo.TryGetValue(folder, out var info))
+            _recentInfo[folder] = info = Describe(folder);
+        var spot = state.SpotOf(folder);
+        float line = ImGui.GetTextLineHeight();
+        var at = ImGui.GetCursorScreenPos();
+        bool clicked = ImGui.Selectable($"##recent_{folder}", false, ImGuiSelectableFlags.None, new Vector2(width, line * 2f + 6f));
+        bool hovered = ImGui.IsItemHovered();
+        var drawList = ImGui.GetWindowDrawList();
+        var textColor = Widgets.Col(ImGui.GetStyle().Colors[(int)ImGuiCol.Text]);
+        var muted = Widgets.Col(UiTheme.TextMuted);
+        drawList.AddText(at + new Vector2(4f, 2f), Widgets.Col(UiTheme.AccentText), Icons.FolderOpen);
+        float textX = 4f + ImGui.CalcTextSize(Icons.FolderOpen).X + 8f;
+        drawList.AddText(UiTheme.SemiboldFont, ImGui.GetFontSize(), at + new Vector2(textX, 2f), textColor, info.Name);
+        if (spot?.LastOpened is { } when)
+        {
+            string ago = Ago(when);
+            float agoWidth = ImGui.CalcTextSize(ago).X;
+            drawList.AddText(at + new Vector2(width - agoWidth - 6f, 2f), muted, ago);
+        }
+        var details = new List<string>();
+        if (spot?.Objects is { } objects)
+            details.Add(L($"{objects} objet(s)"));
+        if (spot?.GameMaps is { } gameMaps and > 0)
+            details.Add(L($"{gameMaps} YMAP du jeu modifié(s)"));
+        if (info.Details.Length > 0)
+            details.Add(info.Details);
+        if (details.Count > 0)
+            drawList.AddText(at + new Vector2(textX, line + 4f), muted, Widgets.Fit(string.Join("  ·  ", details), width - textX - 6f));
+        if (hovered)
+        {
+            ImGui.SetTooltip(spot?.Camera is not null
+                ? folder + "\n" + L("Clic : ouvrir et reprendre là où vous vous étiez arrêté (caméra comprise).")
+                : folder);
+        }
+        if (clicked)
+        {
+            ui.RecentProjectRequested = folder;
+            ui.ResumeCamera = true;
+            Close();
+        }
+    }
+
+    private static (string Name, string Details) Describe(string folder)
+    {
+        try
+        {
+            var project = NodeRunner.Editor.MapProject.Load(folder);
+            string map = project.MapVersion == Data.FileSystem.MapVersion.SinglePlayer ? L("carte solo") : L("carte Multijoueur");
+            return (project.Name, project.LastDlcPack is { Length: > 0 } dlc ? $"GTA V · {map} · {dlc}" : $"GTA V · {map}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
+        {
+            return (Path.GetFileName(folder), "");
+        }
+    }
+
+    // "aujourd'hui 14:32", "hier", "il y a 3 jours", then the date.
+    private static string Ago(DateTime when)
+    {
+        int days = (DateTime.Today - when.Date).Days;
+        return days switch
+        {
+            <= 0 => L($"aujourd'hui {when:HH:mm}"),
+            1 => L($"hier {when:HH:mm}"),
+            < 7 => L($"il y a {days} jours"),
+            _ => when.ToString("d"),
+        };
     }
 
     private static void Step(string number, string title)

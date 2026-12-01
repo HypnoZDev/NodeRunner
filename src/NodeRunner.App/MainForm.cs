@@ -230,6 +230,7 @@ internal sealed unsafe partial class MainForm : Form
         // The free camera is kept, not the one following the character.
         _state.Play.Stop(_state.Camera);
         ReleaseMouse();
+        _state.RememberProjectSpot();
         SaveCamera();
         // Its reading threads use the archives and the renderer: stopped first.
         _modelLayer.Dispose();

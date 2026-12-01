@@ -168,7 +168,11 @@ internal sealed unsafe partial class MainForm
         if (_ui.RecentProjectRequested is { } recent)
         {
             _ui.RecentProjectRequested = null;
+            bool resume = _ui.ResumeCamera;
+            _ui.ResumeCamera = false;
             OpenProject(recent);
+            if (resume && _state.Project is { } opened && string.Equals(opened.Folder, Path.GetFullPath(recent), StringComparison.OrdinalIgnoreCase))
+                _state.ResumeProjectCamera(recent);
         }
 
         if (_ui.OpenProjectRequested)

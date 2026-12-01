@@ -503,6 +503,8 @@ internal sealed partial class AppState
             LastSave = (ExtraProjects.Count > 0
                 ? L($"{text} enregistré(s) dans les projets ouverts")
                 : L($"{text} enregistré(s) dans le projet « {Project!.Name} »"), true, DateTime.Now);
+            RememberProjectSpot();
+            SaveSettings();
         }
         else
         {

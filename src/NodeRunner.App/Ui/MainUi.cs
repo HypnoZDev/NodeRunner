@@ -414,6 +414,9 @@ internal sealed class MainUi
 
     public string? RecentProjectRequested { get; set; }
 
+    // With RecentProjectRequested: the camera goes back where that project was left.
+    public bool ResumeCamera { get; set; }
+
     public bool CloseProjectRequested { get; set; }
 
     // Another project to show with the open one: a folder, or "" to browse for it.
