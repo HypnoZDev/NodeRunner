@@ -20,7 +20,7 @@
 
 Less switching between tools. Less repetitive work. More time to create.
 
-> **NodeRunner Studio 2.0 — a new dimension for mapping.** Free for non-commercial use, portable, no installation required, available in English and French.
+> **NodeRunner Studio 2.1 — a new dimension for mapping.** Free for non-commercial use, portable, no installation required, available in English and French.
 
 ---
 
@@ -33,7 +33,7 @@ Less switching between tools. Less repetitive work. More time to create.
 | **🧩 Your own prop workshop**<br>Turn an image into a 3D prop with relief and collision, edit a model or its textures, then save it as a new prop. | **🔁 Blender, Sollumz and CodeWalker**<br>Import compatible XML assets and watch a Blender export folder. Export game assets as XML with DDS textures to continue working in your favourite tools. |
 | **👥 Build together**<br>Up to five people in one project, with live edits, selections and cameras. Join with a session code. | **🛡️ Export with validation**<br>Detect resource conflicts, missing dependencies, MLO errors and oversized files before or after exporting. |
 
-<p align="center"><a href="https://github.com/HypnoZDev/NodeRunner/releases/tag/v2.0.0"><strong>Explore all the 2.0 features →</strong></a></p>
+<p align="center"><a href="https://github.com/HypnoZDev/NodeRunner/releases/tag/v2.1.0"><strong>Explore all the 2.1 features →</strong></a></p>
 
 ## From your first prop to your map in game
 
@@ -122,7 +122,7 @@ Create an MLO, duplicate an interior elsewhere on the map, manage rooms, portals
 - Weather, volumetric clouds, rain, snow, thunderstorms, wet surfaces and animated water.
 - Optional DXR ray-traced reflections on compatible hardware (reflected objects currently use average texture colours).
 - Four graphics presets, render resolution, sharpening and camera settings.
-- GTA IV and its episodes, original PC releases of GTA III, Vice City and San Andreas: **read-only** exploration.
+- GTA IV and its episodes, original PC releases of GTA III, Vice City and San Andreas, Red Dead Redemption and Manhunt 2 on PC: **read-only** exploration.
 
 </details>
 

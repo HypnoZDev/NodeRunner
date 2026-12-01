@@ -20,7 +20,7 @@
 
 Moins d'allers-retours entre les outils. Moins de manipulations manuelles. Plus de temps pour créer.
 
-> **NodeRunner Studio 2.0 — le mapping prend une nouvelle dimension.** Gratuit pour un usage non commercial, portable, sans installation et disponible en français et en anglais.
+> **NodeRunner Studio 2.1 — le mapping prend une nouvelle dimension.** Gratuit pour un usage non commercial, portable, sans installation et disponible en français et en anglais.
 
 ---
 
@@ -33,7 +33,7 @@ Moins d'allers-retours entre les outils. Moins de manipulations manuelles. Plus 
 | **🧩 Votre atelier de props**<br>Créez un prop avec relief et collision depuis une image, modifiez un modèle ou ses textures, puis enregistrez-le comme un nouveau prop. | **🔁 Blender, Sollumz et CodeWalker**<br>Importez des XML compatibles et surveillez un dossier d'export Blender. Exportez aussi les assets du jeu en XML, avec leurs textures DDS, pour poursuivre le travail dans vos outils préférés. |
 | **👥 Mappez à plusieurs**<br>Jusqu'à cinq personnes sur un projet, avec modifications, sélections et caméras synchronisées. Rejoignez la session avec un code. | **🛡️ Exportez avec des vérifications**<br>Détectez les conflits entre ressources, les dépendances manquantes, les erreurs MLO et les fichiers trop volumineux avant ou après l'export. |
 
-<p align="center"><a href="https://github.com/HypnoZDev/NodeRunner/releases/tag/v2.0.0"><strong>Découvrir toutes les nouveautés de la 2.0 →</strong></a></p>
+<p align="center"><a href="https://github.com/HypnoZDev/NodeRunner/releases/tag/v2.1.0"><strong>Découvrir toutes les nouveautés de la 2.1 →</strong></a></p>
 
 ## Du premier prop au mapping en jeu
 
@@ -122,7 +122,7 @@ Créez un MLO, dupliquez un intérieur ailleurs sur la carte, gérez ses salles,
 - Météo, nuages volumétriques, pluie, neige, orages, surfaces mouillées et eau animée.
 - Reflets ray tracing DXR en option sur matériel compatible (couleur moyenne des textures dans les reflets à ce stade).
 - Quatre préréglages graphiques, résolution de rendu, netteté et réglages de caméra.
-- GTA IV et ses épisodes, GTA III, Vice City et San Andreas d'origine sur PC : exploration **en lecture seule**.
+- GTA IV et ses épisodes, GTA III, Vice City et San Andreas d'origine sur PC, Red Dead Redemption et Manhunt 2 sur PC : exploration **en lecture seule**.
 
 </details>
 
