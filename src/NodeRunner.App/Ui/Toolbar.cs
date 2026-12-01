@@ -132,7 +132,7 @@ internal sealed class Toolbar(AppState state, Action drawProjectMenu, Action bro
     {
         Widgets.ToolbarSeparator();
         var online = state.Online;
-        string team = L("Équipe");
+        const string team = "NRS Online";
         string onlineLabel = online.Session is { IsOver: false } session ? $"{team} · {session.Participants.Count}" : online.IsPreparing ? $"{team}..." : team;
         if (Widgets.ToolbarButton(Icons.Users, onlineLabel,
                 L("Travailler à plusieurs sur la même carte en direct (NodeRunner Online, jusqu'à 5 personnes), le projet restant sur le PC de l'hôte."),

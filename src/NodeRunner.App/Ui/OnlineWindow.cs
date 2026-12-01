@@ -9,7 +9,7 @@ namespace NodeRunner.App.Ui;
 // address on this network), or join one; participants, join requests (accept / refuse), leave.
 internal sealed class OnlineWindow(AppState state)
 {
-    public const string Title = $"{Icons.Users}  Online###Online";
+    public const string Title = $"{Icons.Users}  NRS Online###Online";
 
     // False locks "Create" and "Join" ("Bientôt disponible").
     public static readonly bool Available = true;

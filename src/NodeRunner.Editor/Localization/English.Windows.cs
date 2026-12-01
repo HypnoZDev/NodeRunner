@@ -1579,7 +1579,6 @@ public static partial class English
         ("Tester dans FiveM", "Test in FiveM"),
         ("Travailler à plusieurs sur la même carte en direct (NodeRunner Online, jusqu'à 5 personnes), le projet restant sur le PC de l'hôte.",
             "Work together on the same map live (NodeRunner Online, up to 5 people), the project staying on the host's PC."),
-        ("Équipe", "Team"),
         // Properties > Dependencies.
         ("Dépendances", "Dependencies"),
         ("Dépendances  {0} {1}", "Dependencies  {0} {1}"),
