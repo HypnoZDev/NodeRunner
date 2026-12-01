@@ -163,42 +163,86 @@ internal sealed class StatusBar(AppState state, ModelLayer modelLayer, Action op
         if (state.PedShown && PedHints?.Invoke() is { } ped)
             return ped;
         var keys = state.Keys;
+        string K(Input.KeyAction action) => keys.First(action) ?? "-";
         string move = keys.MoveText();
+        string escape = L("Échap");
         if (IsLooking?.Invoke() == true)
         {
-            return [(move, L("se déplacer")), ($"{keys.First(Input.KeyAction.MoveUp) ?? "-"} / {keys.First(Input.KeyAction.MoveDown) ?? "-"}", L("monter / descendre")), (L("Maj"), L("5 fois plus vite")), (L("Molette"), L("vitesse"))];
+            return [(move, L("se déplacer")), ($"{K(Input.KeyAction.MoveUp)} / {K(Input.KeyAction.MoveDown)}", L("monter / descendre")), (L("Maj"), L("5 fois plus vite")), (L("Molette"), L("vitesse"))];
         }
         if (IsDragging?.Invoke() == true)
-            return [("Ctrl", L("par pas")), (L("Échap"), L("annuler le déplacement"))];
+            return [("Ctrl", L("par pas")), (escape, L("annuler le déplacement"))];
+
+        // Tools that take the clicks in the 3D view.
+        if (state.Placing.IsActive)
+        {
+            string turn = L($"Molette / {K(Input.KeyAction.PlaceRotate)}");
+            return state.Placing.IsRow
+                ? [(L("Clic"), L("poser la rangée")), (turn, L("angle au raccord")), (L("Maj+molette"), L("par 15°")), (escape, L("terminer"))]
+                : [(L("Clic"), L("poser")), (turn, L("tourner")), (L("Maj+molette"), L("par 15°")), (escape, L("terminer")), (L("Clic droit maintenu"), L("regarder autour"))];
+        }
+        if (state.CollisionDraw is { } drawing)
+        {
+            return [(L("Clic"), L($"placer un coin ({drawing.Corners.Count} / {drawing.CornerCount})")), (escape, drawing.Corners.Count > 0 ? L("effacer les coins") : L("arrêter")),
+                    (L("Clic droit maintenu"), L("regarder autour"))];
+        }
+        if (state.OpeningTool is not null)
+            return [(L("Clic sur le mur"), L("placer l'ouverture")), (escape, L("arrêter"))];
+        if ((state.CutsceneOpen || state.RecordingOpen) && !state.MapCovered)
+        {
+            return [(L("Espace"), L("lecture / pause")), ("← / →", L("image par image")), (L("Début / Fin"), L("aller au début / à la fin")),
+                    (L("Clic droit maintenu"), L("regarder autour")), (move, L("se déplacer"))];
+        }
+
         if (io.KeyCtrl)
         {
             return state.IsOtherGame
-                ? [("Ctrl+K", L("rechercher"))]
-                : [(L("Ctrl+clic"), L("ajouter à la sélection")), ("Ctrl+Z / Y", L("annuler / rétablir")), ("Ctrl+S", L("enregistrer")),
-                   ("Ctrl+C / V", L("copier / coller")), ("Ctrl+K", L("rechercher")), ("Ctrl+E", L("exporter"))];
+                ? [(K(Input.KeyAction.Search), L("rechercher"))]
+                : [(L("Ctrl+clic"), L("ajouter / retirer de la sélection")), ($"{K(Input.KeyAction.Undo)} / {K(Input.KeyAction.Redo)}", L("annuler / rétablir")),
+                   (K(Input.KeyAction.Save), L("enregistrer")), ($"{K(Input.KeyAction.Copy)} / {K(Input.KeyAction.Paste)}", L("copier / coller")),
+                   (K(Input.KeyAction.Search), L("rechercher")), (K(Input.KeyAction.Export), L("exporter"))];
         }
+        if (io.KeyShift && !state.IsOtherGame)
+            return [(L("Maj+clic"), L("ajouter / retirer de la sélection")), (L("Maj + déplacement"), L("caméra 5 fois plus vite"))];
         if (state.IsOtherGame)
         {
             return [(L("Clic"), L("propriétés (lecture seule)")), (L("Clic droit maintenu"), L("regarder autour")), (move, L("se déplacer")),
-                    ("Ctrl+K", L("rechercher"))];
+                    (K(Input.KeyAction.Search), L("rechercher"))];
         }
-        if (state.OpeningTool is not null)
-            return [(L("Clic sur le mur"), L("placer l'ouverture")), (L("Échap"), L("arrêter"))];
+        string delete = K(Input.KeyAction.Delete);
         if (state.Tool == TransformTool.Collision)
         {
             return [(L("Clic"), L("choisir une surface")), (L("Ctrl+clic"), L("ajouter / retirer")), (L("Glisser"), L("rectangle")),
-                    (L("Suppr"), L("supprimer")), ("1", L("revenir à la sélection"))];
+                    (delete, L("supprimer")), (K(Input.KeyAction.ToolSelect), L("revenir à la sélection"))];
+        }
+        if (state.SelectedPathNodes.Count > 0)
+        {
+            int count = state.SelectedPathNodes.Count;
+            return [(L("Tirer la poignée"), count > 1 ? L($"déplacer les {count} nœuds") : L("déplacer le nœud")), (L("Ctrl+clic"), L("ajouter / retirer un nœud")),
+                    (L("Glisser"), L("rectangle de sélection")), (delete, L("supprimer")), (escape, L("désélectionner"))];
+        }
+        if (state.SelectedOccluder is not null || state.SelectedCarGenerator is not null || state.SelectedScenario is not null
+            || state.SelectedTimecycle is not null || state.SelectedLodLight is not null || state.SelectedRoom is not null || state.SelectedPortal is not null)
+        {
+            return [(L("Tirer la poignée"), L("déplacer")), (delete, L("supprimer")), (escape, L("désélectionner")), (L("Clic droit maintenu"), L("regarder autour"))];
+        }
+        string tools = $"{K(Input.KeyAction.ToolMove)} / {K(Input.KeyAction.ToolRotate)} / {K(Input.KeyAction.ToolScale)}";
+        if (state.SelectedEntities.Count > 1)
+        {
+            int count = state.SelectedEntities.Count;
+            return [(L("Tirer une poignée"), L($"modifier les {count} objets ensemble")), (tools, L("déplacer / tourner / échelle")), (L("Ctrl+clic"), L("ajouter / retirer")),
+                    (K(Input.KeyAction.PutOnGround), L("poser au sol")), (delete, L("supprimer")), (escape, L("désélectionner"))];
         }
         if (state.Selection is not null)
         {
             return state.Tool == TransformTool.Select
-                ? [(L("Double-clic"), L("modifier le modèle (porte : l'ouvrir)")), (L("Clic droit"), L("menu")), ("2 / 3 / 4", L("déplacer / tourner / échelle")),
-                   (L("Fin"), L("poser au sol")), (L("Suppr"), L("supprimer")), (L("Échap"), L("désélectionner"))]
-                : [(L("Tirer une poignée"), L("modifier")), ("Ctrl", L("par pas")), (L("Fin"), L("poser au sol")), (L("Suppr"), L("supprimer")),
-                   ("1", L("sélection")), (L("Échap"), L("désélectionner"))];
+                ? [(L("Double-clic"), L("modifier le modèle (porte : l'ouvrir)")), (L("Clic droit"), L("menu")), (tools, L("déplacer / tourner / échelle")),
+                   (K(Input.KeyAction.PutOnGround), L("poser au sol")), (delete, L("supprimer")), (escape, L("désélectionner"))]
+                : [(L("Tirer une poignée"), L("modifier")), ("Ctrl", L("par pas")), (K(Input.KeyAction.PutOnGround), L("poser au sol")), (delete, L("supprimer")),
+                   (K(Input.KeyAction.ToolSelect), L("sélection")), (escape, L("désélectionner"))];
         }
-        return [(L("Clic"), L("sélectionner")), (L("Clic droit maintenu"), L("regarder autour")), (move, L("se déplacer")), (L("Molette"), L("vitesse")),
-                ("Ctrl+K", L("rechercher")), ("F1", L("raccourcis"))];
+        return [(L("Clic"), L("sélectionner")), (L("Glisser"), L("rectangle de sélection")), (L("Clic droit maintenu"), L("regarder autour")), (move, L("se déplacer")),
+                (L("Molette"), L("vitesse")), (K(Input.KeyAction.Search), L("rechercher")), (K(Input.KeyAction.Shortcuts), L("raccourcis"))];
     }
 
     private readonly record struct RightPart(string Errors, string Position, string Edition, string Fps, int ErrorCount);
