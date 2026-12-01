@@ -49,12 +49,14 @@ public class OnlineSessionTests
 
     private static readonly SessionSnapshot Start = new("projet", [1, 2, 3], "carte");
 
-    private static void Pump(Func<bool> until, params OnlineSession[] sessions)
+    private static void Pump(Func<bool> until, params OnlineSession[] sessions) => Pump(until, 10_000, sessions);
+
+    private static void Pump(Func<bool> until, int withinMs, params OnlineSession[] sessions)
     {
         var clock = Stopwatch.StartNew();
         while (!until())
         {
-            if (clock.ElapsedMilliseconds > 10_000)
+            if (clock.ElapsedMilliseconds > withinMs)
                 throw new TimeoutException(string.Join(" | ", sessions.Select(s => $"{s.Role} {s.Status} {s.EndReason}")));
             foreach (var s in sessions)
                 s.Update();
@@ -254,7 +256,8 @@ public class OnlineSessionTests
         Assert.Equal("L'hôte a refusé votre demande.", refused.EndReason);
 
         using var nobody = OnlineSession.Join(new Doc(), "Max", "1.0", "127.0.0.1:47999");
-        Pump(() => nobody.IsOver, nobody);
+        // Some machines drop the connection instead of refusing it: the join then gives up after its own 10 s.
+        Pump(() => nobody.IsOver, 20_000, nobody);
         Assert.StartsWith("Impossible de rejoindre", nobody.EndReason);
     }
 
