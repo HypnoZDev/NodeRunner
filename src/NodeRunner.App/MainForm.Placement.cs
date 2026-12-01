@@ -51,6 +51,11 @@ internal sealed partial class MainForm
 
         bool click = _placeClick;
         _placeClick = false;
+        if (placement.RowFrom is { } from)
+        {
+            UpdateRow(scene, mouse, overScene && _state.IsLayerVisible(ModelLayer.LayerName), click, placement, from);
+            return;
+        }
         placement.Pose = null;
         if (!overScene || !_state.IsLayerVisible(ModelLayer.LayerName))
             return;
@@ -87,6 +92,78 @@ internal sealed partial class MainForm
             placement.Pose = null;
             _placedAt = mouse;
         }
+    }
+
+    private (Point, Size, Vector3, float, float, float, bool, Data.Maps.MapEntity?) _rowKey;
+    private readonly Dictionary<(int, int, int), float?> _rowGround = [];
+    private Data.Maps.MapEntity? _rowGroundFrom;
+
+    // Extending a row: the copies from the last module to the mouse (on the level of the module's base), a click adds
+    // them and the row goes on from the last one.
+    private void UpdateRow(Rectangle scene, Point mouse, bool overScene, bool click, PropPlacement placement, Data.Maps.MapEntity from)
+    {
+        // The module it went on from was undone: back to the last copy still there.
+        if (from.IsDeleted)
+        {
+            if (placement.Placed.LastOrDefault(e => !e.IsDeleted) is not { } last)
+            {
+                _state.StopPlacement();
+                return;
+            }
+            placement.RowFrom = from = last;
+        }
+        if (!overScene)
+        {
+            placement.Row = null;
+            _rowKey = default;
+            return;
+        }
+        var camera = _state.Camera;
+        var key = (mouse, scene.Size, camera.Position, camera.Yaw, camera.Pitch, placement.Turn, placement.FollowSlope, (Data.Maps.MapEntity?)from);
+        if (!click && key == _rowKey)
+            return;
+        _rowKey = key;
+        if (_rowGroundFrom != from)
+        {
+            _rowGround.Clear();
+            _rowGroundFrom = from;
+        }
+
+        placement.Row = null;
+        float level = from.Position.Z + placement.BoundsMin.Z * from.Scale.Z;
+        // Looking up: no point on the level of the base.
+        if (ViewRay(new Vector2(mouse.X - scene.X, mouse.Y - scene.Y), new Vector2(scene.Width, scene.Height)) is not { } ray
+            || ray.Direction.Z > -0.01f)
+            return;
+        var (origin, direction) = ray;
+        float distance = (level - origin.Z) / direction.Z;
+        if (distance < 0f || distance > MaxPlaceDistance)
+            return;
+        var target = origin + direction * distance;
+        Func<Vector3, float?>? ground = placement.FollowSlope ? GroundBelow : null;
+        placement.Row = RowPlacement.Build(from.Position, from.Orientation, from.Scale, placement.BoundsMin, placement.BoundsMax, target, placement.Turn, ground);
+
+        if (click && placement.Row is { Modules.Count: > 0 } row && _state.AddRow(from, row) is { Count: > 0 } added)
+        {
+            placement.Placed.AddRange(added);
+            placement.RowFrom = added[^1];
+            placement.Turn = 0f;
+            placement.Row = null;
+            _rowKey = default;
+        }
+    }
+
+    // Ground height under a point, remembered on a 10 cm grid while the same row is extended.
+    private float? GroundBelow(Vector3 point)
+    {
+        var cell = ((int)MathF.Round(point.X * 10f), (int)MathF.Round(point.Y * 10f), (int)MathF.Round(point.Z));
+        if (_rowGround.TryGetValue(cell, out var height))
+            return height;
+        // Not remembered while the collisions are still loading.
+        height = _state.GroundHeightAt(point);
+        if (height is not null)
+            _rowGround[cell] = height;
+        return height;
     }
 
     // Where an object of box (min, max) goes for the surface at pixel (x, y) of the 3D view, and the object under it.
@@ -128,21 +205,38 @@ internal sealed partial class MainForm
     // The prop being placed, where a click would put it: its model tinted and its box.
     private void DrawPlacementGhost(Matrix4x4 viewProjection)
     {
-        if (_state.Placing is not { IsActive: true, Pose: { } pose } placement || _modelRenderer is null || placement.Model is not { } model)
+        if (_state.Placing is not { IsActive: true } placement || _modelRenderer is null || placement.Model is not { } model)
             return;
-        var transform = Matrix4x4.CreateFromQuaternion(pose.Orientation) * Matrix4x4.CreateTranslation(pose.Position);
+        var transforms = GhostTransforms(placement);
+        if (transforms.Count == 0)
+            return;
         _modelRenderer.Begin(ModelPass.Solid);
-        _modelRenderer.Draw(model, transform, viewProjection, GhostTint);
+        foreach (var transform in transforms)
+            _modelRenderer.Draw(model, transform, viewProjection, GhostTint);
         _modelRenderer.Begin(ModelPass.Translucent);
-        _modelRenderer.Draw(model, transform, viewProjection, GhostTint);
+        foreach (var transform in transforms)
+            _modelRenderer.Draw(model, transform, viewProjection, GhostTint);
     }
 
     // Its box, with the editor's lines.
     private void DrawPlacementBox(ColorRenderer lines)
     {
-        if (_state.Placing is not { IsActive: true, Pose: { } pose } placement)
+        if (_state.Placing is not { IsActive: true } placement)
             return;
-        var transform = Matrix4x4.CreateFromQuaternion(pose.Orientation) * Matrix4x4.CreateTranslation(pose.Position);
-        lines.AddBox(placement.BoundsMin, placement.BoundsMax, transform, GhostBoxColor);
+        foreach (var transform in GhostTransforms(placement))
+            lines.AddBox(placement.BoundsMin, placement.BoundsMax, transform, GhostBoxColor);
+    }
+
+    // The single prop under the mouse, or each copy of the row being extended.
+    private static List<Matrix4x4> GhostTransforms(PropPlacement placement)
+    {
+        if (placement.RowFrom is { } from)
+        {
+            if (placement.Row is not { } row)
+                return [];
+            var scale = Matrix4x4.CreateScale(from.Scale);
+            return [.. row.Modules.Select(m => scale * Matrix4x4.CreateFromQuaternion(m.Orientation) * Matrix4x4.CreateTranslation(m.Position))];
+        }
+        return placement.Pose is { } pose ? [Matrix4x4.CreateFromQuaternion(pose.Orientation) * Matrix4x4.CreateTranslation(pose.Position)] : [];
     }
 }

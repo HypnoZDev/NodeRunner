@@ -258,6 +258,10 @@ internal sealed partial class PropertiesPanel(AppState state, Action<uint> showM
                 deletable > 1 ? L($"Supprimer les {deletable} objets sélectionnés (Suppr)") : L("Supprimer l'objet (Suppr)"),
                 ImGui.GetContentRegionAvail().X))
             state.RequestDelete();
+        if (state.CanExtendRow(entity) && Widgets.Button(L($"{Icons.Ruler}  Prolonger en rangée"),
+                L("Pose des copies bout à bout à partir de cet objet (barrière, muret, rambarde...) jusqu'à la souris ; la molette fait un angle au raccord."),
+                ImGui.GetContentRegionAvail().X))
+            state.StartRow(entity);
         if (entity.CanEdit)
         {
             if (entity.Interior is null && !entity.IsInterior)

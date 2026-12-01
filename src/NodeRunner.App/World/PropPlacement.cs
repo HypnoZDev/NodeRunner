@@ -27,6 +27,14 @@ internal sealed class PropPlacement : IDisposable
     // Objects added since the start, selected at the end.
     public List<MapEntity> Placed { get; } = [];
 
+    // Extending a row (fence, wall...): the module the copies start from, the last one added; null for a single prop.
+    public MapEntity? RowFrom { get; set; }
+    public bool IsRow => RowFrom is not null;
+    public bool FollowSlope { get; set; } = true;
+
+    // Where a click would put the row's copies now (null: the mouse is not over the 3D view).
+    public RowPlacement.Layout? Row { get; set; }
+
     public GpuModel? Model => _ghost.Model;
 
     public void Start(uint archetypeHash, string name, Archetype archetype, ViewerItem? model, WorldLoader world, float floorYaw)
@@ -38,6 +46,8 @@ internal sealed class PropPlacement : IDisposable
         FloorYaw = floorYaw;
         Turn = 0f;
         Pose = null;
+        RowFrom = null;
+        Row = null;
         Placed.Clear();
         if (model is not null)
             _ghost.Open(model, world);
@@ -49,6 +59,8 @@ internal sealed class PropPlacement : IDisposable
     {
         ArchetypeHash = 0;
         Pose = null;
+        RowFrom = null;
+        Row = null;
         _ghost.Close();
     }
 

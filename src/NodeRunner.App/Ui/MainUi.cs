@@ -476,6 +476,8 @@ internal sealed class MainUi
         {
             if (ImGui.MenuItem(L($"{Icons.ArrowDownToLine}  Poser au sol"), KeyText(KeyAction.PutOnGround), false, _state.EditableSelection.Count > 0))
                 _state.PutSelectionOnGround();
+            if (ImGui.MenuItem(L($"{Icons.Ruler}  Prolonger en rangée"), "", false, _state.CanExtendRow(entity)))
+                _state.StartRow(entity);
             int group = _state.DeletableSelection.Count;
             if (ImGui.MenuItem(group > 1 ? L($"{Icons.Trash}  Supprimer les {group} objets sélectionnés...") : L($"{Icons.Trash}  Supprimer l'objet sélectionné..."),
                     KeyText(KeyAction.Delete), false, group > 0))

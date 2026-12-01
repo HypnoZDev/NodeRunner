@@ -84,6 +84,13 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
         if (ImGui.Begin("##placement_hint", OverlayFlags))
         {
             OverlayStyle.WindowBackground(8f, strong: true);
+            if (placement.IsRow)
+            {
+                DrawRowHint(placement);
+                ImGui.End();
+                ImGui.PopStyleVar();
+                return;
+            }
             ImGui.TextColored(UiTheme.Accent, $"{Icons.MapPinned}  " + L($"Pose : {placement.Name}"));
             if (placement.Placed.Count > 0)
             {
@@ -97,6 +104,39 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
         }
         ImGui.End();
         ImGui.PopStyleVar();
+    }
+
+    // Extending a row: the module, the step, how many copies and what is left to the mouse, the slope choice.
+    private void DrawRowHint(PropPlacement placement)
+    {
+        ImGui.TextColored(UiTheme.Accent, $"{Icons.Ruler}  " + L($"Prolonger : {placement.Name}"));
+        if (placement.Placed.Count > 0)
+        {
+            ImGui.SameLine();
+            ImGui.TextDisabled(L($"({placement.Placed.Count} posé(s))"));
+        }
+        if (placement.Row is { } row)
+        {
+            string axis = row.Axis == 0 ? "X" : "Y";
+            string left = row.Remaining >= 0f ? L($"reste {row.Remaining:0.00} m jusqu'à la souris") : L($"dépasse la souris de {-row.Remaining:0.00} m");
+            ImGui.Text(L($"{row.Modules.Count} module(s) · {row.Reach:0.00} m · pas {row.Step:0.00} m (axe {axis}) · {left}"));
+            if (MathF.Abs(placement.Turn) > 0.01f)
+            {
+                ImGui.SameLine();
+                ImGui.TextDisabled(L($"· angle {placement.Turn:0}°"));
+            }
+        }
+        else
+            ImGui.TextDisabled(L("Montre avec la souris jusqu'où prolonger."));
+        string rotate = state.Keys.Text(KeyAction.PlaceRotate) is { Length: > 0 } key ? key : "-";
+        ImGui.TextDisabled(L($"Clic : poser la rangée, puis continuer depuis le dernier module · Molette ou {rotate} : tourner au raccord (Maj + molette : 15°) · Échap : terminer"));
+        bool slope = placement.FollowSlope;
+        if (ImGui.Checkbox(L("Suivre la pente"), ref slope))
+            placement.FollowSlope = slope;
+        ImGui.SetItemTooltip(L("Coché : chaque module s'incline pour rester à la même hauteur au-dessus du sol (collisions de la carte). Décoché : la rangée reste horizontale."));
+        ImGui.SameLine();
+        if (Widgets.Button(L("Terminer##row_end"), L("Arrête de prolonger et sélectionne les modules posés (aussi : Échap).")))
+            state.StopPlacement();
     }
 
     // A road node test under way: what it does and its buttons, whatever is selected meanwhile.

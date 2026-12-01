@@ -533,6 +533,50 @@ internal sealed partial class AppState
             Tool = TransformTool.Select;
     }
 
+    // Whether a row can be extended from this object: an editable prop of a known type with a length, in a project.
+    public bool CanExtendRow(MapEntity entity) =>
+        Project is not null && entity.CanEdit && !entity.IsInterior && !IsGone(entity)
+        && World.Maps?.GetArchetype(entity.ArchetypeHash) is { Kind: not ArchetypeKind.Interior } archetype
+        && MathF.Max(archetype.BoundsMax.X - archetype.BoundsMin.X, archetype.BoundsMax.Y - archetype.BoundsMin.Y) >= 0.05f;
+
+    // Starts extending a row of copies of entity (fence, wall...) with the mouse: each click adds the copies up to the
+    // mouse and the row goes on from the last one.
+    public void StartRow(MapEntity entity)
+    {
+        if (!CanExtendRow(entity))
+            return;
+        StartPlacement(entity.ArchetypeHash);
+        if (Placing.IsActive)
+            Placing.RowFrom = entity;
+    }
+
+    // Adds the copies of a row in one step; the last one is where the row goes on from.
+    public IReadOnlyList<MapEntity>? AddRow(MapEntity from, RowPlacement.Layout row)
+    {
+        if (row.Modules.Count == 0)
+            return null;
+        if (Online.BlocksType(from.ArchetypeHash) is { } blocked)
+        {
+            Notify(blocked, warning: true);
+            return null;
+        }
+        if (World.Maps is not { } library || ProjectMap(library) is not { } map)
+            return null;
+        var archetype = library.GetArchetype(from.ArchetypeHash);
+        var entities = row.Modules.Select(m =>
+        {
+            var entity = Adding.NewEntity(from.ArchetypeHash, archetype, m.Position, m.Orientation);
+            entity.SetPlacement(m.Position, m.Orientation, from.Scale);
+            return entity;
+        }).ToList();
+        string name = World.Names?.Describe(from.ArchetypeHash) ?? $"0x{from.ArchetypeHash:X8}";
+        string description = L($"Prolonger {name} : {entities.Count} module(s)");
+        if (AddToInterior(library, entities, description) is { } inside)
+            return inside;
+        History.Add(AddEdit.Apply(library, map, entities, description));
+        return entities;
+    }
+
     // Ends the placement; the objects added are selected.
     public void StopPlacement()
     {
