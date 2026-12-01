@@ -471,7 +471,39 @@ internal sealed partial class AppState
     public World.LibraryThumbnails Thumbnails { get; private set; } = null!;
 
     // Result of the last editing command (add an object, put it on the ground...), shown a few seconds over the 3D view.
-    public AppNotice? Notice { get; private set; }
+    public AppNotice? Notice
+    {
+        get => _notice;
+        private set
+        {
+            _notice = value;
+            if (value is not null)
+                KeepInNoticeHistory(value);
+        }
+    }
+    private AppNotice? _notice;
+
+    // Past notices and save results, newest last, for the bell of the status bar.
+    public const int NoticeHistoryLength = 100;
+    private readonly List<AppNotice> _noticeHistory = [];
+    public IReadOnlyList<AppNotice> NoticeHistory => _noticeHistory;
+    public int UnseenNotices { get; private set; }
+
+    public void MarkNoticesSeen() => UnseenNotices = 0;
+
+    public void ClearNoticeHistory()
+    {
+        _noticeHistory.Clear();
+        UnseenNotices = 0;
+    }
+
+    private void KeepInNoticeHistory(AppNotice notice)
+    {
+        if (_noticeHistory.Count == NoticeHistoryLength)
+            _noticeHistory.RemoveAt(0);
+        _noticeHistory.Add(notice);
+        UnseenNotices = Math.Min(UnseenNotices + 1, NoticeHistoryLength);
+    }
 
     public void Notify(string text, bool warning = false) => Notice = new AppNotice(text, warning, DateTime.Now, null);
 

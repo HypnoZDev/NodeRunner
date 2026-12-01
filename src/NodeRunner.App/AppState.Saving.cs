@@ -159,7 +159,17 @@ internal sealed partial class AppState
     private readonly HashSet<MapData> _savedMaps = [];
     private MapLibrary? _savedMapsLibrary;
 
-    public (string Text, bool Success, DateTime Time)? LastSave { get; private set; }
+    public (string Text, bool Success, DateTime Time)? LastSave
+    {
+        get => _lastSave;
+        private set
+        {
+            _lastSave = value;
+            if (value is { } save)
+                KeepInNoticeHistory(new AppNotice(save.Text, !save.Success, save.Time, null));
+        }
+    }
+    private (string Text, bool Success, DateTime Time)? _lastSave;
 
     // Road network files to write when saving (and exporting): areas changed since the map was loaded, and those taken
     // back from the project.

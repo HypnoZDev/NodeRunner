@@ -33,6 +33,10 @@ internal static class Icons
     public const string File = "\ue0c0";
     public const string Film = "\ue0d0";
     public const string FolderOpen = "\ue247";
+    public const string Bell = "\ue059";
+    public const string BellDot = "\ue42b";
+    public const string History = "\ue1f5";
+    public const string ChartPie = "\ue06b";
     public const string Footprints = "\ue3b9";
     public const string Gauge = "\ue1bf";
     public const string GitBranch = "\ue0e2";

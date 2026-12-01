@@ -28,7 +28,7 @@ internal sealed class StatusBar(AppState state, ModelLayer modelLayer, Action op
         if (DockLayout.BeginSideBar("##statusbar", ImGuiDir.Down, ImGui.GetTextLineHeight() + PaddingY * 2 + 2))
         {
             var right = RightTexts();
-            float rightWidth = ImGui.CalcTextSize(right.Errors).X + ImGui.CalcTextSize(right.Position).X + ImGui.CalcTextSize(right.Edition).X
+            float rightWidth = ImGui.CalcTextSize(right.Bell).X + Gap + ImGui.CalcTextSize(right.Errors).X + ImGui.CalcTextSize(right.Position).X + ImGui.CalcTextSize(right.Edition).X
                 + ImGui.CalcTextSize(right.Fps).X + Gap * 3;
             float rightX = ImGui.GetWindowWidth() - ImGui.GetStyle().WindowPadding.X - rightWidth;
             bool any = DrawStatus();
@@ -245,7 +245,7 @@ internal sealed class StatusBar(AppState state, ModelLayer modelLayer, Action op
                 (L("Molette"), L("vitesse")), (K(Input.KeyAction.Search), L("rechercher")), (K(Input.KeyAction.Shortcuts), L("raccourcis"))];
     }
 
-    private readonly record struct RightPart(string Errors, string Position, string Edition, string Fps, int ErrorCount);
+    private readonly record struct RightPart(string Bell, string Errors, string Position, string Edition, string Fps, int ErrorCount);
 
     private RightPart RightTexts()
     {
@@ -255,7 +255,8 @@ internal sealed class StatusBar(AppState state, ModelLayer modelLayer, Action op
         string fps = $"{Icons.Gauge}  {ImGui.GetIO().Framerate:0} FPS";
         int errorCount = Diagnostics.ErrorLog.Count;
         string errors = errorCount > 0 ? $"{Icons.TriangleAlert}  {errorCount}" : Icons.TriangleAlert;
-        return new RightPart(errors, position, edition, fps, errorCount);
+        string bell = state.UnseenNotices > 0 ? $"{Icons.BellDot}  {state.UnseenNotices}" : Icons.Bell;
+        return new RightPart(bell, errors, position, edition, fps, errorCount);
     }
 
     private void DrawRight(RightPart right, float x)
@@ -265,6 +266,8 @@ internal sealed class StatusBar(AppState state, ModelLayer modelLayer, Action op
             return; // Window too narrow: the left part wins.
 
         ImGui.SetCursorPosX(x);
+        DrawBell(right.Bell);
+        ImGui.SameLine(0, Gap);
         if (right.ErrorCount > 0)
             ImGui.TextColored(Diagnostics.ErrorLog.Unseen > 0 ? UiTheme.Error : UiTheme.Warning, right.Errors);
         else
@@ -276,6 +279,58 @@ internal sealed class StatusBar(AppState state, ModelLayer modelLayer, Action op
         ImGui.TextDisabled(right.Edition);
         ImGui.SameLine(0, Gap);
         ImGui.TextUnformatted(right.Fps);
+    }
+
+    // The bell: past messages (notices, save results), newest first.
+    private void DrawBell(string bell)
+    {
+        if (state.UnseenNotices > 0)
+            ImGui.TextColored(UiTheme.Accent, bell);
+        else
+            ImGui.TextDisabled(bell);
+        if (ImGui.IsItemHovered())
+        {
+            ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+            ImGui.SetTooltip(state.UnseenNotices > 0 ? L($"{state.UnseenNotices} message(s) non lu(s) : clic pour les relire") : L("Messages récents : clic pour les relire"));
+            if (ImGui.IsItemClicked())
+                ImGui.OpenPopup("##notice_history");
+        }
+        var below = ImGui.GetItemRectMin();
+        float width = ImGui.GetFontSize() * 30f;
+        ImGui.SetNextWindowPos(new Vector2(MathF.Max(8f, below.X + ImGui.GetItemRectSize().X - width), below.Y - 6f), ImGuiCond.Appearing, new Vector2(0f, 1f));
+        ImGui.SetNextWindowSize(new Vector2(width, 0f));
+        if (!ImGui.BeginPopup("##notice_history"))
+            return;
+        state.MarkNoticesSeen();
+        ImGui.TextUnformatted($"{Icons.Bell}  " + L("Messages"));
+        var history = state.NoticeHistory;
+        if (history.Count > 0)
+        {
+            ImGui.SameLine(width - ImGui.GetStyle().WindowPadding.X - ImGui.CalcTextSize(L("Vider")).X - ImGui.GetStyle().FramePadding.X * 2f);
+            if (ImGui.SmallButton(L("Vider")))
+                state.ClearNoticeHistory();
+        }
+        ImGui.Separator();
+        if (history.Count == 0)
+            ImGui.TextDisabled(L("Aucun message pour l'instant."));
+        else if (ImGui.BeginChild("##notice_list", new Vector2(0f, MathF.Min(ImGui.GetFontSize() * 22f, history.Count * ImGui.GetFontSize() * 2.6f + 8f))))
+        {
+            ImGui.PushTextWrapPos(0f);
+            for (int i = history.Count - 1; i >= 0; i--)
+            {
+                var notice = history[i];
+                ImGui.TextColored(notice.IsWarning ? UiTheme.Warning : UiTheme.Success, notice.IsWarning ? Icons.TriangleAlert : Icons.Check);
+                ImGui.SameLine();
+                ImGui.TextDisabled(notice.Time.ToString("HH:mm:ss"));
+                ImGui.SameLine();
+                ImGui.TextUnformatted(notice.Text);
+            }
+            ImGui.PopTextWrapPos();
+            ImGui.EndChild();
+        }
+        else
+            ImGui.EndChild();
+        ImGui.EndPopup();
     }
 
     private static void Item(string icon, string text, Vector4? color = null)

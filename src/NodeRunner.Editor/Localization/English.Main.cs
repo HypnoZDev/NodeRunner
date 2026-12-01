@@ -362,5 +362,10 @@ public static partial class English
         ("poser la rangée", "place the row"),
         ("rectangle de sélection", "selection rectangle"),
         ("terminer", "finish"),
+        ("Aucun message pour l'instant.", "No messages yet."),
+        ("Messages", "Messages"),
+        ("Messages récents : clic pour les relire", "Recent messages: click to read them again"),
+        ("Vider", "Clear"),
+        ("{0} message(s) non lu(s) : clic pour les relire", "{0} unread message(s): click to read them"),
     ];
 }
