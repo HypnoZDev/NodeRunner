@@ -14,6 +14,9 @@ internal static class ResourceScan
 {
     public sealed record Result(List<DependencyCheck.Issue> Issues, int Files)
     {
+        // A whole resource only (not a project's stream folder).
+        public EscrowCheck.Result? Escrow { get; set; }
+
         public int Errors => Issues.Count(i => DependencyCheck.IsError(i.Kind));
         public int Warnings => Issues.Count - Errors;
     }
@@ -46,6 +49,7 @@ internal static class ResourceScan
         bool maps = streamed.Any(f => f.EndsWith(".ymap", StringComparison.OrdinalIgnoreCase));
         result.Issues.InsertRange(0, DependencyCheck.CheckManifest(manifest is null ? null : Path.GetFileName(manifest), lua,
             all.Select(Relative).ToList(), maps));
+        result.Escrow = EscrowCheck.Check([.. all.Select(f => (Relative(f), Size(f), Head(f)))], lua);
         return result;
     }
 
@@ -86,6 +90,32 @@ internal static class ResourceScan
         }
         var issues = DependencyCheck.Check(files, types, maps, unreadable, game, Memory);
         return new Result(issues, files.Count);
+    }
+
+    private static long Size(string file)
+    {
+        try
+        {
+            return new FileInfo(file).Length;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return 0;
+        }
+    }
+
+    private static byte[] Head(string file)
+    {
+        try
+        {
+            using var stream = File.OpenRead(file);
+            var head = new byte[4];
+            return head[..stream.Read(head)];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
     }
 
     private static long? Memory(string file)
@@ -151,7 +181,46 @@ internal static class ResourceScan
         Section(L("Avertissements"), false);
         if (result.Issues.Count == 0 && failed.Count == 0)
             text.Append(L("Aucun problème trouvé.")).Append('\n');
+        if (result.Escrow is { } escrow)
+            EscrowReport(text, escrow);
         return text.ToString();
+    }
+
+    public static string Text(EscrowCheck.Issue issue) => issue.Kind switch
+    {
+        EscrowCheck.Kind.NoAccessFile => L("fichier caché .fxap absent : FiveM refusera la ressource (« Failed to verify protected resource »). Certains logiciels FTP ne copient pas les fichiers cachés"),
+        EscrowCheck.Kind.TooLarge => L($"la ressource fait {issue.Value / (1024.0 * 1024 * 1024):0.00} Go : le portail Cfx refuse plus de 1 Go"),
+        EscrowCheck.Kind.NoLua54 => L("pas de ligne lua54 'yes' : demandée par Cfx pour protéger les scripts Lua (recommandé)"),
+        EscrowCheck.Kind.ModelLeftOpen => L("modèle laissé lisible alors qu'Asset Escrow peut le protéger"),
+        EscrowCheck.Kind.ScriptLeftOpen => L("script laissé lisible (escrow_ignore) : à garder seulement pour une configuration"),
+        EscrowCheck.Kind.NuiPage => L("ui_page : les pages NUI ne sont pas protégées par Asset Escrow"),
+        EscrowCheck.Kind.UnusedIgnore => L("ligne escrow_ignore qui ne correspond à aucun fichier"),
+        _ => issue.Kind.ToString(),
+    };
+
+    // What Asset Escrow protects, type by type, then what to fix before the upload.
+    private static void EscrowReport(StringBuilder text, EscrowCheck.Result escrow)
+    {
+        text.Append("\n## ").Append(L("FiveM Asset Escrow")).Append("\n\n");
+        text.Append(escrow.Escrowed
+            ? L("Ressource déjà protégée par Asset Escrow. Seuls les scripts Lua et les modèles .ydr / .ydd / .yft peuvent l'être : le reste reste lisible par tout le monde.")
+            : L("Ressource pas encore protégée. Une fois envoyée sur le portail Cfx, seuls les scripts Lua et les modèles .ydr / .ydd / .yft hors escrow_ignore seront chiffrés : le reste restera lisible par tout le monde."))
+            .Append("\n\n");
+        text.Append("| ").Append(L("Type")).Append(" | ").Append(L("Protégés")).Append(" | ").Append(L("Lisibles")).Append(" |\n|---|---|---|\n");
+        foreach (var group in escrow.Files.GroupBy(f => Path.GetExtension(f.Path).ToLowerInvariant()).OrderByDescending(g => g.Count(f => f.Protected)).ThenBy(g => g.Key))
+            text.Append("| ").Append(group.Key.Length == 0 ? L("(sans extension)") : group.Key)
+                .Append(" | ").Append(group.Count(f => f.Protected)).Append(" | ").Append(group.Count(f => !f.Protected)).Append(" |\n");
+        text.Append('\n');
+        foreach (bool errors in new[] { true, false })
+        {
+            var lines = escrow.Issues.Where(i => EscrowCheck.IsError(i.Kind) == errors).ToList();
+            if (lines.Count == 0)
+                continue;
+            text.Append("### ").Append(errors ? L("Erreurs") : L("Avertissements")).Append("\n\n");
+            foreach (var issue in lines)
+                text.Append("- ").Append(issue.File.Length == 0 ? "" : $"`{issue.File}` : ").Append(Text(issue)).Append('\n');
+            text.Append('\n');
+        }
     }
 
     // Writes the report; null if it could not be written.

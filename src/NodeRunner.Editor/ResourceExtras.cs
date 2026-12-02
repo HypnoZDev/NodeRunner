@@ -21,7 +21,11 @@ public static partial class ResourceExtras
 
     private static readonly string[] CodeExtensions = [".lua", ".js", ".dll", ".net.dll", ".html", ".css"];
 
-    public sealed record Manifest(List<(string Type, string Path)> DataFiles, List<string> Files, List<string> Scripts);
+    public sealed record Manifest(List<(string Type, string Path)> DataFiles, List<string> Files, List<string> Scripts)
+    {
+        // Files left out of the FiveM Asset Escrow encryption.
+        public List<string> EscrowIgnore { get; } = [];
+    }
 
     public static bool IsManifest(string name) => ManifestNames.Contains(name, StringComparer.OrdinalIgnoreCase);
 
@@ -43,6 +47,8 @@ public static partial class ResourceExtras
                 manifest.Files.AddRange(values);
             else if (ScriptKeys.Contains(key))
                 manifest.Scripts.AddRange(values);
+            else if (key == "escrow_ignore")
+                manifest.EscrowIgnore.AddRange(values);
         }
         return manifest;
     }

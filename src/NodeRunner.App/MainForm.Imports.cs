@@ -363,8 +363,16 @@ internal sealed unsafe partial class MainForm
         string text = scan.Issues.Count == 0
             ? L($"Ressource « {name} » : {scan.Files} fichier(s) dans stream, aucun problème trouvé.")
             : L($"Ressource « {name} » : {scan.Files} fichier(s) dans stream, {scan.Errors} erreur(s), {scan.Warnings} avertissement(s).");
-        ShowImportMessage(text, title, scan.Errors > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information,
-            scan.Issues.Count > 0 ? path : null);
+        if (scan.Escrow is { } escrow)
+        {
+            int locked = escrow.Files.Count(f => f.Protected);
+            text += "\n\n" + (escrow.Escrowed
+                ? L($"Asset Escrow : {locked} fichier(s) protégé(s), {escrow.Files.Count - locked} lisible(s).")
+                : L($"Asset Escrow (pas encore envoyée) : {locked} fichier(s) seront protégés, {escrow.Files.Count - locked} resteront lisibles."));
+            if (escrow.Issues.Count > 0)
+                text += " " + L($"{escrow.Errors} erreur(s), {escrow.Warnings} avertissement(s) pour l'escrow.");
+        }
+        ShowImportMessage(text, title, scan.Errors > 0 || scan.Escrow?.Errors > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information, path);
     }
 
     // The links between the project's files after an import (types, models, textures), written in the project's folder.
