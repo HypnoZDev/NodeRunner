@@ -86,8 +86,8 @@ public static partial class EscrowPackage
         return text + "\n" + add;
     }
 
-    // Writes the ZIP (replaced if it exists). folder: the resource on disk.
-    public static void Write(string folder, Plan plan, string zipPath)
+    // Writes the ZIP (replaced if it exists). folder: the resource on disk. written: files done so far.
+    public static void Write(string folder, Plan plan, string zipPath, Action<int>? written = null, CancellationToken cancel = default)
     {
         string temporary = zipPath + ".tmp";
         File.Delete(temporary);
@@ -96,8 +96,13 @@ public static partial class EscrowPackage
             string root = plan.Entries.Count > 0 ? plan.Entries[0].Target.Split('/')[0] : Path.GetFileName(folder);
             using (var writer = new StreamWriter(zip.CreateEntry($"{root}/{plan.ManifestName}").Open(), new UTF8Encoding(false)))
                 writer.Write(plan.Manifest);
+            int done = 0;
             foreach (var (source, target) in plan.Entries)
+            {
+                cancel.ThrowIfCancellationRequested();
                 zip.CreateEntryFromFile(Path.Combine(folder, source), target, CompressionLevel.Optimal);
+                written?.Invoke(++done);
+            }
         }
         File.Move(temporary, zipPath, overwrite: true);
     }

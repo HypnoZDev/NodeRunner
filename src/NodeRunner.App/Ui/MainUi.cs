@@ -63,7 +63,7 @@ internal sealed class MainUi
             OpenProject = () => OpenProjectRequested = true,
             ImportMapping = () => ImportMappingRequested = true,
         };
-        _exportWindow = new ExportWindow(state, () => ChooseExportFolderRequested = true, () => SaveSoloPackRequested = true, f => EscrowPackageFolder = f);
+        _exportWindow = new ExportWindow(state, () => ChooseExportFolderRequested = true, () => SaveSoloPackRequested = true, f => Escrow.Open(f));
         ProjectWindow = new ProjectWindow(state, () => ChooseProjectsFolderRequested = true);
         _onlineWindow = new OnlineWindow(state);
         GameLink = new GameLinkWindow(state);
@@ -399,8 +399,7 @@ internal sealed class MainUi
 
     public bool CheckResourceRequested { get; set; }
 
-    // A resource to package for Asset Escrow; empty: ask for it.
-    public string? EscrowPackageFolder { get; set; }
+    public EscrowWindow Escrow { get; } = new();
 
     public GameLinkWindow GameLink { get; }
 
@@ -656,6 +655,7 @@ internal sealed class MainUi
         _interiorWindow.Draw();
         _imagePropWindow.Draw();
         _onlineWindow.Draw();
+        Escrow.Draw();
         GameLink.Draw();
         _errorWindow.Draw();
         _protectedWindow.Draw();
@@ -1089,7 +1089,7 @@ internal sealed class MainUi
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
                 ImGui.SetTooltip(L("Vérifie un dossier de ressource FiveM (le tien ou un mapping téléchargé) sans lancer le jeu : fxmanifest.lua,\nfichiers en double dans stream, objets sans type, types sans modèle ni textures, fichiers trop gros..."));
             if (ImGui.MenuItem(L($"{Icons.Package}  Préparer pour Asset Escrow..."), null, false, !_state.IsOtherGame))
-                EscrowPackageFolder = "";
+                Escrow.Open("");
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
                 ImGui.SetTooltip(L("Fait le ZIP d'une ressource à envoyer sur portal.cfx.re pour la vendre sur Tebex :\nmodèles rangés pour être protégés, textures, cartes et configuration laissées lisibles, escrow_ignore écrit."));
             if (ImGui.MenuItem(L(GameLinkWindow.Title), null, false, !_state.IsOtherGame))

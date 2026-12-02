@@ -375,87 +375,30 @@ internal sealed unsafe partial class MainForm
         ShowImportMessage(text, title, scan.Errors > 0 || scan.Escrow?.Errors > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information, path);
     }
 
-    // A ZIP of a resource ready for the Cfx portal; folder: the resource, empty to ask for it.
-    private void PrepareEscrowPackage(string folder)
+    // The resource for the Asset Escrow assistant.
+    private void BrowseForEscrowResource()
     {
-        string title = L("Préparer pour Asset Escrow");
-        if (folder.Length == 0)
+        using var browse = new FolderBrowserDialog
         {
-            using var browse = new FolderBrowserDialog
-            {
-                Description = L("Choisis le dossier de la ressource FiveM à protéger (celui qui contient fxmanifest.lua)."),
-                UseDescriptionForTitle = true,
-            };
-            if (browse.ShowDialog(this) != DialogResult.OK)
-                return;
-            folder = browse.SelectedPath;
-        }
-        folder = Path.GetFullPath(folder).TrimEnd('\\', '/');
-        string name = Path.GetFileName(folder);
-        string manifest = Path.Combine(folder, NodeRunner.Editor.FiveMResource.ManifestFileName);
-        if (!File.Exists(manifest) && File.Exists(Path.Combine(folder, "__resource.lua")))
-            manifest = Path.Combine(folder, "__resource.lua");
-        List<(string Path, long Bytes, byte[] Head)> files;
-        string lua;
-        try
-        {
-            lua = File.ReadAllText(manifest);
-            files = [.. Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Select(f =>
-            {
-                using var stream = File.OpenRead(f);
-                var head = new byte[4];
-                return (Path.GetRelativePath(folder, f).Replace('\\', '/'), stream.Length, head[..stream.Read(head)]);
-            })];
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            MessageBox.Show(this, L($"Impossible de lire la ressource (fxmanifest.lua introuvable ou fichier verrouillé) :\n{ex.Message}"), title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-        if (files.Any(f => NodeRunner.Editor.EscrowCheck.IsEncrypted(f.Head)))
-        {
-            MessageBox.Show(this, L("Cette ressource est déjà protégée par Asset Escrow : il faut partir de la version d'origine, non chiffrée."), title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-        var plan = NodeRunner.Editor.EscrowPackage.Prepare(name, [.. files.Select(f => f.Path)], lua);
-        long bytes = files.Where(f => plan.Entries.Any(e => e.Source == f.Path)).Sum(f => f.Bytes);
-        if (bytes > NodeRunner.Editor.EscrowCheck.MaxUploadBytes)
-        {
-            MessageBox.Show(this, L($"La ressource fait {bytes / (1024.0 * 1024 * 1024):0.00} Go : le portail Cfx refuse plus de 1 Go. Réduis la taille des textures ou partage le mapping en plusieurs ressources."), title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
+            Description = L("Choisis le dossier de la ressource FiveM à protéger (celui qui contient fxmanifest.lua)."),
+            UseDescriptionForTitle = true,
+        };
+        if (browse.ShowDialog(this) == DialogResult.OK)
+            _ui.Escrow.Load(browse.SelectedPath);
+    }
+
+    // Where the Asset Escrow assistant writes its ZIP.
+    private void ChooseEscrowZip()
+    {
         using var save = new SaveFileDialog
         {
-            Title = title,
-            FileName = $"{name}-escrow.zip",
+            Title = L("Préparer pour Asset Escrow"),
+            FileName = _ui.Escrow.SuggestedName,
             Filter = L("Archive ZIP (*.zip)|*.zip"),
             InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
         };
-        if (save.ShowDialog(this) != DialogResult.OK)
-            return;
-        Cursor = Cursors.WaitCursor;
-        try
-        {
-            NodeRunner.Editor.EscrowPackage.Write(folder, plan, save.FileName);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
-        {
-            MessageBox.Show(this, L($"Le ZIP n'a pas pu être écrit :\n{ex.Message}"), title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-        finally
-        {
-            Cursor = Cursors.Default;
-        }
-        int locked = plan.Entries.Count(e => e.Target.StartsWith($"{name}/{NodeRunner.Editor.EscrowPackage.LockedFolder}/", StringComparison.Ordinal))
-            + plan.Entries.Count(e => e.Source.EndsWith(".lua", StringComparison.OrdinalIgnoreCase) && !plan.OpenScripts.Contains(e.Source));
-        string text = L($"ZIP prêt : {plan.Entries.Count} fichier(s), dont {locked} seront protégés (modèles et scripts).")
-            + (plan.OpenScripts.Count > 0 ? "\n" + L($"Laissés lisibles pour l'acheteur : {string.Join(", ", plan.OpenScripts)}.") : "")
-            + (plan.LeftOut.Count > 0 ? "\n" + L($"{plan.LeftOut.Count} fichier(s) de NodeRunner ou de Windows retiré(s).") : "")
-            + "\n\n" + L("Envoie-le sur portal.cfx.re > Create an asset, puis choisis-le dans un paquet Tebex de type « FiveM Asset ». Textures (.ytd), collisions (.ybn) et cartes (.ymap / .ytyp) ne sont jamais chiffrées par Asset Escrow.")
-            + "\n\n" + L("Ouvrir le dossier du ZIP ?");
-        if (MessageBox.Show(this, text, title, MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
-            System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{save.FileName}\"");
+        if (save.ShowDialog(this) == DialogResult.OK)
+            _ui.Escrow.Start(save.FileName);
     }
 
     // The links between the project's files after an import (types, models, textures), written in the project's folder.
