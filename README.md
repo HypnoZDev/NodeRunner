@@ -138,6 +138,8 @@ Créez un MLO, dupliquez un intérieur ailleurs sur la carte, gérez ses salles,
 
 Aucune installation de .NET supplémentaire n'est nécessaire. Les mises à jour peuvent ensuite être lancées depuis NodeRunner ; enregistrez toujours vos modifications avant.
 
+Documentation : https://www.insiderockstar.fr/noderunner/documentation/index.html
+
 | Configuration | Prérequis |
 | :--- | :--- |
 | Système | Windows 10 ou 11, 64 bits |
