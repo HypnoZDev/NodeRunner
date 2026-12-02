@@ -138,6 +138,8 @@ Create an MLO, duplicate an interior elsewhere on the map, manage rooms, portals
 
 No additional .NET installation is required. Future updates can be started from NodeRunner; always save your changes first.
 
+Documentation : https://www.insiderockstar.fr/noderunner/documentation/index.html
+
 | Requirement | Details |
 | :--- | :--- |
 | OS | Windows 10 or 11, 64-bit |
