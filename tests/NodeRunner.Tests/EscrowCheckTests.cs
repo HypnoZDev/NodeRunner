@@ -49,7 +49,7 @@ public class EscrowCheckTests
         Assert.Equal([EscrowCheck.Kind.NoLua54], Kinds(EscrowCheck.Check([F("client.lua")], "fx_version 'cerulean'")));
         Assert.Empty(EscrowCheck.Check([F("client.lua")], "lua54 \"yes\"").Issues);
         // Nothing to protect: not needed.
-        Assert.Empty(EscrowCheck.Check([F("client.lua")], "escrow_ignore { '*.lua' }").Issues.Where(i => i.Kind == EscrowCheck.Kind.NoLua54));
+        Assert.DoesNotContain(EscrowCheck.Check([F("client.lua")], "escrow_ignore { '*.lua' }").Issues, i => i.Kind == EscrowCheck.Kind.NoLua54);
     }
 
     [Fact]

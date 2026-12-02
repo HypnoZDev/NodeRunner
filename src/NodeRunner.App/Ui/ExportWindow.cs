@@ -11,7 +11,7 @@ namespace NodeRunner.App.Ui;
 // "Export as a FiveM resource" window: resource name, destination folder (a server's "resources" folder), list of the
 // map files, the check before export (conflicts with other resources and projects, deleted scenery), then the line to
 // add to server.cfg. The same window exports a single-player pack (dlc.rpf).
-internal sealed class ExportWindow(AppState state, Action chooseFolder, Action chooseSoloPackFile)
+internal sealed class ExportWindow(AppState state, Action chooseFolder, Action chooseSoloPackFile, Action<string> prepareEscrow)
 {
     public const string Title = $"{Icons.Package}  Exporter en ressource FiveM###Export";
     public const string SoloTitle = $"{Icons.Package}  Exporter en pack solo###Export";
@@ -912,6 +912,13 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
             ImGui.SameLine();
             if (Widgets.Button(L($"{Icons.FolderOpen}  Ouvrir le dossier")) && Directory.Exists(folder))
                 System.Diagnostics.Process.Start("explorer.exe", folder);
+            if (result.Success && !_solo)
+            {
+                ImGui.SameLine();
+                if (Widgets.Button(L($"{Icons.Package}  Préparer pour Asset Escrow..."),
+                        L("ZIP prêt à envoyer sur portal.cfx.re : modèles protégés, textures, cartes et configuration lisibles")))
+                    prepareEscrow(folder);
+            }
         }
         if (result.Success)
             DrawResourceCheck();

@@ -229,6 +229,12 @@ internal sealed unsafe partial class MainForm
             BrowseForResourceCheck();
         }
 
+        if (_ui.EscrowPackageFolder is { } escrowFolder)
+        {
+            _ui.EscrowPackageFolder = null;
+            PrepareEscrowPackage(escrowFolder);
+        }
+
         if (_ui.UnlinkFolderRequested)
         {
             _ui.UnlinkFolderRequested = false;

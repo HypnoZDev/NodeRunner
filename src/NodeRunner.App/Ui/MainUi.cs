@@ -63,7 +63,7 @@ internal sealed class MainUi
             OpenProject = () => OpenProjectRequested = true,
             ImportMapping = () => ImportMappingRequested = true,
         };
-        _exportWindow = new ExportWindow(state, () => ChooseExportFolderRequested = true, () => SaveSoloPackRequested = true);
+        _exportWindow = new ExportWindow(state, () => ChooseExportFolderRequested = true, () => SaveSoloPackRequested = true, f => EscrowPackageFolder = f);
         ProjectWindow = new ProjectWindow(state, () => ChooseProjectsFolderRequested = true);
         _onlineWindow = new OnlineWindow(state);
         GameLink = new GameLinkWindow(state);
@@ -398,6 +398,9 @@ internal sealed class MainUi
     public bool LinkFolderRequested { get; set; }
 
     public bool CheckResourceRequested { get; set; }
+
+    // A resource to package for Asset Escrow; empty: ask for it.
+    public string? EscrowPackageFolder { get; set; }
 
     public GameLinkWindow GameLink { get; }
 
@@ -1085,6 +1088,10 @@ internal sealed class MainUi
                 CheckResourceRequested = true;
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
                 ImGui.SetTooltip(L("Vérifie un dossier de ressource FiveM (le tien ou un mapping téléchargé) sans lancer le jeu : fxmanifest.lua,\nfichiers en double dans stream, objets sans type, types sans modèle ni textures, fichiers trop gros..."));
+            if (ImGui.MenuItem(L($"{Icons.Package}  Préparer pour Asset Escrow..."), null, false, !_state.IsOtherGame))
+                EscrowPackageFolder = "";
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip(L("Fait le ZIP d'une ressource à envoyer sur portal.cfx.re pour la vendre sur Tebex :\nmodèles rangés pour être protégés, textures, cartes et configuration laissées lisibles, escrow_ignore écrit."));
             if (ImGui.MenuItem(L(GameLinkWindow.Title), null, false, !_state.IsOtherGame))
                 GameLink.Open();
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
