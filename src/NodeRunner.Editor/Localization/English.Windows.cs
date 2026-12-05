@@ -1761,5 +1761,25 @@ public static partial class English
         ("{0}  Choisir un fichier .cwproj...", "{0}  Choose a .cwproj file..."),
         ("{0}  Importer ({1} fichier(s))##cw_import", "{0}  Import ({1} file(s))##cw_import"),
         ("{0}  Importer un projet CodeWalker (.cwproj)...", "{0}  Import a CodeWalker project (.cwproj)..."),
+
+        // LOD links (export check)
+        ("{0} objet(s) reliés à un LOD d'un YMAP parent absent", "{0} object(s) linked to a LOD in a missing parent YMAP"),
+        ("Le YMAP qui contient leur version simplifiée n'est ni dans le jeu ni dans le projet : de loin, rien ne les remplace. Ajoutez ce YMAP au projet.",
+            "The YMAP holding their simplified version is neither in the game nor in the project: from far away nothing stands for them. Add that YMAP to the project."),
+        ("{0} objet(s) reliés à un LOD qui n'existe pas", "{0} object(s) linked to a LOD that does not exist"),
+        ("Le numéro de leur parent dépasse la liste des objets du YMAP (fichier modifié dans un autre outil ?). Le jeu peut afficher le mauvais objet de loin ou planter le chargement du YMAP.",
+            "Their parent's number is past the YMAP's list of objects (file changed in another tool?). The game may draw the wrong object from far away or fail to load the YMAP."),
+        ("{0} objet(s) reliés à un « LOD » qui n'est pas plus simple qu'eux", "{0} object(s) linked to a \"LOD\" that is not simpler than them"),
+        ("Leur parent n'a pas un niveau de détail plus grossier (HD -> LOD -> SLOD) : le jeu ignore ce lien.",
+            "Their parent does not have a coarser level of detail (HD -> LOD -> SLOD): the game ignores the link."),
+        ("{0} objet(s) marqués « sans LOD » mais reliés à un LOD", "{0} object(s) marked \"no LOD\" but linked to one"),
+        ("Niveau « Orphan HD » avec un numéro de parent : le jeu ignore ce parent. Sans effet visible.",
+            "\"Orphan HD\" level with a parent number: the game ignores that parent. No visible effect."),
+        ("{0} objet(s) gardent le lien vers un LOD d'un autre YMAP", "{0} object(s) keep a link to a LOD of another YMAP"),
+        ("Souvent des objets ou intérieurs recopiés d'un YMAP du jeu : leur YMAP n'a pas de YMAP parent, le jeu ignore ce lien. Sans effet visible.",
+            "Often objects or interiors copied from a game YMAP: their YMAP has no parent YMAP, the game ignores the link. No visible effect."),
+        ("{0} objet(s) dont le LOD est supprimé", "{0} object(s) whose LOD is deleted"),
+        ("Leur version simplifiée est supprimée : ils restent visibles jusqu'à leur propre distance, puis plus rien ne les représente de loin.",
+            "Their simplified version is deleted: they stay visible up to their own distance, then nothing stands for them from far away."),
     ];
 }

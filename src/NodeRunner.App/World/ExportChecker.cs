@@ -39,7 +39,9 @@ internal static partial class ExportChecker
         // game's file (not a saved version), so that the objects' SourceIndex is their index in it.
         IReadOnlyList<(List<MapEntity> All, bool FromGameFile)>? Sources = null,
         // The project's own files shipped as they are (models, textures, collisions...): full paths.
-        IReadOnlyList<string>? ProjectFiles = null);
+        IReadOnlyList<string>? ProjectFiles = null,
+        // Broken links between objects and their simplified version (LOD), found on the interface thread.
+        IReadOnlyList<LodChainCheck.Issue>? LodIssues = null);
 
     // Scenario points and road nodes as they are when the check starts (the check runs in the background).
     public sealed record PointCopy(ScenarioPoint Point, Vector3 Position, ScenarioCategory Category, string? TypeName, bool Changed);
@@ -90,8 +92,11 @@ internal static partial class ExportChecker
             .Select(p => new PointCopy(p, p.Position, p.Category, p.TypeName, p.IsMovedOrAdded)).ToList();
         var nodes = state.World.PathNetwork?.Areas.SelectMany(a => a.Nodes)
             .Select(n => new NodeCopy(n, n.Position, n.IsMovedOrAdded)).ToList();
+        var lodIssues = state.World.Maps is { } library
+            ? state.MapsToExport.SelectMany(m => LodChainCheck.Check(m, library.ParentMap(m))).ToList()
+            : [];
         return new Input(maps, stillSeen, state.ExportFolder, state.ExportResourceName, others, PathAreas: state.PathAreasToSave,
-            Scenarios: scenarios, Nodes: nodes, Sources: sources, ProjectFiles: ResourceExporter.ProjectFiles(state.SaveFolder));
+            Scenarios: scenarios, Nodes: nodes, Sources: sources, ProjectFiles: ResourceExporter.ProjectFiles(state.SaveFolder), LodIssues: lodIssues);
     }
 
     public static Result Run(Input input, WorldLoader world)
@@ -369,12 +374,43 @@ internal static partial class ExportChecker
         CheckPlacements(input, world, names, removedEntities, cuts, items);
         CheckNavMesh(world, names, addedEntities, sceneryEntities, cuts, items);
         CheckInteriors(input, world, names, items);
+        CheckLodLinks(input, names, items);
 
         summary = L($"{input.Maps.Count} YMAP vérifiés ({removedTotal} objets retirés du jeu, {scanned} conflits). {summary}");
         return new Result(items, summary, cuts, occlusionCuts);
     }
 
     // Interiors placed by the shipped maps whose definition is broken (Properties > Interior health tells what).
+    // Objects whose link to their simplified version (LOD) is broken: they vanish, or stay drawn, from far away.
+    private static void CheckLodLinks(Input input, HashNames names, List<ExportCheckItem> items)
+    {
+        foreach (var group in (input.LodIssues ?? []).GroupBy(i => i.Kind).OrderBy(g => LodChainCheck.IsError(g.Key) ? 0 : 1))
+        {
+            var issues = group.ToList();
+            int n = issues.Count;
+            var (title, advice) = group.Key switch
+            {
+                LodChainCheck.Kind.ParentMapMissing => (L($"{n} objet(s) reliés à un LOD d'un YMAP parent absent"),
+                    L("Le YMAP qui contient leur version simplifiée n'est ni dans le jeu ni dans le projet : de loin, rien ne les remplace. Ajoutez ce YMAP au projet.")),
+                LodChainCheck.Kind.NoParentMap => (L($"{n} objet(s) gardent le lien vers un LOD d'un autre YMAP"),
+                    L("Souvent des objets ou intérieurs recopiés d'un YMAP du jeu : leur YMAP n'a pas de YMAP parent, le jeu ignore ce lien. Sans effet visible.")),
+                LodChainCheck.Kind.ParentMissing => (L($"{n} objet(s) reliés à un LOD qui n'existe pas"),
+                    L("Le numéro de leur parent dépasse la liste des objets du YMAP (fichier modifié dans un autre outil ?). Le jeu peut afficher le mauvais objet de loin ou planter le chargement du YMAP.")),
+                LodChainCheck.Kind.ParentNotCoarser => (L($"{n} objet(s) reliés à un « LOD » qui n'est pas plus simple qu'eux"),
+                    L("Leur parent n'a pas un niveau de détail plus grossier (HD -> LOD -> SLOD) : le jeu ignore ce lien.")),
+                LodChainCheck.Kind.OrphanWithParent => (L($"{n} objet(s) marqués « sans LOD » mais reliés à un LOD"),
+                    L("Niveau « Orphan HD » avec un numéro de parent : le jeu ignore ce parent. Sans effet visible.")),
+                _ => (L($"{n} objet(s) dont le LOD est supprimé"),
+                    L("Leur version simplifiée est supprimée : ils restent visibles jusqu'à leur propre distance, puis plus rien ne les représente de loin.")),
+            };
+            string Describe(LodChainCheck.Issue i) =>
+                $"{names.Describe(i.Entity.ArchetypeHash)} ({i.Entity.LodLevel}, {(i.Entity.Map?.FilePath is { } p ? Path.GetFileName(p) : "")})"
+                + (i.Parent is { } parent ? L($" -> {names.Describe(parent.ArchetypeHash)} ({parent.LodLevel})") : "");
+            items.Add(new ExportCheckItem(LodChainCheck.IsError(group.Key), title, Limit(issues.Select(Describe).ToList()), advice,
+                Entities: issues.Take(MaxDetails).Select(i => i.Entity).ToList()));
+        }
+    }
+
     private static void CheckInteriors(Input input, WorldLoader world, HashNames names, List<ExportCheckItem> items)
     {
         if (world.Maps is not { } library)
