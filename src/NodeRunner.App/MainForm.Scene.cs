@@ -280,7 +280,10 @@ internal sealed unsafe partial class MainForm
 
         // The object about to be placed, under the mouse.
         if (!_state.Play.IsActive)
+        {
             DrawPlacementGhost(sceneViewProjection);
+            DrawMergeGhosts(sceneViewProjection);
+        }
 
         if (nightLights > 0f)
         {
@@ -398,6 +401,7 @@ internal sealed unsafe partial class MainForm
             return;
         DrawSelectionBox(lines, viewProjection);
         DrawPlacementBox(lines);
+        DrawMergeBoxes(lines);
         if (_state.World.PathNetwork is { } pathNetwork)
             PathNodeLayer.DrawSelected(lines, pathNetwork, _state.SelectedPathNodes, viewProjection, camera.Position);
         if (_state.SelectedScenario is { } selectedScenario)

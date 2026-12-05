@@ -282,6 +282,7 @@ internal sealed unsafe partial class MainForm : Form
         _pickBuffer?.Dispose();
         _placeBuffer?.Dispose();
         _state.Placing.Dispose();
+        _state.MergeGhosts.Dispose();
         _pickBuffer = null;
         _windowAlpha?.Dispose();
         _windowAlpha = null;

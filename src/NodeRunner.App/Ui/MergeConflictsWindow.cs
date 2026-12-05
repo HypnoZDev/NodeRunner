@@ -17,6 +17,9 @@ internal sealed class MergeConflictsWindow(AppState state)
     private PendingMerge? _merge;
     private Action<(string Text, bool Success, List<string> Conflicts)>? _done;
 
+    // The conflict shown in the 3D view.
+    private MergeConflict? _current;
+
     public bool IsOpen => _open && _merge is not null;
 
     public void Open(PendingMerge merge, Action<(string Text, bool Success, List<string> Conflicts)> done)
@@ -24,6 +27,16 @@ internal sealed class MergeConflictsWindow(AppState state)
         _merge = merge;
         _done = done;
         _open = true;
+        if (merge.Choosable.FirstOrDefault() is { } first)
+            GoTo(first);
+    }
+
+    private void Close()
+    {
+        _open = false;
+        _merge = null;
+        _current = null;
+        state.ShowMergeConflict(null);
     }
 
     public static string ChoiceText(MergeChoice choice) => choice switch
@@ -37,8 +50,9 @@ internal sealed class MergeConflictsWindow(AppState state)
     {
         if (!_open || _merge is not { } merge)
             return;
-        var center = ImGui.GetMainViewport().GetCenter();
-        ImGui.SetNextWindowPos(center, ImGuiCond.Appearing, new Vector2(0.5f, 0.5f));
+        // Beside the 3D view's right edge: the versions stay in sight.
+        var (scenePosition, sceneSize) = DockLayout.SceneArea;
+        ImGui.SetNextWindowPos(new Vector2(scenePosition.X + sceneSize.X - 16f, scenePosition.Y + 60f), ImGuiCond.Appearing, new Vector2(1f, 0f));
         ImGui.SetNextWindowSizeConstraints(new Vector2(Width, 0f), new Vector2(Width, float.MaxValue));
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(16, 14));
         bool visible = ImGui.Begin(L(Title), ref _open, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoDocking);
@@ -50,8 +64,8 @@ internal sealed class MergeConflictsWindow(AppState state)
                 _open = false;
         }
         ImGui.End();
-        if (!_open)
-            _merge = null;
+        if (!_open && _merge is not null)
+            Close();
     }
 
     private void DrawContent(PendingMerge merge)
@@ -83,6 +97,25 @@ internal sealed class MergeConflictsWindow(AppState state)
         if (Widgets.Button(L("Tout : prendre la leur##mc_all_theirs")))
             SetAll(conflicts, MergeChoice.Theirs);
 
+        var choosable = conflicts.Where(c => c.CanChoose).ToList();
+        int at = _current is null ? -1 : choosable.IndexOf(_current);
+        if (choosable.Count > 0)
+        {
+            ImGui.BeginDisabled(at <= 0);
+            if (Widgets.Button($"{Icons.ChevronLeft}##mc_prev", L("Conflit précédent")))
+                GoTo(choosable[at - 1]);
+            ImGui.EndDisabled();
+            ImGui.SameLine();
+            ImGui.BeginDisabled(at >= choosable.Count - 1);
+            if (Widgets.Button($"{Icons.ChevronRight}##mc_next", L("Conflit suivant")))
+                GoTo(choosable[at + 1]);
+            ImGui.EndDisabled();
+            ImGui.SameLine();
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextDisabled(at >= 0 ? L($"Dans la vue 3D : {at + 1} / {choosable.Count}") : L("Clique sur la cible d'un objet pour le voir dans la vue 3D."));
+            Widgets.Hint(L("Gris : jeu d'origine · bleu : ta version · orange : leur version. Clique sur une étiquette dans la vue 3D pour choisir."), wrap: true);
+        }
+
         if (ImGui.BeginTable("##mc_list", 4, ImGuiTableFlags.ScrollY | ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerV,
                 new Vector2(0f, Math.Min(340f, (conflicts.Count + 1) * ImGui.GetFrameHeightWithSpacing() + 4f))))
         {
@@ -97,6 +130,8 @@ internal sealed class MergeConflictsWindow(AppState state)
             {
                 var conflict = conflicts[i];
                 ImGui.TableNextRow();
+                if (conflict == _current)
+                    ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg1, Widgets.Col(UiTheme.Accent with { W = 0.22f }));
                 ImGui.TableNextColumn();
                 ImGui.AlignTextToFramePadding();
                 ImGui.TextUnformatted(names?.Describe(conflict.ArchetypeHash) ?? $"0x{conflict.ArchetypeHash:X8}");
@@ -139,15 +174,11 @@ internal sealed class MergeConflictsWindow(AppState state)
         {
             var result = state.ApplyMerge(merge);
             _done?.Invoke(result);
-            _open = false;
-            _merge = null;
+            Close();
         }
         ImGui.SameLine();
         if (Widgets.Button(L("Annuler##mc_cancel")))
-        {
-            _open = false;
-            _merge = null;
-        }
+            Close();
         Widgets.Hint(L("Tout est fait en une seule étape d'annulation (Ctrl+Z)."), wrap: true);
     }
 
@@ -159,11 +190,15 @@ internal sealed class MergeConflictsWindow(AppState state)
 
     private void GoTo(MergeConflict conflict)
     {
+        state.ShowMergeConflict(conflict);
+        if (conflict.CanChoose)
+            _current = conflict;
         if (conflict.Ours is { IsDeleted: false } entity)
-        {
             state.Select(entity);
-            state.FocusOn(entity);
-        }
+        if (state.MergeGhosts.Shown == conflict && state.MergeGhosts.Frame() is { } frame)
+            state.FocusOn(frame.Center, frame.Radius);
+        else if (conflict.Ours is { IsDeleted: false } shown)
+            state.FocusOn(shown);
         else
             state.FocusOn(conflict.Ours?.Position ?? conflict.Position, 15f);
     }

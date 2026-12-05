@@ -1801,5 +1801,16 @@ public static partial class English
         ("{0} conflit(s)", "{0} conflict(s)"),
         ("{0} conflit(s) réglé(s) à ta façon", "{0} conflict(s) settled your way"),
         ("« {0} » change aussi {1}", "“{0}” also changes {1}"),
+        (" : supprimé", ": deleted"),
+        ("Clic : garder cette version pour cet objet", "Click: keep this version for this object"),
+        ("Clique sur la cible d'un objet pour le voir dans la vue 3D.", "Click an object's target to see it in the 3D view."),
+        ("Conflit précédent", "Previous conflict"),
+        ("Conflit suivant", "Next conflict"),
+        ("Dans la vue 3D : {0} / {1}", "In the 3D view: {0} / {1}"),
+        ("Gris : jeu d'origine · bleu : ta version · orange : leur version. Clique sur une étiquette dans la vue 3D pour choisir.", "Grey: original game · blue: your version · orange: their version. Click a label in the 3D view to choose."),
+        ("Jeu d'origine", "Original game"),
+        ("Leur version", "Their version"),
+        ("Ma version", "My version"),
+        ("Version gardée pour cet objet", "Version kept for this object"),
     ];
 }

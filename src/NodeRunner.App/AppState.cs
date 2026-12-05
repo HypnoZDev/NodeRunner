@@ -535,6 +535,11 @@ internal sealed partial class AppState
 
     public PropPlacement Placing { get; } = new();
 
+    // The merge conflict looked at in the conflicts window, shown in the 3D view in each version.
+    public MergeGhosts MergeGhosts { get; } = new();
+
+    public void ShowMergeConflict(MergeConflict? conflict) => MergeGhosts.Show(conflict, World);
+
     // Object type the user wanted to place without a project: placing starts once a project is open and its map loaded.
     public uint? PlaceOnceProjectOpen { get; set; }
 

@@ -2,6 +2,7 @@ using System.Numerics;
 using ImGuiNET;
 using NodeRunner.App.Input;
 using NodeRunner.App.World;
+using NodeRunner.Editor;
 
 namespace NodeRunner.App.Ui;
 
@@ -66,6 +67,7 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
         ImGui.PopStyleVar(2);
 
         DrawBreadcrumb(position, size);
+        DrawMergeLabels(position, size);
         if (state.Placing.IsActive)
             DrawPlacementHint(position, size);
         else if (state.PathTest.IsActive && !state.MapCovered)
@@ -74,6 +76,63 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
             DrawGta4Notice(position, size);
         else if (state.IsClassic || state.IsRdr || state.IsManhunt2)
             DrawClassicNotice(position, size);
+    }
+
+    // The merge conflict looked at: a label over each version, a click on it chooses that version.
+    private void DrawMergeLabels(Vector2 position, Vector2 size)
+    {
+        var ghosts = state.MergeGhosts;
+        if (ghosts.Shown is not { } conflict || state.MapCovered || state.Play.IsActive)
+            return;
+        var viewProjection = state.Camera.ViewProjection(size.X / size.Y);
+        var versions = ghosts.Versions();
+        // A version deleted on one side has no place of its own: its label goes under the game's.
+        var anchor = versions.FirstOrDefault(v => v.Choice == MergeChoice.Game).Placement;
+        var used = new List<Vector2>();
+        for (int i = 0; i < versions.Count; i++)
+        {
+            var version = versions[i];
+            var placement = version.Placement ?? anchor;
+            if (placement is not { } where)
+                continue;
+            var top = Vector3.Transform(new Vector3((ghosts.BoundsMin.X + ghosts.BoundsMax.X) * 0.5f, (ghosts.BoundsMin.Y + ghosts.BoundsMax.Y) * 0.5f,
+                ghosts.BoundsMax.Z), MergeGhosts.Transform(where));
+            var clip = Vector4.Transform(new Vector4(top, 1f), viewProjection);
+            if (clip.W < 0.01f)
+                continue;
+            var at = position + new Vector2((clip.X / clip.W * 0.5f + 0.5f) * size.X, (0.5f - clip.Y / clip.W * 0.5f) * size.Y);
+            // Labels of versions standing at the same place go one under the other.
+            while (used.Any(u => Vector2.DistanceSquared(u, at) < 26f * 26f * UiTheme.Scale * UiTheme.Scale))
+                at.Y += 28f * UiTheme.Scale;
+            used.Add(at);
+            if (at.X < position.X || at.Y < position.Y || at.X > position.X + size.X || at.Y > position.Y + size.Y)
+                continue;
+
+            string name = version.Choice switch
+            {
+                MergeChoice.Game => L("Jeu d'origine"),
+                MergeChoice.Theirs => L("Leur version"),
+                _ => L("Ma version"),
+            };
+            if (version.Placement is null)
+                name += L(" : supprimé");
+            bool chosen = conflict.Choice == version.Choice;
+            ImGui.SetNextWindowPos(at, ImGuiCond.Always, new Vector2(0.5f, 1f));
+            ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(4f, 4f));
+            if (ImGui.Begin($"##merge_label{i}", OverlayFlags))
+            {
+                var color = MainForm.MergeColor(version.Choice);
+                ImGui.PushStyleColor(ImGuiCol.Button, chosen ? color with { W = 0.85f } : new Vector4(0.08f, 0.09f, 0.11f, 0.85f));
+                ImGui.PushStyleColor(ImGuiCol.ButtonHovered, color with { W = 0.65f });
+                ImGui.PushStyleColor(ImGuiCol.Text, chosen ? new Vector4(0.05f, 0.05f, 0.06f, 1f) : color);
+                if (ImGui.Button((chosen ? $"{Icons.Check}  " : "") + name + $"##merge_pick{i}"))
+                    conflict.Choice = version.Choice;
+                ImGui.PopStyleColor(3);
+                ImGui.SetItemTooltip(chosen ? L("Version gardée pour cet objet") : L("Clic : garder cette version pour cet objet"));
+            }
+            ImGui.End();
+            ImGui.PopStyleVar();
+        }
     }
 
     // Set by the interface: show the Project panel, and a map in the Scene panel.
