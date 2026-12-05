@@ -63,7 +63,9 @@ internal sealed class MainUi
             OpenProject = () => OpenProjectRequested = true,
             ImportMapping = () => ImportMappingRequested = true,
         };
-        _exportWindow = new ExportWindow(state, () => ChooseExportFolderRequested = true, () => SaveSoloPackRequested = true, f => Escrow.Open(f));
+        MergeConflicts = new MergeConflictsWindow(state);
+        _exportWindow = new ExportWindow(state, () => ChooseExportFolderRequested = true, () => SaveSoloPackRequested = true, f => Escrow.Open(f),
+            MergeConflicts);
         ProjectWindow = new ProjectWindow(state, () => ChooseProjectsFolderRequested = true);
         _onlineWindow = new OnlineWindow(state);
         GameLink = new GameLinkWindow(state);
@@ -403,6 +405,8 @@ internal sealed class MainUi
 
     public CodeWalkerImportWindow CodeWalkerImport { get; } = new();
 
+    public MergeConflictsWindow MergeConflicts { get; }
+
     public GameLinkWindow GameLink { get; }
 
     public bool UnlinkFolderRequested { get; set; }
@@ -668,6 +672,7 @@ internal sealed class MainUi
         _onlineWindow.Draw();
         Escrow.Draw();
         CodeWalkerImport.Draw();
+        MergeConflicts.Draw();
         GameLink.Draw();
         _errorWindow.Draw();
         _protectedWindow.Draw();

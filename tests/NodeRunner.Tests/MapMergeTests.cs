@@ -97,4 +97,54 @@ public class MapMergeTests
 
         Assert.Equal([-1, 0], MapMerge.Match(game, other));
     }
+
+    [Fact]
+    public void ConflictChoices_AreAppliedAndUndoneInOneStep()
+    {
+        var ours = Game();
+        var library = MapLibrary.Create([], (new MapData { NameHash = 5, Entities = ours }, "x.ymap"));
+        ours[0].SetPlacement(new Vector3(5, 0, 0), Quaternion.Identity, Vector3.One);   // Moved here, moved there.
+        ours[1].SetPlacement(new Vector3(12, 0, 0), Quaternion.Identity, Vector3.One);  // Moved here, deleted there.
+        library.SetDeleted([ours[3]], true);                                             // Deleted here, moved there.
+        var theirs = Game();
+        theirs[0] = Entity(1, 7);
+        theirs.RemoveAt(1);
+        theirs[2] = Entity(3, 33);
+
+        var plan = MapMerge.Plan(Game(), ours, theirs);
+        Assert.Equal(3, plan.Conflicts.Count);
+        Assert.All(plan.Conflicts, c => Assert.True(c.CanChoose));
+        MergeConflict Of(MapEntity entity) => plan.Conflicts.Single(c => c.Ours == entity);
+        Of(ours[0]).Choice = MergeChoice.Theirs;
+        Of(ours[1]).Choice = MergeChoice.Theirs;
+        Of(ours[3]).Choice = MergeChoice.Game;
+
+        var edit = MergeEdit.Apply(library, plan, null, [], "Reprendre");
+        Assert.IsType<ResolvedMergeEdit>(edit);
+        Assert.Equal(7f, ours[0].Position.X);
+        Assert.True(ours[1].IsDeleted);
+        Assert.False(ours[3].IsDeleted);
+        Assert.Equal(30f, ours[3].Position.X);
+
+        edit.Undo();
+        Assert.Equal(5f, ours[0].Position.X);
+        Assert.False(ours[1].IsDeleted);
+        Assert.Equal(12f, ours[1].Position.X);
+        Assert.True(ours[3].IsDeleted);
+    }
+
+    [Fact]
+    public void ConflictsLeftAlone_KeepOurs()
+    {
+        var ours = Game();
+        var library = MapLibrary.Create([], (new MapData { NameHash = 5, Entities = ours }, "x.ymap"));
+        ours[0].SetPlacement(new Vector3(5, 0, 0), Quaternion.Identity, Vector3.One);
+        var theirs = Game();
+        theirs[0] = Entity(1, 7);
+
+        var plan = MapMerge.Plan(Game(), ours, theirs);
+        var edit = MergeEdit.Apply(library, plan, null, [], "Reprendre");
+        Assert.IsNotType<ResolvedMergeEdit>(edit);
+        Assert.Equal(5f, ours[0].Position.X);
+    }
 }

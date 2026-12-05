@@ -72,6 +72,7 @@ public sealed class EditCodecs
         .Add(new EntitySetCodec())
         .Add(new DeleteCodec())
         .Add(new MergeCodec())
+        .Add(new ResolvedMergeCodec())
         .Add(new CollisionCodec())
         .Add(new CollisionFlagsCodec())
         .Add(new CollisionAddCodec())

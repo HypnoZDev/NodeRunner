@@ -308,6 +308,44 @@ internal sealed class MergeCodec : EditCodec<MergeEdit>
     }
 }
 
+internal sealed class ResolvedMergeCodec : EditCodec<ResolvedMergeEdit>
+{
+    public override string Tag => "merge-resolved";
+
+    protected override void Write(ResolvedMergeEdit edit, EditWriter w)
+    {
+        w.WriteList(edit.Moves, m =>
+        {
+            w.WriteEntity(m.Entity);
+            w.Write(m.After);
+        });
+        w.WriteEntities(edit.Deleted);
+        w.WriteEntities(edit.Restored);
+        w.Write(edit.Added.Count > 0);
+        if (edit.Added.Count > 0)
+        {
+            w.WriteMap(edit.Added[0].Map ?? throw new InvalidOperationException("Added object without a map."));
+            w.WriteList(edit.Added, w.WriteNewEntity);
+        }
+    }
+
+    public override IEdit Apply(EditReader r, string description)
+    {
+        var plan = new MergePlan();
+        plan.Moves.AddRange(r.ReadList(() => (r.ReadEntity(), r.ReadPlacement())));
+        plan.Deletions.AddRange(r.ReadEntities());
+        plan.Restorations.AddRange(r.ReadEntities());
+        MapData? addTo = null;
+        List<MapEntity> added = [];
+        if (r.ReadBool())
+        {
+            addTo = r.ReadMap();
+            added = r.ReadList(r.ReadNewEntity);
+        }
+        return MergeEdit.Apply(r.Context.Library, plan, addTo, added, description);
+    }
+}
+
 internal sealed class CollisionCodec : EditCodec<CollisionEdit>
 {
     public override string Tag => "collision";

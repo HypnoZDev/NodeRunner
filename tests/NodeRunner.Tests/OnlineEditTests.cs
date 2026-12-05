@@ -225,6 +225,13 @@ public class OnlineEditTests
         plan.Moves.Add((a.Map.Entities[3], new Placement(new(40, 0, 0), Quaternion.Identity, Vector3.One)));
         plan.Deletions.Add(props.Entities[0]);
         Share(MergeEdit.Apply(a.Library, plan, props, [Adding.NewEntity(0x50, null, new(7, 7, 7), Quaternion.Identity)], "Reprendre"));
+        // A conflict settled by bringing back an object deleted here.
+        a.Library.SetDeleted([a.Map.Entities[2]], true);
+        b.Library.SetDeleted([b.Map.Entities[2]], true);
+        var resolved = new MergePlan();
+        resolved.Restorations.Add(a.Map.Entities[2]);
+        resolved.Moves.Add((a.Map.Entities[2], new Placement(new(41, 1, 0), Quaternion.Identity, Vector3.One)));
+        Share(MergeEdit.Apply(a.Library, resolved, null, [], "Reprendre avec choix"));
 
         Share(Apply(CollisionEdit.Remove(a.Collisions, [new("x.ybn", 3), new("x.ybn", 4)])));
         Share(Apply(CollisionEdit.SetMaterial(a.Collisions, [new("y.ybn", 1)], 7, "herbe")));

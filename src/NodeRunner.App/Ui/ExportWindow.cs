@@ -11,7 +11,8 @@ namespace NodeRunner.App.Ui;
 // "Export as a FiveM resource" window: resource name, destination folder (a server's "resources" folder), list of the
 // map files, the check before export (conflicts with other resources and projects, deleted scenery), then the line to
 // add to server.cfg. The same window exports a single-player pack (dlc.rpf).
-internal sealed class ExportWindow(AppState state, Action chooseFolder, Action chooseSoloPackFile, Action<string> prepareEscrow)
+internal sealed class ExportWindow(AppState state, Action chooseFolder, Action chooseSoloPackFile, Action<string> prepareEscrow,
+    MergeConflictsWindow mergeConflicts)
 {
     public const string Title = $"{Icons.Package}  Exporter en ressource FiveM###Export";
     public const string SoloTitle = $"{Icons.Package}  Exporter en pack solo###Export";
@@ -651,8 +652,8 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
             {
                 if (Widgets.Button(L($"{Icons.ArrowDownToLine}  Reprendre les changements de « {conflict.Owner} »##merge{index}_{n}"),
                     L($"Applique à ta carte ce que « {conflict.Owner} » a changé dans {conflict.FileName} (déplacements, suppressions, ")
-                    + L("ajouts). Un objet modifié des deux côtés garde ta version. Annulable (Ctrl+Z).")))
-                    _merges[conflict.Path] = state.TakeChangesFrom(conflict.Path, conflict.Owner);
+                    + L("ajouts). Un objet modifié des deux côtés attend ton choix. Annulable (Ctrl+Z).")))
+                    TakeChanges(conflict);
                 if (_merges.TryGetValue(conflict.Path, out var merged))
                 {
                     ImGui.PushStyleColor(ImGuiCol.Text, merged.Success ? UiTheme.Success : UiTheme.Error);
@@ -672,6 +673,18 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
             DrawCollisionCuts(check.CollisionCuts);
         if (check.OcclusionCuts.Count > 0)
             DrawOcclusionCuts(check.OcclusionCuts, showPreviewOption: check.CollisionCuts.Count == 0);
+    }
+
+    // Objects changed on both sides: the conflicts window asks what to keep before applying.
+    private void TakeChanges(MapConflict conflict)
+    {
+        var (merge, error) = state.PlanChangesFrom(conflict.Path, conflict.Owner);
+        if (merge is null)
+            _merges[conflict.Path] = (error!, false, []);
+        else if (merge.Choosable.Any())
+            mergeConflicts.Open(merge, result => _merges[conflict.Path] = result);
+        else
+            _merges[conflict.Path] = state.ApplyMerge(merge);
     }
 
     // Result of "take the changes" by other file.

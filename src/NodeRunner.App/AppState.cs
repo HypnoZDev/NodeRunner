@@ -1078,32 +1078,63 @@ internal sealed partial class AppState
     // Returns the result and the conflicts, described for the interface.
     public (string Text, bool Success, List<string> Conflicts) TakeChangesFrom(string otherFile, string owner)
     {
+        var (merge, error) = PlanChangesFrom(otherFile, owner);
+        return merge is null ? (error!, false, []) : ApplyMerge(merge);
+    }
+
+    // What taking the changes of otherFile would do, conflicts included (each one can then be given a choice).
+    public (PendingMerge? Merge, string? Error) PlanChangesFrom(string otherFile, string owner)
+    {
         string fileName = Path.GetFileName(otherFile);
         if (World.Maps is not { } library || World.Content is not { } content)
-            return (L("La carte n'est pas chargée."), false, []);
+            return (null, L("La carte n'est pas chargée."));
         var map = library.Maps.FirstOrDefault(m => !m.IsCustom && m.FilePath is { } p
             && string.Equals(Path.GetFileName(p), fileName, StringComparison.OrdinalIgnoreCase));
         if (map?.FilePath is not { } gamePath || content.ReadFile(gamePath) is not { } gameBytes)
-            return (L($"{fileName} n'est pas un YMAP de la carte chargée."), false, []);
-
-        MergePlan plan;
+            return (null, L($"{fileName} n'est pas un YMAP de la carte chargée."));
         try
         {
             var reader = new YmapReader();
             var game = reader.Read(gameBytes);
             var theirs = reader.Read(ResourceFile.Read(File.ReadAllBytes(otherFile)).Content);
-            plan = MapMerge.Plan(game.Entities, map.Entities, theirs.Entities);
+            return (new PendingMerge(otherFile, owner, MapMerge.Plan(game.Entities, map.Entities, theirs.Entities), History.Version), null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            return (L($"Lecture impossible de {otherFile} : {ex.Message}"), false, []);
+            return (null, L($"Lecture impossible de {otherFile} : {ex.Message}"));
+        }
+    }
+
+    // Applies a planned merge with the choices made on its conflicts. Planned before other edits: planned again, the
+    // choices carried over.
+    public (string Text, bool Success, List<string> Conflicts) ApplyMerge(PendingMerge merge)
+    {
+        if (World.Maps is not { } library)
+            return (L("La carte n'est pas chargée."), false, []);
+        string fileName = merge.FileName, owner = merge.Owner;
+        var plan = merge.Plan;
+        if (merge.Version != History.Version)
+        {
+            var (again, error) = PlanChangesFrom(merge.OtherFile, owner);
+            if (again is null)
+                return (error!, false, []);
+            foreach (var conflict in again.Plan.Conflicts)
+            {
+                var before = plan.Conflicts.FirstOrDefault(c => c.Kind == conflict.Kind
+                    && (c.Ours is not null ? ReferenceEquals(c.Ours, conflict.Ours) : c.ArchetypeHash == conflict.ArchetypeHash && c.Position == conflict.Position));
+                if (before is not null)
+                    conflict.Choice = before.Choice;
+            }
+            plan = again.Plan;
         }
 
         var names = World.Names;
-        var conflicts = plan.Conflicts
+        var kept = plan.Conflicts.Where(c => c.Choice == MergeChoice.Ours || !c.CanChoose).ToList();
+        int decided = plan.Conflicts.Count - kept.Count;
+        var conflicts = kept
             .Select(c => L($"{names?.Describe(c.ArchetypeHash) ?? $"0x{c.ArchetypeHash:X8}"} ({c.Position.X:0.0}, {c.Position.Y:0.0}, {c.Position.Z:0.0}) : {c.Reason}"))
             .ToList();
-        if (plan.IsEmpty)
+        if (plan.IsEmpty && decided == 0)
             return (plan.Conflicts.Count == 0 ? L($"Rien à reprendre : {fileName} a déjà tous les changements de « {owner} ».")
                 : L($"Rien à reprendre de « {owner} » sans conflit."), plan.Conflicts.Count == 0, conflicts);
 
@@ -1129,6 +1160,8 @@ internal sealed partial class AppState
             parts.Add(L($"{plan.Deletions.Count} supprimé(s)"));
         if (plan.Additions.Count > 0)
             parts.Add(L($"{plan.Additions.Count} ajouté(s) au YMAP du projet"));
+        if (decided > 0)
+            parts.Add(L($"{decided} conflit(s) réglé(s) à ta façon"));
         string text = L($"Changements de « {owner} » repris dans {fileName} : {string.Join(", ", parts)}.")
             + (conflicts.Count > 0 ? L($" {conflicts.Count} conflit(s) : ta version est gardée.") : "");
         Notify(text, conflicts.Count > 0);
