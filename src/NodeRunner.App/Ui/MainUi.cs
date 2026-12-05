@@ -64,6 +64,7 @@ internal sealed class MainUi
             ImportMapping = () => ImportMappingRequested = true,
         };
         MergeConflicts = new MergeConflictsWindow(state);
+        _viewCost = new ViewCostWindow(state);
         _exportWindow = new ExportWindow(state, () => ChooseExportFolderRequested = true, () => SaveSoloPackRequested = true, f => Escrow.Open(f),
             MergeConflicts);
         ProjectWindow = new ProjectWindow(state, () => ChooseProjectsFolderRequested = true);
@@ -307,6 +308,7 @@ internal sealed class MainUi
     private readonly StatusBar _statusBar;
     private readonly ViewportOverlay _viewportOverlay;
     private readonly PieMenu _pieMenu = new();
+    private readonly ViewCostWindow _viewCost;
     private readonly NoticeToast _noticeToast;
     private readonly UpdateNotice _updateNotice;
 
@@ -671,6 +673,7 @@ internal sealed class MainUi
         _imagePropWindow.Draw();
         _onlineWindow.Draw();
         Escrow.Draw();
+        _viewCost.Draw();
         CodeWalkerImport.Draw();
         MergeConflicts.Draw();
         GameLink.Draw();
@@ -1108,6 +1111,10 @@ internal sealed class MainUi
                 CheckResourceRequested = true;
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
                 ImGui.SetTooltip(L("Vérifie un dossier de ressource FiveM (le tien ou un mapping téléchargé) sans lancer le jeu : fxmanifest.lua,\nfichiers en double dans stream, objets sans type, types sans modèle ni textures, fichiers trop gros..."));
+            if (ImGui.MenuItem(L($"{Icons.Gauge}  Coût de la vue..."), null, _viewCost.IsOpen, _state.ShownMaps is not null))
+                _viewCost.Toggle();
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip(L("Compte ce que le jeu doit charger à l'endroit de la caméra : objets, triangles, textures et leur poids,\navec la part du projet."));
             if (ImGui.MenuItem(L($"{Icons.Package}  Préparer pour Asset Escrow..."), null, false, !_state.IsOtherGame))
                 Escrow.Open("");
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))

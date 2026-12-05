@@ -66,7 +66,9 @@ internal sealed unsafe partial class MainForm
         }
 
         var camera = _state.Camera;
-        var viewProjection = camera.ViewProjection((float)scene.Width / scene.Height);
+        if (scene.Width > 0 && scene.Height > 0)
+            _state.ViewAspect = (float)scene.Width / scene.Height;
+        var viewProjection = camera.ViewProjection(_state.ViewAspect);
 
         LoadWorld();
         ChooseGraphicsTier();

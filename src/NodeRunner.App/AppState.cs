@@ -51,6 +51,26 @@ internal sealed partial class AppState
 
     public Camera Camera { get; } = new();
 
+    // Width / height of the 3D view at the last frame drawn.
+    public float ViewAspect { get; set; } = 16f / 9f;
+
+    // Where the models of the map shown come from, for measuring what a place costs; null while no map is loaded.
+    public ViewCost.Sources? CostSources()
+    {
+        if (Other is { } other)
+        {
+            if (other.Library is not { } library || other.Models is not { } models)
+                return null;
+            var textures = other.Textures is { } catalog ? new TextureResolver(catalog, other.TextureReader, other.TexturePool) : null;
+            return new ViewCost.Sources(library, models, other.ModelReader, textures);
+        }
+        var (maps, catalogModels, reader, textureCatalog, textureReader) = World.ModelSources();
+        if (maps is null || catalogModels is null || reader is null)
+            return null;
+        return new ViewCost.Sources(maps, catalogModels, reader,
+            textureCatalog is not null && textureReader is not null ? new TextureResolver(textureCatalog, textureReader) : null);
+    }
+
     // Live link with the game (noderunner-link resource of the local FiveM server).
     public Editor.GameLinkHost Link { get; } = new();
 
