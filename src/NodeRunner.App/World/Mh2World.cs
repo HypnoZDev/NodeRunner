@@ -14,8 +14,13 @@ internal sealed class Mh2World : IOtherWorld
     private volatile bool _busy;
     private volatile string _status = "";
     private volatile string? _error;
-    private volatile Mh2Level? _level;
+    private volatile Shown? _shown;
+    private volatile string? _opening;
+    private volatile string? _levelError;
     private volatile bool _startPending;
+
+    // The level shown and its readers, swapped together once a new level is ready.
+    private sealed record Shown(Mh2Level Level, Mh2ModelReader Reader, Mh2ModelReader Viewer);
 
     public Mh2FileSystem Files { get; private set; } = new();
 
@@ -29,21 +34,24 @@ internal sealed class Mh2World : IOtherWorld
 
     public bool IsLoaded => !_busy && Folder is not null && _error is null;
 
-    // The level shown, null while it is being built.
-    public Mh2Level? Level => _level;
+    // The level shown: the previous one stays while another is read, and when that one fails.
+    public Mh2Level? Level => _shown?.Level;
 
-    public MapLibrary? Library => _level?.Library;
+    // The level being read, null otherwise.
+    public string? Opening => _opening;
 
-    public ModelCatalog? Models => _level?.Models;
+    public MapLibrary? Library => Level?.Library;
 
-    public TextureCatalog? Textures => _level?.Textures;
+    public ModelCatalog? Models => Level?.Models;
 
-    public HashNames? Names => _level?.Names;
+    public TextureCatalog? Textures => Level?.Textures;
 
-    public IModelReader ModelReader { get; private set; } = new NoModels();
+    public HashNames? Names => Level?.Names;
+
+    public IModelReader ModelReader => (IModelReader?)_shown?.Reader ?? NoModels.Instance;
 
     // Every version of each model (lights on and off...), listed in the Viewer's Parts tab.
-    public IModelReader ViewerModelReader { get; private set; } = new NoModels();
+    public IModelReader ViewerModelReader => (IModelReader?)_shown?.Viewer ?? NoModels.Instance;
 
     public ITextureReader TextureReader { get; private set; } = new NoTextures();
 
@@ -60,7 +68,8 @@ internal sealed class Mh2World : IOtherWorld
             return;
         _busy = true;
         _error = null;
-        _level = null;
+        _shown = null;
+        _opening = level;
         Folder = folder;
         var files = Files = new Mh2FileSystem();
         TextureReader = new Mh2TextureReader(files);
@@ -81,6 +90,7 @@ internal sealed class Mh2World : IOtherWorld
             }
             finally
             {
+                _opening = null;
                 _busy = false;
             }
         });
@@ -92,8 +102,8 @@ internal sealed class Mh2World : IOtherWorld
         if (_busy || Folder is null || !Files.Levels.Contains(level, StringComparer.OrdinalIgnoreCase))
             return;
         _busy = true;
-        _error = null;
-        _level = null;
+        _levelError = null;
+        _opening = level;
         var files = Files;
         Task.Run(() =>
         {
@@ -104,13 +114,25 @@ internal sealed class Mh2World : IOtherWorld
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                _error = ex.Message;
+                Diagnostics.ErrorLog.Add(GameName, $"{level} : {ex.Message}");
+                _levelError = L($"Le niveau {level} n'a pas pu être lu : {ex.Message}");
             }
             finally
             {
+                _opening = null;
                 _busy = false;
             }
         });
+    }
+
+    // Why the last level asked for could not be shown (the previous one still is); given once.
+    public string? TakeLevelError()
+    {
+        if (_busy)
+            return null;
+        string? error = _levelError;
+        _levelError = null;
+        return error;
     }
 
     // Asks for the camera to go to where the player starts the level shown (first session of the game).
@@ -119,7 +141,7 @@ internal sealed class Mh2World : IOtherWorld
     // Where the player starts the level shown, once the level is ready; given once.
     public (System.Numerics.Vector3 Position, System.Numerics.Quaternion Rotation)? TakeStart()
     {
-        if (!_startPending || _busy || _level is not { } level)
+        if (!_startPending || _busy || Level is not { } level)
             return null;
         _startPending = false;
         return level.PlayerStart;
@@ -133,14 +155,14 @@ internal sealed class Mh2World : IOtherWorld
         var built = Mh2Level.Build(files, level, reader);
         foreach (string error in built.Errors)
             Diagnostics.ErrorLog.Add(GameName, error);
-        ModelReader = reader;
-        ViewerModelReader = new Mh2ModelReader(files) { Translucent = reader.Translucent };
-        _level = built;
+        _shown = new Shown(built, reader, new Mh2ModelReader(files) { Translucent = reader.Translucent });
         _status = L($"{level} : {built.ObjectCount} objets, lu en {clock.Elapsed.TotalSeconds:0.0} s.");
     }
 
     private sealed class NoModels : IModelReader
     {
+        public static readonly NoModels Instance = new();
+
         public IReadOnlyDictionary<uint, ModelData> ReadModels(string path) => new Dictionary<uint, ModelData>();
     }
 

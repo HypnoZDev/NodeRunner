@@ -13,6 +13,8 @@ internal sealed class Mh2LevelsWindow(AppState state)
     private bool _open;
     private bool _focus;
     private bool _offered;
+    // The level asked for: kept in the settings once it is shown, not before (it may fail).
+    private string? _asked;
 
     public void Open() => _open = _focus = true;
 
@@ -31,6 +33,7 @@ internal sealed class Mh2LevelsWindow(AppState state)
 
     public void Draw()
     {
+        FollowOpening();
         // Offered once by itself, the first time the game is opened (no level chosen yet).
         if (!_offered && state.IsManhunt2 && state.Manhunt2.Level is not null)
         {
@@ -63,6 +66,7 @@ internal sealed class Mh2LevelsWindow(AppState state)
             return;
         }
         string? shown = world.Level?.Name;
+        string? opening = world.Opening;
         bool busy = world.IsBusy;
         float row = ImGui.GetTextLineHeight() * 2.6f;
         var drawList = ImGui.GetWindowDrawList();
@@ -90,9 +94,10 @@ internal sealed class Mh2LevelsWindow(AppState state)
             drawList.AddText(start + new Vector2(left, row * 0.5f - line), Widgets.Col(UiTheme.Text), title);
             ImGui.PopFont();
             drawList.AddText(start + new Vector2(left, row * 0.5f), Widgets.Col(UiTheme.TextMuted), level);
-            if (current)
+            bool reading = string.Equals(level, opening, StringComparison.OrdinalIgnoreCase);
+            if (current || reading)
             {
-                string tag = busy ? L("Lecture...") : L("Ouvert");
+                string tag = reading ? L("Lecture...") : L("Ouvert");
                 var size = ImGui.CalcTextSize(tag);
                 drawList.AddText(start + new Vector2(width - size.X - pad, (row - size.Y) * 0.5f), Widgets.Col(UiTheme.Accent), tag);
                 drawList.AddRectFilled(start, start + new Vector2(3f * UiTheme.Scale, row), Widgets.Col(UiTheme.Accent));
@@ -113,8 +118,25 @@ internal sealed class Mh2LevelsWindow(AppState state)
             return;
         state.Gta4Selection = null;
         state.Manhunt2.OpenLevel(level);
-        state.Settings.Manhunt2Level = level;
-        state.SaveSettings();
+        _asked = level;
         _open = false;
+    }
+
+    private void FollowOpening()
+    {
+        if (_asked is not { } asked || state.Manhunt2.IsBusy)
+            return;
+        _asked = null;
+        if (state.Manhunt2.TakeLevelError() is { } error)
+        {
+            state.Notify(error, warning: true);
+            return;
+        }
+        if (string.Equals(state.Manhunt2.Level?.Name, asked, StringComparison.OrdinalIgnoreCase))
+        {
+            state.Gta4Selection = null; // Picked in the previous level while this one was read.
+            state.Settings.Manhunt2Level = asked;
+            state.SaveSettings();
+        }
     }
 }

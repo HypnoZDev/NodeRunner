@@ -235,6 +235,7 @@ internal sealed unsafe partial class MainForm : Form
         // Its reading threads use the archives and the renderer: stopped first.
         _modelLayer.Dispose();
         _state.World.Dispose();
+        _state.Rdr.Dispose();
         _state.Sound.Dispose();
         _pathNodeLayer.Dispose();
         _scenarioLayer.Dispose();

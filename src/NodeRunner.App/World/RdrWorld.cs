@@ -91,6 +91,9 @@ internal sealed class RdrWorld : IOtherWorld, IDisposable
                 files.Open(folder, new Progress(s => _status = s));
                 foreach (string error in files.Errors)
                     Diagnostics.ErrorLog.Add(GameName, error);
+                // A folder without the map's sectors would open on an empty world, with no word of why.
+                if (!files.EnumerateFiles(".wsi").Any())
+                    throw new InvalidDataException(L("Aucune carte trouvée dans ce dossier : ce n'est pas le dossier de Red Dead Redemption, ou ses archives sont incomplètes."));
                 var index = LoadIndex(files);
                 _status = L("Lecture de la carte");
                 bool smallPlants = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes >= SmallPlantsMemory;
