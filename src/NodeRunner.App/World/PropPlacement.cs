@@ -35,6 +35,10 @@ internal sealed class PropPlacement : IDisposable
     // Where a click would put the row's copies now (null: the mouse is not over the 3D view).
     public RowPlacement.Layout? Row { get; set; }
 
+    // Moving an object already placed onto the surface under the mouse (instead of adding new ones), and its scale.
+    public MapEntity? Moving { get; set; }
+    public Vector3 Scale { get; set; } = Vector3.One;
+
     public GpuModel? Model => _ghost.Model;
 
     public void Start(uint archetypeHash, string name, Archetype archetype, ViewerItem? model, WorldLoader world, float floorYaw)
@@ -48,6 +52,8 @@ internal sealed class PropPlacement : IDisposable
         Pose = null;
         RowFrom = null;
         Row = null;
+        Moving = null;
+        Scale = Vector3.One;
         Placed.Clear();
         if (model is not null)
             _ghost.Open(model, world);
@@ -59,6 +65,7 @@ internal sealed class PropPlacement : IDisposable
     {
         ArchetypeHash = 0;
         Pose = null;
+        Moving = null;
         RowFrom = null;
         Row = null;
         _ghost.Close();

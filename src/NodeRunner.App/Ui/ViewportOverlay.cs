@@ -179,6 +179,17 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
                 ImGui.PopStyleVar();
                 return;
             }
+            if (placement.Moving is not null)
+            {
+                string turnKey = state.Keys.Text(KeyAction.PlaceRotate) is { Length: > 0 } k ? k : "-";
+                ImGui.TextColored(UiTheme.Accent, $"{Icons.MapPinned}  " + L($"Coller contre une surface : {placement.Name}"));
+                ImGui.TextDisabled(L($"Clic : le poser ici · Molette ou {turnKey} : tourner (Maj + molette : 15°) · Échap : annuler"));
+                if (Widgets.Button(L("Annuler##move_surface_cancel"), L("L'objet reste où il était (aussi : Échap).")))
+                    state.StopPlacement();
+                ImGui.End();
+                ImGui.PopStyleVar();
+                return;
+            }
             ImGui.TextColored(UiTheme.Accent, $"{Icons.MapPinned}  " + L($"Pose : {placement.Name}"));
             if (placement.Placed.Count > 0)
             {

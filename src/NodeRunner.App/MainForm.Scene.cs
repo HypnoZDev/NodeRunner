@@ -157,7 +157,15 @@ internal sealed unsafe partial class MainForm
             _modelLayer.Doors = _state.OpenDoors;
         }
 
-        _modelLayer.Hidden = _state.IsClassic ? _state.Classic.HiddenRooms(_state.Gta4Selection, camera.Position) : _state.Cutscenes.Hidden;
+        // An object being moved onto a surface is drawn only under the mouse (and is not a surface itself).
+        if (_state.Placing.Moving is { } moving)
+        {
+            if (!_movingHidden.Contains(moving))
+                _movingHidden = [moving];
+            _modelLayer.Hidden = _movingHidden;
+        }
+        else
+            _modelLayer.Hidden = _state.IsClassic ? _state.Classic.HiddenRooms(_state.Gta4Selection, camera.Position) : _state.Cutscenes.Hidden;
 
         // Sun shadows: the objects seen from the sun first, into their own images.
         bool shadows = modelsEnabled && settings.Shadows;

@@ -493,6 +493,10 @@ internal sealed class MainUi
                 _state.PutSelectionOnGround();
             if (ImGui.MenuItem(L($"{Icons.Ruler}  Prolonger en rangée"), "", false, _state.CanExtendRow(entity)))
                 _state.StartRow(entity);
+            if (ImGui.MenuItem(L($"{Icons.MapPinned}  Coller contre la surface visée"), "", false, _state.CanMoveToSurface(entity)))
+                _state.StartMoveToSurface(entity);
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort | ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip(L("L'objet suit la souris sur le sol, un toit ou un meuble, ou se tourne contre un mur (objets plats : tableaux, panneaux) ; un clic le pose. Un seul objet à la fois."));
             if (ImGui.MenuItem(L($"{Icons.Layers}  Enregistrer comme assemblage..."), "", false, _state.Project is not null))
             {
                 _libraryPanel.ShowAssemblies(true);

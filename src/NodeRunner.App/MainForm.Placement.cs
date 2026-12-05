@@ -15,6 +15,7 @@ internal sealed partial class MainForm
     private const float MaxPlaceDistance = 500f;
 
     private PickBuffer? _placeBuffer;
+    private HashSet<Data.Maps.MapEntity> _movingHidden = [];
     private bool _placeClick;
     private Point? _placedAt;
     private (Point, Size, Vector3, float, float, float, int) _placeKey;
@@ -34,6 +35,11 @@ internal sealed partial class MainForm
         }
         if (_state.Project is null || _state.IsOtherGame || _state.Play.IsActive || _state.MapCovered || _state.World.Maps is not { } library
             || _modelRenderer is null || _placeBuffer is null)
+        {
+            _state.StopPlacement();
+            return;
+        }
+        if (placement.Moving is { } moving && (moving.IsDeleted || !_state.CanMoveToSurface(moving)))
         {
             _state.StopPlacement();
             return;
@@ -80,12 +86,17 @@ internal sealed partial class MainForm
         _placeFrames = 0;
         _placeFound = null;
 
-        var (min, max) = (placement.BoundsMin, placement.BoundsMax);
+        var (min, max) = (placement.BoundsMin * placement.Scale, placement.BoundsMax * placement.Scale);
         if (SurfacePose(scene, mouse.X - scene.X, mouse.Y - scene.Y, min, max, placement.FloorYaw, placement.Turn) is not var (pose, _))
             return;
         placement.Pose = pose;
         _placeFound = pose;
 
+        if (click && placement.Moving is not null)
+        {
+            _state.MoveToSurface(pose.Position, pose.Orientation);
+            return;
+        }
         if (click && _state.PlaceAt(placement.ArchetypeHash, pose.Position, pose.Orientation) is { } added)
         {
             placement.Placed.AddRange(added);
@@ -237,6 +248,7 @@ internal sealed partial class MainForm
             var scale = Matrix4x4.CreateScale(from.Scale);
             return [.. row.Modules.Select(m => scale * Matrix4x4.CreateFromQuaternion(m.Orientation) * Matrix4x4.CreateTranslation(m.Position))];
         }
-        return placement.Pose is { } pose ? [Matrix4x4.CreateFromQuaternion(pose.Orientation) * Matrix4x4.CreateTranslation(pose.Position)] : [];
+        return placement.Pose is { } pose
+            ? [Matrix4x4.CreateScale(placement.Scale) * Matrix4x4.CreateFromQuaternion(pose.Orientation) * Matrix4x4.CreateTranslation(pose.Position)] : [];
     }
 }

@@ -610,6 +610,41 @@ internal sealed partial class AppState
     }
 
     // Ends the placement; the objects added are selected.
+    // "Stick to the aimed surface": the selected object follows the mouse over the surfaces (floor, wall, roof,
+    // furniture) as when a prop is placed; a click moves it there.
+    public bool CanMoveToSurface(MapEntity entity) =>
+        Project is not null && !entity.IsInterior && EditableSelection is [var only] && only == entity;
+
+    public void StartMoveToSurface(MapEntity entity)
+    {
+        Notice = null;
+        if (!CanMoveToSurface(entity) || World.Maps?.GetArchetype(entity.ArchetypeHash) is not { } archetype)
+            return;
+        StopPlacement();
+        string name = World.Names?.Describe(entity.ArchetypeHash) ?? $"0x{entity.ArchetypeHash:X8}";
+        var model = World.Models?.Locate(archetype) is { } location ? new ViewerItem(name, ViewerKind.Object, location) : null;
+        // Keeps its heading when it goes onto a floor.
+        var forward = System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitY, entity.Orientation);
+        float yaw = SurfacePlacement.FacingDegrees(forward with { Z = 0f });
+        Placing.Start(entity.ArchetypeHash, name, archetype, model, World, yaw);
+        Placing.Moving = entity;
+        Placing.Scale = entity.Scale;
+        if (Tool != TransformTool.Select)
+            Tool = TransformTool.Select;
+    }
+
+    public void MoveToSurface(System.Numerics.Vector3 position, System.Numerics.Quaternion orientation)
+    {
+        if (Placing.Moving is not { } entity)
+            return;
+        var before = Placement.Of(entity);
+        var after = new Placement(position, orientation, entity.Scale);
+        after.ApplyTo(entity);
+        History.Add(FollowCollision(new PlacementEdit(entity, before, after, L($"Coller {Placing.Name} contre la surface"))));
+        StopPlacement();
+        Select(entity);
+    }
+
     public void StopPlacement()
     {
         if (!Placing.IsActive)

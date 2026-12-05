@@ -179,6 +179,8 @@ internal sealed class StatusBar(AppState state, ModelLayer modelLayer, Action op
         if (state.Placing.IsActive)
         {
             string turn = L($"Molette / {K(Input.KeyAction.PlaceRotate)}");
+            if (state.Placing.Moving is not null)
+                return [(L("Clic"), L("le poser ici")), (turn, L("tourner")), (L("Maj+molette"), L("par 15°")), (escape, L("annuler"))];
             return state.Placing.IsRow
                 ? [(L("Clic"), L("poser la rangée")), (turn, L("angle au raccord")), (L("Maj+molette"), L("par 15°")), (escape, L("terminer"))]
                 : [(L("Clic"), L("poser")), (turn, L("tourner")), (L("Maj+molette"), L("par 15°")), (escape, L("terminer")), (L("Clic droit maintenu"), L("regarder autour"))];
