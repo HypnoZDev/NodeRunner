@@ -8,7 +8,7 @@ namespace NodeRunner.App.Ui;
 // Bar at the bottom of the window. Left: what is going on (loading, messages, unsaved changes), then what the mouse and
 // the keys do right now (for the tool in use, the keys held). Right: errors, camera position, game edition and frames
 // per second. The project, the map version and the DLC are in the toolbar.
-internal sealed class StatusBar(AppState state, ModelLayer modelLayer, Action openErrors)
+internal sealed class StatusBar(AppState state, Action openErrors)
 {
     private const float PaddingY = 3f;
     private const float Gap = 24f;
@@ -82,11 +82,6 @@ internal sealed class StatusBar(AppState state, ModelLayer modelLayer, Action op
         {
             Next();
             Item(Icons.LoaderCircle, world.Status, UiTheme.Accent with { X = 0.42f, Y = 0.70f, Z = 1f });
-        }
-        else if (modelLayer.PendingModelCount > 0)
-        {
-            Next();
-            Item(Icons.LoaderCircle, L($"{modelLayer.PendingModelCount} modèles en cours de chargement"), ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]);
         }
 
         if (state.Online.Session is { IsOver: false } session)

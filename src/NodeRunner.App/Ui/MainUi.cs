@@ -82,7 +82,7 @@ internal sealed class MainUi
             TestInFiveMTip = () => GameLink.TestTip,
         };
         _errorWindow = new ErrorWindow(state, modelLayer, collisionLayer, navMeshLayer);
-        _statusBar = new StatusBar(state, modelLayer, _errorWindow.Open)
+        _statusBar = new StatusBar(state, _errorWindow.Open)
         {
             IsDragging = () => IsGizmoDragging,
             IsLooking = () => cameraController.IsLooking,
