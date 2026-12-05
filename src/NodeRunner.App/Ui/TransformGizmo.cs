@@ -622,6 +622,20 @@ internal sealed class TransformGizmo(AppState state)
         return AnchorSnap.Move(source, t, axis, planeNormal);
     }
 
+    // Ctrl held: the step in use, changed in the floating bar (or Settings > Edition).
+    private string StepFeedback(Drag drag)
+    {
+        if (!ImGui.GetIO().KeyCtrl || drag.Snapped)
+            return "";
+        string step = drag.Handle.Kind switch
+        {
+            Kind.Ring => SettingsWindow.StepText(RotateStep, "{0}°"),
+            Kind.ScaleAxis or Kind.ScaleUniform => SettingsWindow.StepText(ScaleStep, "{0}"),
+            _ => SettingsWindow.StepText(MoveStep, "{0} m"),
+        };
+        return L($"    crans {step}");
+    }
+
     private static string StickFeedback(Drag drag) => drag.Snapped ? L("    accroché") : "";
 
     // Moves the dragged objects by delta; following the ground, the height of each is then taken from the collision
@@ -832,7 +846,7 @@ internal sealed class TransformGizmo(AppState state)
 
         DrawStick(drawList);
         if (_drag is { Feedback.Length: > 0 } drag)
-            DrawFeedback(drawList, mouse + new Vector2(18f, 16f), drag.Feedback);
+            DrawFeedback(drawList, mouse + new Vector2(18f, 16f), drag.Feedback + StepFeedback(drag));
         else if (_drag is null && tool == TransformTool.Rotate && _hovered.Kind == Kind.Ring)
             DrawFeedback(drawList, mouse + new Vector2(18f, 16f), AxisNames[_hovered.Axis]);
         drawList.PopClipRect();

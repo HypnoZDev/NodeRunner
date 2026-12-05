@@ -707,14 +707,18 @@ internal sealed class SettingsWindow(AppState state, Action browseGameFolder, Ac
 
     private static readonly float[] BackupSteps = [0f, 1f, 2f, 5f, 10f, 15f];
 
-    private static readonly float[] MoveSteps = [0.05f, 0.1f, 0.25f, 0.5f, 1f, 2f, 5f, 10f];
-    private static readonly float[] RotateSteps = [1f, 5f, 10f, 15f, 22.5f, 30f, 45f, 90f];
-    private static readonly float[] ScaleSteps = [0.01f, 0.05f, 0.1f, 0.25f, 0.5f, 1f];
+    internal static readonly float[] MoveSteps = [0.05f, 0.1f, 0.25f, 0.5f, 1f, 2f, 5f, 10f];
+    internal static readonly float[] RotateSteps = [1f, 5f, 10f, 15f, 22.5f, 30f, 45f, 90f];
+    internal static readonly float[] ScaleSteps = [0.01f, 0.05f, 0.1f, 0.25f, 0.5f, 1f];
+
+    // A step as shown: "0,5 m", "22,5°"...
+    internal static string StepText(float step, string format) =>
+        string.Format(format, step.ToString("0.##", Loc.IsFrench ? System.Globalization.CultureInfo.GetCultureInfo("fr-FR") : System.Globalization.CultureInfo.InvariantCulture));
 
     // A list of preset steps; returns the chosen one (saved at once).
     private float StepCombo(string id, float value, float[] steps, string format)
     {
-        static string Text(float step, string format) => string.Format(format, step.ToString("0.##", Loc.IsFrench ? System.Globalization.CultureInfo.GetCultureInfo("fr-FR") : System.Globalization.CultureInfo.InvariantCulture));
+        static string Text(float step, string format) => StepText(step, format);
         ImGui.SetNextItemWidth(-1f);
         if (ImGui.BeginCombo(id, Text(value, format)))
         {

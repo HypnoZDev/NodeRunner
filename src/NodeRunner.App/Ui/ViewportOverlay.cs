@@ -348,14 +348,17 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
     {
         ToolButton("##tool_select", Icons.MousePointer, TransformTool.Select, L("Sélection (1) : clic gauche sur un objet"));
         ImGui.SameLine();
+        var settings = state.Settings;
+        string moveStep = SettingsWindow.StepText(settings.SnapMove, "{0} m"), turnStep = SettingsWindow.StepText(settings.SnapRotate, "{0}°"),
+            scaleStep = SettingsWindow.StepText(settings.SnapScale, "{0}");
         ToolButton("##tool_move", Icons.Move, TransformTool.Move,
-            L("Déplacer (2) : flèches le long d'un axe, carrés dans un plan\nCtrl : par pas de 0,5 m · Échap : annuler"));
+            L($"Déplacer (2) : flèches le long d'un axe, carrés dans un plan\nCtrl : par pas de {moveStep} · Maj : coller à un coin d'un objet · Échap : annuler"));
         ImGui.SameLine();
         ToolButton("##tool_rotate", Icons.Rotate, TransformTool.Rotate,
-            L("Tourner (3) : anneaux autour de X, Y et Z\nCtrl : par pas de 15° · Échap : annuler"));
+            L($"Tourner (3) : anneaux autour de X, Y et Z\nCtrl : par pas de {turnStep} · Échap : annuler"));
         ImGui.SameLine();
         ToolButton("##tool_scale", Icons.Scale, TransformTool.Scale,
-            L("Mettre à l'échelle (4) : X ou Y = horizontale, Z = verticale, centre = les deux\nCtrl : par pas de 0,1 · Échap : annuler"));
+            L($"Mettre à l'échelle (4) : X ou Y = horizontale, Z = verticale, centre = les deux\nCtrl : par pas de {scaleStep} · Échap : annuler"));
         ImGui.SameLine();
         ToolButton("##tool_collision", Icons.Mountain, TransformTool.Collision,
             L("Collisions (5) : clic sur une surface de collision, Ctrl+clic pour en ajouter ou en retirer,\n")
@@ -375,6 +378,17 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
         {
             state.Settings.ShowGrid = !grid;
             state.SaveSettings();
+        }
+        ImGui.SameLine();
+        // The step of the tool in use (Ctrl held while dragging a handle).
+        string shownStep = state.Tool switch { TransformTool.Rotate => turnStep, TransformTool.Scale => scaleStep, _ => moveStep };
+        if (OverlayStyle.MenuButton("##snap_steps", Icons.Ruler, shownStep, L("Crans : pas des poignées quand on maintient Ctrl")))
+            ImGui.OpenPopup("snap_menu");
+        var snapAnchor = new Vector2(ImGui.GetItemRectMin().X, ImGui.GetWindowPos().Y + ImGui.GetWindowSize().Y);
+        if (OverlayStyle.BeginPopup("snap_menu", snapAnchor))
+        {
+            DrawSnapMenu();
+            OverlayStyle.EndPopup();
         }
 
         OverlayStyle.Divider();
@@ -406,6 +420,38 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
             DrawCameraMenu();
             OverlayStyle.EndPopup();
         }
+    }
+
+    // Steps of the handles with Ctrl, as in Settings > Edition.
+    private void DrawSnapMenu()
+    {
+        var settings = state.Settings;
+        ImGui.TextDisabled(L("Crans (Ctrl en glissant une poignée)"));
+        settings.SnapMove = StepRow(L("Déplacer"), "snap_move", settings.SnapMove, SettingsWindow.MoveSteps, "{0} m");
+        settings.SnapRotate = StepRow(L("Tourner"), "snap_rotate", settings.SnapRotate, SettingsWindow.RotateSteps, "{0}°");
+        settings.SnapScale = StepRow(L("Échelle"), "snap_scale", settings.SnapScale, SettingsWindow.ScaleSteps, "{0}");
+    }
+
+    private float StepRow(string label, string id, float value, float[] steps, string format)
+    {
+        ImGui.SeparatorText(label);
+        for (int i = 0; i < steps.Length; i++)
+        {
+            if (i > 0)
+                ImGui.SameLine();
+            bool current = MathF.Abs(steps[i] - value) < 1e-4f;
+            if (current)
+                ImGui.PushStyleColor(ImGuiCol.Text, UiTheme.Accent);
+            if (ImGui.Selectable($"{SettingsWindow.StepText(steps[i], format)}##{id}_{i}", current, ImGuiSelectableFlags.NoAutoClosePopups,
+                    new Vector2(ImGui.CalcTextSize(SettingsWindow.StepText(steps[i], format)).X, 0)))
+            {
+                value = steps[i];
+                state.SaveSettings();
+            }
+            if (current)
+                ImGui.PopStyleColor();
+        }
+        return value;
     }
 
     private void ToolButton(string id, string icon, TransformTool tool, string tooltip)
