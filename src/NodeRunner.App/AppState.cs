@@ -970,21 +970,66 @@ internal sealed partial class AppState
 
     public bool PasteRequest { get; set; }
 
+    // Objects placed by the next paste instead of the copied ones (an assembly from the library).
+    private ObjectAssembly? _assemblyToPlace;
+
+    public string AssemblyFolder => Path.Combine(Paths.DataDirectory, "assemblages");
+
+    // Saves the selected objects as an assembly shared by every project; returns an error, or null.
+    public string? SaveAssembly(string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0)
+            return L("Donne un nom à l'assemblage.");
+        if (World.Maps is not { } library || SelectedEntities is not { Count: > 0 } selected)
+            return L("Sélectionne d'abord les objets à garder ensemble.");
+        var objects = ObjectCopy.Copy(selected, library.GetArchetype);
+        var names = selected.Select(e => World.Names?.Describe(e.ArchetypeHash) ?? $"0x{e.ArchetypeHash:X8}").ToList();
+        try
+        {
+            ObjectAssemblies.Save(AssemblyFolder, new ObjectAssembly(name, objects, names));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return ex.Message;
+        }
+        Notify(L($"Assemblage « {name} » enregistré ({objects.Count} objet(s)). Il est dans la Bibliothèque, pour tous les projets."));
+        return null;
+    }
+
+    // Places the assembly like a paste: on the ground at the centre of the 3D view, selected, "move" tool taken.
+    public void PlaceAssembly(ObjectAssembly assembly)
+    {
+        if (World.Maps is { } library && assembly.Objects.FirstOrDefault(o => library.GetArchetype(o.ArchetypeHash) is null) is { } missing)
+        {
+            int index = assembly.Objects.ToList().IndexOf(missing);
+            string model = index < assembly.ModelNames.Count && assembly.ModelNames[index].Length > 0 ? assembly.ModelNames[index] : $"0x{missing.ArchetypeHash:X8}";
+            Notify(L($"Assemblage « {assembly.Name} » : le modèle {model} est introuvable (pack de la bibliothèque retiré ?)."), warning: true);
+            return;
+        }
+        _assemblyToPlace = assembly;
+        PasteRequest = true;
+    }
+
     // Adds the copied objects to the project's own map, the base of the group on ground; selects them and takes the
     // "move" tool.
     public void Paste(System.Numerics.Vector3 ground)
     {
         Notice = null;
-        if (Copied.Count == 0 || World.Maps is not { } library || ProjectMap(library) is not { } map)
+        var assembly = _assemblyToPlace;
+        _assemblyToPlace = null;
+        var source = assembly?.Objects ?? Copied;
+        if (source.Count == 0 || World.Maps is not { } library || ProjectMap(library) is not { } map)
             return;
-        var pasted = ObjectCopy.Paste(Copied, ground, library.GetArchetype);
-        string name = pasted.Count == 1 ? World.Names?.Describe(pasted[0].ArchetypeHash) ?? $"0x{pasted[0].ArchetypeHash:X8}" : $"{pasted.Count} objets";
+        var pasted = ObjectCopy.Paste(source, ground, library.GetArchetype);
+        string name = assembly is not null ? assembly.Name : pasted.Count == 1 ? World.Names?.Describe(pasted[0].ArchetypeHash) ?? $"0x{pasted[0].ArchetypeHash:X8}" : $"{pasted.Count} objets";
         // An interior never goes inside another one.
-        if (!pasted.Any(e => e.IsInterior) && AddToInterior(library, pasted, L($"Coller {name}")) is { } inside)
+        string description = assembly is not null ? L($"Poser l'assemblage {name}") : L($"Coller {name}");
+        if (!pasted.Any(e => e.IsInterior) && AddToInterior(library, pasted, description) is { } inside)
             pasted = inside;
         else
         {
-            History.Add(AddEdit.Apply(library, map, pasted, L($"Coller {name}")));
+            History.Add(AddEdit.Apply(library, map, pasted, description));
             if (pasted.FirstOrDefault(e => e.IsInterior) is { } interior)
                 Notify(L($"Copie de l'intérieur {World.Names?.Describe(interior.ArchetypeHash) ?? ""} placée dans le YMAP du projet. Ses objets, salles et portails restent ceux de son .ytyp : les modifier change toutes ses copies."));
         }

@@ -493,6 +493,11 @@ internal sealed class MainUi
                 _state.PutSelectionOnGround();
             if (ImGui.MenuItem(L($"{Icons.Ruler}  Prolonger en rangée"), "", false, _state.CanExtendRow(entity)))
                 _state.StartRow(entity);
+            if (ImGui.MenuItem(L($"{Icons.Layers}  Enregistrer comme assemblage..."), "", false, _state.Project is not null))
+            {
+                _libraryPanel.ShowAssemblies(true);
+                ShowLibrary();
+            }
             int group = _state.DeletableSelection.Count;
             if (ImGui.MenuItem(group > 1 ? L($"{Icons.Trash}  Supprimer les {group} objets sélectionnés...") : L($"{Icons.Trash}  Supprimer l'objet sélectionné..."),
                     KeyText(KeyAction.Delete), false, group > 0))

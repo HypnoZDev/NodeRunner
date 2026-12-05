@@ -2,6 +2,7 @@ using System.Numerics;
 using ImGuiNET;
 using NodeRunner.App.World;
 using NodeRunner.Data.Maps;
+using NodeRunner.Editor;
 
 namespace NodeRunner.App.Ui;
 
@@ -15,6 +16,7 @@ internal sealed unsafe class LibraryPanel(AppState state, Action<uint> openInVie
     private const float MaxTile = 160f;
     private const string FavoritesFilter = "\u0001favorites";
     private const string PacksFilter = "\u0001packs";
+    private const string AssembliesFilter = "\u0001assemblies";
     private const string SelectionFilter = "\u0002";
     // Game models found by name beyond the short choice, at most (a search like "prop_" matches thousands).
     private const int MaxCatalogMatches = 300;
@@ -34,6 +36,11 @@ internal sealed unsafe class LibraryPanel(AppState state, Action<uint> openInVie
     private ViewerItem? _selected;
     private ViewerItem? _dragging;
     private float _tile = 96f;
+    private List<ObjectAssembly>? _assemblies;
+    private string _assemblyName = "";
+    private string? _assemblyError;
+    private bool _focusAssemblyName;
+    private ObjectAssembly? _assemblyToDelete;
 
     public int Count => _all.Count;
 
@@ -57,7 +64,9 @@ internal sealed unsafe class LibraryPanel(AppState state, Action<uint> openInVie
         {
             Update();
             DrawToolbar();
-            if (_all.Count == 0 && _pack == PacksFilter)
+            if (_pack == AssembliesFilter)
+                DrawAssemblies();
+            else if (_all.Count == 0 && _pack == PacksFilter)
                 DrawEmpty();
             else
                 DrawGrid();
@@ -132,6 +141,7 @@ internal sealed unsafe class LibraryPanel(AppState state, Action<uint> openInVie
             null => everything,
             PacksFilter => packs,
             FavoritesFilter => favorites,
+            AssembliesFilter => L($"{Icons.Layers}  Assemblages"),
             "" => L("(racine de la bibliothèque)"),
             _ when SelectedCategory is { } category => PropSelection.Categories[category].Label,
             _ => _pack,
@@ -142,6 +152,8 @@ internal sealed unsafe class LibraryPanel(AppState state, Action<uint> openInVie
                 _pack = null;
             if (ImGui.Selectable(favorites, _pack == FavoritesFilter))
                 _pack = FavoritesFilter;
+            if (ImGui.Selectable(L($"{Icons.Layers}  Assemblages"), _pack == AssembliesFilter))
+                ShowAssemblies(false);
             ImGui.SeparatorText(L("Mes packs"));
             if (ImGui.Selectable(packs, _pack == PacksFilter))
                 _pack = PacksFilter;
@@ -193,6 +205,121 @@ internal sealed unsafe class LibraryPanel(AppState state, Action<uint> openInVie
         ImGui.SameLine(0, 2f);
         if (Widgets.IconButton(Icons.RefreshCw, "library_reload", L("Relire la bibliothèque (recharge la carte)")))
             state.LibraryRequest = LibraryAction.Reload;
+    }
+
+    // Shows the assemblies; focusName = to save the selection (right-click > Save as an assembly).
+    public void ShowAssemblies(bool focusName)
+    {
+        _pack = AssembliesFilter;
+        _assemblies = null;
+        _assemblyError = null;
+        _focusAssemblyName = focusName;
+    }
+
+    private void DrawAssemblies()
+    {
+        _assemblies ??= ObjectAssemblies.ReadAll(state.AssemblyFolder);
+        int selected = state.SelectedEntities.Count;
+
+        Widgets.Hint(L("Un assemblage garde plusieurs objets ensemble (une table et ses chaises...) pour les reposer d'un coup, dans n'importe quel projet."), wrap: true);
+        if (_focusAssemblyName)
+        {
+            ImGui.SetKeyboardFocusHere();
+            _focusAssemblyName = false;
+        }
+        ImGui.SetNextItemWidth(Math.Min(260f, ImGui.GetContentRegionAvail().X * 0.5f));
+        bool enter = ImGui.InputTextWithHint("##assembly_name", L("Nom (ex. terrasse de café)"), ref _assemblyName, 80, ImGuiInputTextFlags.EnterReturnsTrue);
+        ImGui.SameLine();
+        if (Widgets.Button(L($"{Icons.Save}  Enregistrer la sélection ({selected})##assembly_save"),
+                selected == 0 ? L("Sélectionne d'abord les objets dans la vue 3D (Ctrl ou Maj + clic, ou rectangle).")
+                : L("Garde les objets sélectionnés et leur disposition. Un nom déjà pris est remplacé."), enabled: selected > 0) || enter && selected > 0)
+        {
+            _assemblyError = state.SaveAssembly(_assemblyName);
+            if (_assemblyError is null)
+            {
+                _assemblyName = "";
+                _assemblies = null;
+            }
+        }
+        if (_assemblyError is { } error)
+            Widgets.Hint(error, wrap: true);
+        ImGui.Separator();
+
+        var assemblies = _assemblies ?? [];
+        if (assemblies.Count == 0)
+        {
+            Widgets.Hint(L("Aucun assemblage pour l'instant."));
+            return;
+        }
+        bool canPlace = state.Project is not null;
+        if (!ImGui.BeginTable("##assemblies", 3, ImGuiTableFlags.ScrollY | ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerV, Vector2.Zero))
+            return;
+        ImGui.TableSetupScrollFreeze(0, 1);
+        ImGui.TableSetupColumn(L("Assemblage"), ImGuiTableColumnFlags.WidthStretch, 0.4f);
+        ImGui.TableSetupColumn(L("Objets"), ImGuiTableColumnFlags.WidthStretch, 0.6f);
+        ImGui.TableSetupColumn("", ImGuiTableColumnFlags.WidthFixed, 150f);
+        ImGui.TableHeadersRow();
+        foreach (var assembly in assemblies)
+        {
+            ImGui.PushID(assembly.FilePath ?? assembly.Name);
+            ImGui.TableNextRow();
+            ImGui.TableNextColumn();
+            ImGui.AlignTextToFramePadding();
+            if (ImGui.Selectable(assembly.Name, false, ImGuiSelectableFlags.AllowDoubleClick) && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left) && canPlace)
+                state.PlaceAssembly(assembly);
+            ImGui.TableNextColumn();
+            ImGui.AlignTextToFramePadding();
+            string models = string.Join(", ", assembly.ModelNames.Where(n => n.Length > 0).GroupBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.Count() > 1 ? $"{g.Key} x{g.Count()}" : g.Key));
+            ImGui.TextUnformatted($"{assembly.Objects.Count} : {models}");
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip(models);
+            ImGui.TableNextColumn();
+            if (Widgets.Button(L($"{Icons.MapPinned}  Poser"), canPlace
+                    ? L("Pose l'assemblage au sol, au centre de la vue 3D, dans le YMAP du projet ; il reste sélectionné pour le déplacer ou le tourner.")
+                    : L("Il faut un projet ouvert pour poser des objets."), enabled: canPlace))
+                state.PlaceAssembly(assembly);
+            ImGui.SameLine();
+            if (Widgets.IconButton(Icons.Trash, "assembly_delete", L("Supprimer l'assemblage (les objets déjà posés restent)")))
+                _assemblyToDelete = assembly;
+            ImGui.PopID();
+        }
+        ImGui.EndTable();
+        DrawDeleteAssembly();
+    }
+
+    private void DrawDeleteAssembly()
+    {
+        const string id = "##assembly_delete_confirm";
+        if (_assemblyToDelete is not null && !ImGui.IsPopupOpen(id))
+            ImGui.OpenPopup(id);
+        if (!ImGui.BeginPopupModal(id, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoTitleBar))
+            return;
+        var assembly = _assemblyToDelete;
+        ImGui.TextUnformatted(L($"Supprimer l'assemblage « {assembly?.Name} » ?"));
+        Widgets.Hint(L("Les objets déjà posés sur la carte restent."));
+        if (Widgets.PrimaryButton(L("Supprimer")))
+        {
+            try
+            {
+                if (assembly?.FilePath is { } file)
+                    File.Delete(file);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _assemblyError = ex.Message;
+            }
+            _assemblies = null;
+            _assemblyToDelete = null;
+            ImGui.CloseCurrentPopup();
+        }
+        ImGui.SameLine();
+        if (Widgets.Button(L("Annuler")) || ImGui.IsKeyPressed(ImGuiKey.Escape))
+        {
+            _assemblyToDelete = null;
+            ImGui.CloseCurrentPopup();
+        }
+        ImGui.EndPopup();
     }
 
     private void DrawEmpty()
