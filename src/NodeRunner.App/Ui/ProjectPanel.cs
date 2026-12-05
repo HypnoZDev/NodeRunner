@@ -29,6 +29,10 @@ internal sealed unsafe class ProjectPanel(AppState state)
     private ObjectChange? _selected;
     private List<(ObjectChange Change, string Name, string MapName)> _rows = [];
     private (object? Changes, int Filter, string Search, object? Names) _rowsKey;
+    private List<InteriorRow> _interiors = [];
+
+    // An interior placed by the project: one object on the map, its own objects being in its .ytyp.
+    private sealed record InteriorRow(MapEntity Entity, MapData Map, int Objects, int Rooms, int EntitySets);
 
     // The stream folder's files by extension, listed again once a second at most.
     private (string Folder, double Time, string? Error, List<(string Extension, int Count)> Groups) _streamFiles = ("", 0, null, []);
@@ -79,6 +83,8 @@ internal sealed unsafe class ProjectPanel(AppState state)
             int deleted = _changes.Count(c => c.Kind == ChangeKind.Deleted);
             Widgets.PropertyText(L("Objets"), L($"{added} ajouté(s), {moved} déplacé(s), {deleted} supprimé(s)"));
             Widgets.PropertyText(L("YMAP modifiés"), _changes.Select(c => c.Map).Distinct().Count().ToString());
+            if (_interiors.Count > 0)
+                Widgets.PropertyText(L("Intérieurs"), L($"{_interiors.Count} (dont {_interiors.Sum(i => i.Objects)} objet(s) à l'intérieur)"));
             Widgets.EndProperties();
         }
 
@@ -91,6 +97,9 @@ internal sealed unsafe class ProjectPanel(AppState state)
             Widgets.SearchField("##project_search", L("Filtrer par objet ou YMAP"), ref _search);
             DrawTable();
         }
+
+        if (_interiors.Count > 0 && Widgets.Section(L("Intérieurs (MLO)"), "project_interiors"))
+            DrawInteriors();
 
         if (Widgets.Section(L("Fichiers du projet (stream)"), "project_files", defaultOpen: false))
             DrawFiles(project.StreamFolder, library);
@@ -159,6 +168,61 @@ internal sealed unsafe class ProjectPanel(AppState state)
             }
         }
         _changes = changes;
+        _interiors = FindInteriors(maps, library);
+    }
+
+    private static List<InteriorRow> FindInteriors(IReadOnlyList<MapData> maps, MapLibrary library)
+    {
+        var rows = new List<InteriorRow>();
+        foreach (var map in maps)
+            foreach (var entity in map.KeptEntities)
+            {
+                if (library.GetArchetype(entity.ArchetypeHash) is not { Kind: ArchetypeKind.Interior } archetype)
+                    continue;
+                // Room 0 ("limbo") is the outside, not a room of the building.
+                int rooms = archetype.InteriorRooms.Count(r => !r.Name.Equals("limbo", StringComparison.OrdinalIgnoreCase));
+                rows.Add(new InteriorRow(entity, map, archetype.AllInteriorEntities.Count(), rooms, archetype.InteriorEntitySets.Count));
+            }
+        return rows;
+    }
+
+    private void DrawInteriors()
+    {
+        Widgets.Hint(L("Un intérieur compte pour un seul objet posé sur la carte : ses objets et ses salles sont dans son fichier de types (.ytyp)."), wrap: true);
+        var names = state.World.Names;
+        if (!ImGui.BeginTable("##project_interiors", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.Resizable))
+            return;
+        ImGui.TableSetupColumn(L("Intérieur"), ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn(L("Objets"), ImGuiTableColumnFlags.WidthFixed, 60f);
+        ImGui.TableSetupColumn(L("Salles"), ImGuiTableColumnFlags.WidthFixed, 50f);
+        ImGui.TableSetupColumn("Entity sets", ImGuiTableColumnFlags.WidthFixed, 70f);
+        ImGui.TableSetupColumn("YMAP", ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableHeadersRow();
+        for (int i = 0; i < _interiors.Count; i++)
+        {
+            var row = _interiors[i];
+            ImGui.TableNextRow();
+            ImGui.TableNextColumn();
+            ImGui.PushID(i);
+            string name = names?.Describe(row.Entity.ArchetypeHash) ?? $"0x{row.Entity.ArchetypeHash:X8}";
+            if (ImGui.Selectable(name, state.IsSelected(row.Entity), ImGuiSelectableFlags.SpanAllColumns))
+            {
+                state.Select(row.Entity);
+                state.FocusOn(row.Entity);
+            }
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip(L("Clic : sélectionner et aller à l'objet"));
+            ImGui.PopID();
+            ImGui.TableNextColumn();
+            ImGui.TextUnformatted(row.Objects.ToString());
+            ImGui.TableNextColumn();
+            ImGui.TextUnformatted(row.Rooms.ToString());
+            ImGui.TableNextColumn();
+            ImGui.TextUnformatted(row.EntitySets.ToString());
+            ImGui.TableNextColumn();
+            ImGui.TextUnformatted(MapName(row.Map));
+        }
+        ImGui.EndTable();
     }
 
     private void DrawTable()
