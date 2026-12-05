@@ -63,7 +63,17 @@ internal sealed class TransformGizmo(AppState state)
         public float ScreenLength;         // Scale: length of the handle on the screen.
         public Vector3? LastDelta;         // Move following the ground: last move asked (the ground is looked up again only when it changes).
         public string Feedback = "";
+        // Shift held while moving: box points of the moved objects (as at the start) and of the objects around.
+        public Vector3[]? SnapSources;
+        public Vector3[]? SnapTargets;
+        public int SnapSource = -1;        // The point of the moved objects that sticks, chosen when Shift is pressed.
+        public Vector3? SnapTarget;        // The point it sticks to.
+        public bool Snapped;
     }
+
+    private const float SnapPixels = 16f;
+    private const float SnapRadius = 60f;      // Metres around the objects for the points to stick to.
+    private const int MaxSnapObjects = 400;
 
     private Drag? _drag;
     private Handle _hovered;
@@ -158,7 +168,7 @@ internal sealed class TransformGizmo(AppState state)
             else if (!ImGui.IsMouseDown(ImGuiMouseButton.Left))
                 EndDrag(commit: true);
             else
-                UpdateDrag(drag, mouse, io.KeyCtrl);
+                UpdateDrag(drag, mouse, io.KeyCtrl, io.KeyShift);
         }
         else if (!blocked && !io.WantCaptureMouse && InsideScene(mouse))
         {
@@ -407,7 +417,7 @@ internal sealed class TransformGizmo(AppState state)
         {
             float angle = MathF.Tau * i / RingSegments;
             var point = RingPoint(axis, angle);
-            if (!FacesCamera(point) || !TryProject(point, out var screen))
+            if (!TryProject(point, out var screen))
                 continue;
             float distance = Vector2.Distance(screen, mouse);
             if (distance < bestDistance)
@@ -416,8 +426,10 @@ internal sealed class TransformGizmo(AppState state)
         return bestAngle;
     }
 
-    private void UpdateDrag(Drag drag, Vector2 mouse, bool snap)
+    private void UpdateDrag(Drag drag, Vector2 mouse, bool snap, bool stick = false)
     {
+        if (!stick)
+            (drag.SnapSource, drag.SnapTarget, drag.Snapped) = (-1, null, false);
         var pivot = drag.StartPivot;
         int a = drag.Handle.Axis;
         switch (drag.Handle.Kind)
@@ -428,8 +440,11 @@ internal sealed class TransformGizmo(AppState state)
                     return;
                 float delta = t - drag.StartParameter;
                 if (snap) delta = GizmoMath.Snap(delta, MoveStep);
-                MoveBy(drag, _axes[a] * delta);
-                drag.Feedback = $"{AxisNames[a]}  {delta:+0.00;-0.00;0.00} m" + GroundFeedback(drag);
+                var move = _axes[a] * delta;
+                if (stick && Stick(drag, move, mouse, _axes[a], null) is { } stuck)
+                    (move, delta) = (stuck, Vector3.Dot(stuck, _axes[a]));
+                MoveBy(drag, move);
+                drag.Feedback = $"{AxisNames[a]}  {delta:+0.00;-0.00;0.00} m" + GroundFeedback(drag) + StickFeedback(drag);
                 break;
             }
             case Kind.Plane:
@@ -440,9 +455,11 @@ internal sealed class TransformGizmo(AppState state)
                     return;
                 var delta = hit - drag.StartHit;
                 if (snap) delta = new Vector3(GizmoMath.Snap(delta.X, MoveStep), GizmoMath.Snap(delta.Y, MoveStep), GizmoMath.Snap(delta.Z, MoveStep));
+                if (stick && Stick(drag, delta, mouse, null, _axes[a]) is { } stuck)
+                    delta = stuck;
                 MoveBy(drag, delta);
                 var (u, v) = (( a + 1) % 3, (a + 2) % 3);
-                drag.Feedback = $"{AxisNames[u]}  {delta[u]:+0.00;-0.00;0.00} m    {AxisNames[v]}  {delta[v]:+0.00;-0.00;0.00} m" + GroundFeedback(drag);
+                drag.Feedback = $"{AxisNames[u]}  {delta[u]:+0.00;-0.00;0.00} m    {AxisNames[v]}  {delta[v]:+0.00;-0.00;0.00} m" + GroundFeedback(drag) + StickFeedback(drag);
                 break;
             }
             case Kind.Ring:
@@ -549,8 +566,63 @@ internal sealed class TransformGizmo(AppState state)
     }
 
     private bool FollowsGround(Drag drag) =>
-        drag.Occluder is null && drag.Spot is null && drag.Zone is null && drag.Light is null && state.Settings.FollowGround
+        !drag.Snapped && drag.Occluder is null && drag.Spot is null && drag.Zone is null && drag.Light is null && state.Settings.FollowGround
         && (drag.Handle.Kind == Kind.Axis && drag.Handle.Axis < 2 || drag.Handle.Kind == Kind.Plane && drag.Handle.Axis == 2);
+
+    // Shift held: the move that puts the chosen point of the moved objects on the nearest point of another object's
+    // box (within SnapPixels on the screen), kept on the handle's axis or plane; null when none is close enough.
+    private Vector3? Stick(Drag drag, Vector3 move, Vector2 mouse, Vector3? axis, Vector3? planeNormal)
+    {
+        drag.Snapped = false;
+        drag.SnapTarget = null;
+        if (drag.Entities.Length == 0 || state.World.Maps is not { } library)
+            return null;
+        drag.SnapSources ??= [.. drag.Entities.Select((e, i) => (Box: GroundSnap.LocalBox(library.GetArchetype(e.ArchetypeHash)), Start: drag.Starts[i]))
+            .Where(b => b.Box is not null).SelectMany(b => AnchorSnap.Anchors(b.Box!.Value.Min, b.Box!.Value.Max, b.Start.Transform))];
+        if (drag.SnapTargets is null)
+        {
+            var moved = drag.Entities.ToHashSet();
+            var center = new Vector2(drag.StartPivot.X, drag.StartPivot.Y);
+            drag.SnapTargets = [.. library.EntitiesAround(center, SnapRadius)
+                .Where(e => !e.IsDeleted && !moved.Contains(e))
+                .OrderBy(e => Vector3.DistanceSquared(e.Position, drag.StartPivot)).Take(MaxSnapObjects)
+                .Select(e => (Entity: e, Box: GroundSnap.LocalBox(library.GetArchetype(e.ArchetypeHash))))
+                .Where(b => b.Box is not null).SelectMany(b => AnchorSnap.Anchors(b.Box!.Value.Min, b.Box!.Value.Max, b.Entity.Transform))];
+        }
+        var sources = drag.SnapSources;
+        if (sources.Length == 0)
+            return null;
+        if (drag.SnapSource < 0 || drag.SnapSource >= sources.Length)
+        {
+            // The point of the moved objects nearest the mouse when Shift is pressed.
+            float best = float.MaxValue;
+            for (int i = 0; i < sources.Length; i++)
+                if (TryProject(sources[i] + move, out var screen) && Vector2.DistanceSquared(screen, mouse) is var d && d < best)
+                    (best, drag.SnapSource) = (d, i);
+            if (drag.SnapSource < 0)
+                return null;
+        }
+        var source = sources[drag.SnapSource];
+        if (!TryProject(source + move, out var moving))
+            return null;
+        Vector3? target = null;
+        float nearest = SnapPixels * SnapPixels;
+        foreach (var point in drag.SnapTargets)
+        {
+            if (!TryProject(point, out var screen))
+                continue;
+            float d = Vector2.DistanceSquared(screen, moving);
+            if (d < nearest)
+                (nearest, target) = (d, point);
+        }
+        if (target is not { } t)
+            return null;
+        drag.Snapped = true;
+        drag.SnapTarget = t;
+        return AnchorSnap.Move(source, t, axis, planeNormal);
+    }
+
+    private static string StickFeedback(Drag drag) => drag.Snapped ? L("    accroché") : "";
 
     // Moves the dragged objects by delta; following the ground, the height of each is then taken from the collision
     // below it.
@@ -758,11 +830,30 @@ internal sealed class TransformGizmo(AppState state)
         drawList.AddCircleFilled(center, 3f, Shadow);
         drawList.AddCircleFilled(center, 2f, ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.9f)));
 
+        DrawStick(drawList);
         if (_drag is { Feedback.Length: > 0 } drag)
             DrawFeedback(drawList, mouse + new Vector2(18f, 16f), drag.Feedback);
         else if (_drag is null && tool == TransformTool.Rotate && _hovered.Kind == Kind.Ring)
             DrawFeedback(drawList, mouse + new Vector2(18f, 16f), AxisNames[_hovered.Axis]);
         drawList.PopClipRect();
+    }
+
+    // Shift held: the point of the moved objects that sticks and, once stuck, the point it went onto.
+    private void DrawStick(ImDrawListPtr drawList)
+    {
+        if (_drag is not { SnapSource: >= 0, SnapSources: { } sources } drag || drag.SnapSource >= sources.Length || drag.Entities.Length == 0)
+            return;
+        var moved = drag.Main.Position - drag.Starts[^1].Position;
+        if (!TryProject(sources[drag.SnapSource] + moved, out var source))
+            return;
+        uint accent = ImGui.GetColorU32(UiTheme.Accent);
+        if (drag.SnapTarget is { } target && TryProject(target, out var stuck))
+        {
+            drawList.AddCircle(stuck, 9f, Shadow, 0, 4f);
+            drawList.AddCircle(stuck, 9f, accent, 0, 2f);
+        }
+        drawList.AddCircleFilled(source, 5f, Shadow);
+        drawList.AddCircleFilled(source, 4f, drag.Snapped ? accent : ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.9f)));
     }
 
     private void Line(ImDrawListPtr drawList, Vector2 a, Vector2 b, uint color, float thickness)

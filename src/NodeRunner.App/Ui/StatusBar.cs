@@ -171,7 +171,9 @@ internal sealed class StatusBar(AppState state, ModelLayer modelLayer, Action op
             return [(move, L("se déplacer")), ($"{K(Input.KeyAction.MoveUp)} / {K(Input.KeyAction.MoveDown)}", L("monter / descendre")), (L("Maj"), L("5 fois plus vite")), (L("Molette"), L("vitesse"))];
         }
         if (IsDragging?.Invoke() == true)
-            return [("Ctrl", L("par pas")), (escape, L("annuler le déplacement"))];
+            return state.Tool == TransformTool.Move && state.EditableSelection.Count > 0
+                ? [("Ctrl", L("par pas")), (L("Maj"), L("coller à un coin d'un objet")), (escape, L("annuler le déplacement"))]
+                : [("Ctrl", L("par pas")), (escape, L("annuler le déplacement"))];
 
         // Tools that take the clicks in the 3D view.
         if (state.Placing.IsActive)
