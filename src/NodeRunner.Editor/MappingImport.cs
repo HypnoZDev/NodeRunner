@@ -176,13 +176,14 @@ public static class MappingImport
         CancellationToken cancel = default) =>
         Import([source], projectsFolder, mapVersion, lastDlcPack, xmlConverters, limits, cancel);
 
-    // sources: folders, archives and single files, imported together in a new project.
+    // sources: folders, archives and single files, imported together in a new project; projectName: given by the
+    // caller (a CodeWalker project), otherwise taken from the sources.
     public static ImportResult Import(IReadOnlyList<string> sources, string projectsFolder, MapVersion mapVersion, string? lastDlcPack,
         IReadOnlyDictionary<string, Func<XmlExport, byte[]>>? xmlConverters = null, ImportLimits? limits = null,
-        CancellationToken cancel = default)
+        CancellationToken cancel = default, string? projectName = null)
     {
         using var plan = Collect(sources, limits ?? ImportLimits.Default, cancel, out string name);
-        name = plan.Name ?? name;
+        name = projectName ?? plan.Name ?? name;
         string folder = FreeFolder(projectsFolder, name);
         // "name 2" when "name" is taken: the resource name differs too, so that both exports can sit on one server.
         if (!string.Equals(Path.GetFileName(folder), MapProject.ToFolderName(name), StringComparison.Ordinal))

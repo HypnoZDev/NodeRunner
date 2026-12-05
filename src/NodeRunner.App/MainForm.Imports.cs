@@ -58,6 +58,11 @@ internal sealed unsafe partial class MainForm
     // library instead.
     private void ImportDropped(string[] paths)
     {
+        if (paths is [var single] && CodeWalkerProject.IsProjectFile(single))
+        {
+            _ui.CodeWalkerImport.Open(single);
+            return;
+        }
         if (paths.Length == 1 && NodeRunner.Editor.PropLibrary.LooksLikePack(paths[0]))
         {
             var library = MessageBox.Show(this,
@@ -387,6 +392,35 @@ internal sealed unsafe partial class MainForm
             _ui.Escrow.Load(browse.SelectedPath);
     }
 
+    private void BrowseForCodeWalkerProject()
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Title = L("Importer un projet CodeWalker"),
+            Filter = L("Projets CodeWalker (*.cwproj)|*.cwproj"),
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+        };
+        if (dialog.ShowDialog(this) == DialogResult.OK)
+            _ui.CodeWalkerImport.Open(dialog.FileName);
+    }
+
+    // The files of a CodeWalker project in a new project, with the record of where each one came from.
+    private void ImportCodeWalker(CodeWalkerProject project, string name)
+    {
+        if (!ConfirmLeaveChanges())
+            return;
+        ImportMapping([.. project.Taken.Select(f => f.FullPath)], name, result =>
+        {
+            try
+            {
+                File.WriteAllText(Path.Combine(result.Project.Folder, "import-codewalker.md"), project.Report(Ui.CodeWalkerImportWindow.StateText));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        });
+    }
+
     // Where the Asset Escrow assistant writes its ZIP.
     private void ChooseEscrowZip()
     {
@@ -469,19 +503,21 @@ internal sealed unsafe partial class MainForm
 
     private void ImportMapping(string source) => ImportMapping([source]);
 
-    private void ImportMapping(IReadOnlyList<string> sources)
+    // name: the new project's name (otherwise taken from the sources); imported: called once the files are copied.
+    private void ImportMapping(IReadOnlyList<string> sources, string? name = null, Action<NodeRunner.Editor.ImportResult>? imported = null)
     {
         NodeRunner.Editor.ImportResult result;
         try
         {
             result = NodeRunner.Editor.MappingImport.Import(sources, _state.ProjectsFolder, _state.Settings.MapVersion, _state.Settings.LastDlcPack,
-                XmlConverters);
+                XmlConverters, projectName: name);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             MessageBox.Show(this, L($"Le mapping n'a pas pu être importé :\n{ex.Message}"), L("Importer un mapping"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
+        imported?.Invoke(result);
         var (checkText, report, errors) = CheckImported(result.Project, result.Ignored);
         if (_state.OpenProject(result.Project.Folder) is { } error)
         {

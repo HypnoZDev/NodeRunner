@@ -401,6 +401,8 @@ internal sealed class MainUi
 
     public EscrowWindow Escrow { get; } = new();
 
+    public CodeWalkerImportWindow CodeWalkerImport { get; } = new();
+
     public GameLinkWindow GameLink { get; }
 
     public bool UnlinkFolderRequested { get; set; }
@@ -665,6 +667,7 @@ internal sealed class MainUi
         _imagePropWindow.Draw();
         _onlineWindow.Draw();
         Escrow.Draw();
+        CodeWalkerImport.Draw();
         GameLink.Draw();
         _errorWindow.Draw();
         _protectedWindow.Draw();
@@ -1275,6 +1278,13 @@ internal sealed class MainUi
             ImportMappingRequested = true;
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(L("Ouvre le mapping de quelqu'un d'autre (ressource FiveM ou dossier stream) dans un nouveau projet.\nLes fichiers sont copiés : le dossier d'origine n'est pas modifié.\nAstuce : on peut aussi glisser un dossier, un .oiv ou un .zip sur la fenêtre."));
+        if (ImGui.MenuItem(L($"{Icons.ArrowDownToLine}  Importer un projet CodeWalker (.cwproj)...")))
+        {
+            CodeWalkerImport.OpenEmpty();
+            CodeWalkerImport.BrowseRequested = true;
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(L("Reprend les fichiers listés par un projet CodeWalker dans un nouveau projet NodeRunner, avec ce que devient chacun.\nAstuce : on peut aussi glisser le .cwproj sur la fenêtre."));
         if (ImGui.MenuItem(L($"{Icons.ArrowDownToLine}  Importer un mod OpenIV (.oiv) ou un .zip...")))
             ImportPackageRequested = true;
         if (ImGui.IsItemHovered())

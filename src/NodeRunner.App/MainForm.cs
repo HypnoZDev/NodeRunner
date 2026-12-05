@@ -96,7 +96,7 @@ internal sealed unsafe partial class MainForm : Form
     private string[]? _droppedPaths;
 
     private static string[]? DroppedPaths(DragEventArgs e) =>
-        e.Data?.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } paths && paths.All(NodeRunner.Editor.MappingImport.CanImport) ? paths : null;
+        e.Data?.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } paths && paths.All(p => NodeRunner.Editor.MappingImport.CanImport(p) || NodeRunner.Editor.CodeWalkerProject.IsProjectFile(p)) ? paths : null;
 
     // No GDI surface: the window shows only DirectX's image and, through its transparent pixels, the backdrop.
     protected override CreateParams CreateParams

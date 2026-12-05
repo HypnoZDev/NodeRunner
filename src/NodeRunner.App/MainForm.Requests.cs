@@ -235,6 +235,18 @@ internal sealed unsafe partial class MainForm
             BrowseForEscrowResource();
         }
 
+        if (_ui.CodeWalkerImport.BrowseRequested)
+        {
+            _ui.CodeWalkerImport.BrowseRequested = false;
+            BrowseForCodeWalkerProject();
+        }
+
+        if (_ui.CodeWalkerImport.ImportRequested is var (codeWalker, codeWalkerName))
+        {
+            _ui.CodeWalkerImport.ImportRequested = null;
+            ImportCodeWalker(codeWalker, codeWalkerName);
+        }
+
         if (_ui.Escrow.SaveRequested)
         {
             _ui.Escrow.SaveRequested = false;
