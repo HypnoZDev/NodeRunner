@@ -89,7 +89,7 @@ internal sealed unsafe partial class MainForm : Form
         // Mapping folders, OpenIV packages (.oiv), .zip archives, map files or their XML exports dropped on the window are
         // added to the open project or imported as a new one.
         _surface.AllowDrop = true;
-        _surface.DragEnter += (_, e) => e.Effect = DroppedPaths(e) is not null ? DragDropEffects.Copy : DragDropEffects.None;
+        _surface.DragEnter += (_, e) => e.Effect = _state.Features.Editing && DroppedPaths(e) is not null ? DragDropEffects.Copy : DragDropEffects.None;
         _surface.DragDrop += (_, e) => _droppedPaths = DroppedPaths(e); // Handled on the next frame, not inside Explorer's drag loop.
     }
 

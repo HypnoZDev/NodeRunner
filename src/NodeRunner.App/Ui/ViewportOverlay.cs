@@ -403,10 +403,9 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
         ImGui.End();
     }
 
-    private void DrawBar()
+    // Move, turn, scale, collisions and their steps: only where the map can be changed.
+    private void DrawEditingTools()
     {
-        ToolButton("##tool_select", Icons.MousePointer, TransformTool.Select, L("Sélection (1) : clic gauche sur un objet"));
-        ImGui.SameLine();
         var settings = state.Settings;
         string moveStep = SettingsWindow.StepText(settings.SnapMove, "{0} m"), turnStep = SettingsWindow.StepText(settings.SnapRotate, "{0}°"),
             scaleStep = SettingsWindow.StepText(settings.SnapScale, "{0}");
@@ -432,12 +431,7 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
             state.SaveSettings();
         }
         ImGui.SameLine();
-        bool grid = state.Settings.ShowGrid;
-        if (OverlayStyle.IconButton("##grid", Icons.Grid, L("Grille au sol"), active: grid))
-        {
-            state.Settings.ShowGrid = !grid;
-            state.SaveSettings();
-        }
+        DrawGridButton();
         ImGui.SameLine();
         // The step of the tool in use (Ctrl held while dragging a handle).
         string shownStep = state.Tool switch { TransformTool.Rotate => turnStep, TransformTool.Scale => scaleStep, _ => moveStep };
@@ -449,6 +443,26 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
             DrawSnapMenu();
             OverlayStyle.EndPopup();
         }
+    }
+
+    private void DrawGridButton()
+    {
+        bool grid = state.Settings.ShowGrid;
+        if (OverlayStyle.IconButton("##grid", Icons.Grid, L("Grille au sol"), active: grid))
+        {
+            state.Settings.ShowGrid = !grid;
+            state.SaveSettings();
+        }
+    }
+
+    private void DrawBar()
+    {
+        ToolButton("##tool_select", Icons.MousePointer, TransformTool.Select, L("Sélection (1) : clic gauche sur un objet"));
+        ImGui.SameLine();
+        if (state.Features.Editing)
+            DrawEditingTools();
+        else
+            DrawGridButton();
 
         OverlayStyle.Divider();
         if (OverlayStyle.MenuButton("##layers", Icons.Layers, L("Calques"), L("Afficher ou masquer les familles de calques")))

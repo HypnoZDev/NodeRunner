@@ -400,12 +400,13 @@ internal sealed partial class AppState
 
     public bool IsSelected(MapEntity entity) => SelectedEntities.Contains(entity);
 
+    // Read-only games only select; the tool kept in the settings is GTA V's and stays as it was.
     public TransformTool Tool
     {
-        get => Settings.Tool;
+        get => Features.Editing ? Settings.Tool : TransformTool.Select;
         set
         {
-            if (Settings.Tool == value)
+            if (!Features.Editing || Settings.Tool == value)
                 return;
             Settings.Tool = value;
             SaveSettings();

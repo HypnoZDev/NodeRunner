@@ -701,13 +701,15 @@ internal sealed class MainUi
         var keys = _state.Keys;
         if (keys.Pressed(KeyAction.Search) && !_searchPalette.IsOpen)
             _searchPalette.Open();
-        if (keys.Pressed(KeyAction.Save))
+        // Read-only games: the keys that would change, save or open a project do nothing.
+        bool editing = _state.Features.Editing;
+        if (editing && keys.Pressed(KeyAction.Save))
             SaveRequested = true;
         if (ImGui.GetIO().WantTextInput || _searchPalette.IsOpen || IsGizmoDragging || _state.PendingDeletion is not null)
             return;
         // While the workshop is shown, the keys that edit the map do nothing.
         bool map = !_state.WorkshopShown && !_state.PedShown;
-        if (map && keys.Pressed(KeyAction.Delete))
+        if (map && editing && keys.Pressed(KeyAction.Delete))
         {
             if (_state.Tool == TransformTool.Collision)
                 _state.DeleteSelectedCollision();
@@ -732,11 +734,11 @@ internal sealed class MainUi
         }
         if (map && keys.Pressed(KeyAction.PieMenu))
             OpenPieMenu();
-        if (map && keys.Pressed(KeyAction.PutOnGround))
+        if (map && editing && keys.Pressed(KeyAction.PutOnGround))
             _state.PutSelectionOnGround();
-        if (keys.Pressed(KeyAction.NewProject))
+        if (editing && keys.Pressed(KeyAction.NewProject))
             ProjectWindow.Open();
-        if (keys.Pressed(KeyAction.OpenProject))
+        if (editing && keys.Pressed(KeyAction.OpenProject))
             OpenProjectRequested = true;
         if (keys.Pressed(KeyAction.Export) && _state.Features.Gta5Exports)
             _exportWindow.Open();
@@ -748,7 +750,7 @@ internal sealed class MainUi
             ToggleViewer();
         if (keys.Pressed(KeyAction.Archives))
             _showArchives = !_showArchives;
-        if (keys.Pressed(KeyAction.Peds))
+        if (keys.Pressed(KeyAction.Peds) && _state.Features.PedViewer)
         {
             if (_state.PedShown) _pedStudio.Close();
             else _pedStudio.Open();
@@ -759,13 +761,13 @@ internal sealed class MainUi
             return;
         if (keys.Pressed(KeyAction.Play) && _state.Features.Play)
             _state.PlayRequest = true;
-        if (keys.Pressed(KeyAction.Copy))
+        if (editing && keys.Pressed(KeyAction.Copy))
             _state.CopySelection();
-        else if (keys.Pressed(KeyAction.Paste) && _state.Copied.Count > 0)
+        else if (editing && keys.Pressed(KeyAction.Paste) && _state.Copied.Count > 0)
             _state.PasteRequest = true;
-        if (keys.Pressed(KeyAction.Undo))
+        if (editing && keys.Pressed(KeyAction.Undo))
             _state.Undo();
-        else if (keys.Pressed(KeyAction.Redo))
+        else if (editing && keys.Pressed(KeyAction.Redo))
             _state.Redo();
         else if (keys.Pressed(KeyAction.Grid))
         {
@@ -779,6 +781,7 @@ internal sealed class MainUi
             else _state.GoToCameraBookmark(slot);
         }
         else if (keys.Pressed(KeyAction.ToolSelect)) _state.Tool = TransformTool.Select;
+        else if (!editing) return;
         else if (keys.Pressed(KeyAction.ToolMove)) _state.Tool = TransformTool.Move;
         else if (keys.Pressed(KeyAction.ToolRotate)) _state.Tool = TransformTool.Rotate;
         else if (keys.Pressed(KeyAction.ToolScale)) _state.Tool = TransformTool.Scale;

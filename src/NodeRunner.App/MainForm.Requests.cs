@@ -12,6 +12,8 @@ internal sealed unsafe partial class MainForm
         if (_state.Backup.Found is { } found)
             OfferRecovery(found);
         WindowChrome.IsMaximized = WindowState == FormWindowState.Maximized;
+        if (!_state.Features.Editing)
+            DropEditingRequests();
         if (WindowChrome.MinimizeRequested)
         {
             WindowChrome.MinimizeRequested = false;
@@ -108,6 +110,30 @@ internal sealed unsafe partial class MainForm
             _ui.BrowseOwnedGameRequested = null;
             OwnedGamesForm.Browse(this, _state, owned);
         }
+    }
+
+    // Read-only games: what would save, open or import into a project does nothing, before any dialog opens.
+    private void DropEditingRequests()
+    {
+        _ui.SaveRequested = false;
+        _ui.OpenProjectRequested = false;
+        _ui.ImportMappingRequested = false;
+        _ui.ImportPackageRequested = false;
+        _ui.AddFilesRequested = false;
+        _ui.AddFolderRequested = false;
+        _ui.LinkFolderRequested = false;
+        _ui.RecentProjectRequested = null;
+        _ui.ResumeCamera = false;
+        _ui.AddViewProjectRequested = null;
+        _ui.ProjectWindow.Requested = null;
+        _ui.ProjectWindow.OpenRequested = null;
+        if (_ui.ProjectWindow.IsOpen)
+            _ui.ProjectWindow.Close();
+        _ui.CodeWalkerImport.BrowseRequested = false;
+        _ui.CodeWalkerImport.ImportRequested = null;
+        _state.PlaceRequest = 0;
+        _state.PasteRequest = false;
+        _droppedPaths = null;
     }
 
     // Saves the modified map files into the project.
