@@ -247,6 +247,10 @@ public class OnlineEditTests
             [("y.ybn", CollisionMove.Of([1, 2], Matrix4x4.CreateRotationZ(0.5f) * Matrix4x4.CreateTranslation(1, 2, 3)))]);
         collisionMove.Redo();
         Share(collisionMove);
+        var cornerMove = new CollisionMoveEdit(a.Collisions, "déplacer un coin de collision",
+            [("y.ybn", CollisionMove.OfCorner(2, 1, Matrix4x4.CreateTranslation(0, 0, 1)))]);
+        cornerMove.Redo();
+        Share(cornerMove);
 
         var node = a.Paths.GetNode(new(5, 1))!;
         var nodeBefore = node.Position;

@@ -5,11 +5,19 @@ using System.Text.Json.Serialization;
 namespace NodeRunner.Data.Collisions;
 
 // Polygons moved by hand: their corners, and the corners of any other polygon at the same place (so that the surfaces
-// around stay joined), go through Matrix (file space, row-vector convention, 16 floats).
+// around stay joined), go through Matrix (file space, row-vector convention, 16 floats). Corner 0 to 2: only that
+// corner of the one triangle in Polygons moves (with the corners at the same place).
 public sealed record CollisionMove(int[] Polygons, float[] Matrix)
 {
+    public int Corner { get; init; } = -1;
+
     public static CollisionMove Of(IEnumerable<int> polygons, Matrix4x4 m) => new([.. polygons.Order()],
         [m.M11, m.M12, m.M13, m.M14, m.M21, m.M22, m.M23, m.M24, m.M31, m.M32, m.M33, m.M34, m.M41, m.M42, m.M43, m.M44]);
+
+    public static CollisionMove OfCorner(int triangle, int corner, Matrix4x4 m) => Of([triangle], m) with { Corner = corner };
+
+    [JsonIgnore]
+    public bool IsCorner => Corner is >= 0 and < 3 && Polygons.Length == 1;
 
     [JsonIgnore]
     public Matrix4x4 Transform => Matrix.Length == 16
@@ -30,6 +38,11 @@ public sealed record CollisionMove(int[] Polygons, float[] Matrix)
             {
                 if (!moved.Contains(polygons[t]))
                     continue;
+                if (move.IsCorner)
+                {
+                    places.Add(result[indices[t * 3 + move.Corner]]);
+                    break;
+                }
                 for (int k = 0; k < 3; k++)
                     places.Add(result[indices[t * 3 + k]]);
             }
@@ -102,22 +115,47 @@ public sealed class CollisionFileEdit
     public const int AddedBase = 1 << 30;
 
     // The added triangles as they are now, without those removed.
+    // A corner moved alone takes along the corners of the other added triangles at the same place.
     public IEnumerable<PlacedTriangle> AddedNow()
     {
+        if (Added.Count == 0)
+            yield break;
+        var corners = Added.Select(t => new[] { t.A, t.B, t.C }).ToArray();
+        foreach (var move in Moves)
+        {
+            var m = move.Transform;
+            if (move.IsCorner)
+            {
+                int i = move.Polygons[0] - AddedBase;
+                if (i < 0 || i >= corners.Length)
+                    continue;
+                var place = corners[i][move.Corner];
+                foreach (var triangle in corners)
+                {
+                    for (int k = 0; k < 3; k++)
+                    {
+                        if (triangle[k] == place)
+                            triangle[k] = Vector3.Transform(place, m);
+                    }
+                }
+                continue;
+            }
+            foreach (int number in move.Polygons)
+            {
+                int i = number - AddedBase;
+                if (i < 0 || i >= corners.Length)
+                    continue;
+                for (int k = 0; k < 3; k++)
+                    corners[i][k] = Vector3.Transform(corners[i][k], m);
+            }
+        }
         for (int i = 0; i < Added.Count; i++)
         {
             int number = AddedBase + i;
             if (Removed.Contains(number))
                 continue;
             var t = Added[i];
-            var (a, b, c) = (t.A, t.B, t.C);
-            foreach (var move in Moves)
-            {
-                if (Array.IndexOf(move.Polygons, number) < 0)
-                    continue;
-                var m = move.Transform;
-                (a, b, c) = (Vector3.Transform(a, m), Vector3.Transform(b, m), Vector3.Transform(c, m));
-            }
+            var (a, b, c) = (corners[i][0], corners[i][1], corners[i][2]);
             yield return new PlacedTriangle(number, a, b, c, Materials.GetValueOrDefault(number, t.Material), Flags.GetValueOrDefault(number, t.Flags));
         }
     }

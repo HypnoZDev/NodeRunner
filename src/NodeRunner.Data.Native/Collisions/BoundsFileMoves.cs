@@ -53,6 +53,13 @@ internal sealed partial class BoundsFile
                 {
                     if (!moved.Contains(part.FirstPolygon + i))
                         continue;
+                    if (move.IsCorner)
+                    {
+                        int p = part.Polygons + i * 16;
+                        if ((U8(p) & 7) == 0 && (U16(p + 4 + move.Corner * 2) & 0x7FFF) is var corner && corner < part.Points.Length)
+                            places.Add(part.Points[corner]);
+                        continue;
+                    }
                     foreach (int v in VertexIndices(part.Polygons + i * 16))
                     {
                         if (v >= 0 && v < part.Points.Length)

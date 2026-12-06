@@ -15,8 +15,12 @@ internal sealed partial class AppState
     // Incremented when the collision selection changes (the 3D view rebuilds its highlight).
     public int CollisionSelectionVersion { get; private set; }
 
+    // A corner of a selected triangle, moved alone by the handles (null: the handles move the whole selection).
+    public (CollisionPolygon Triangle, int Corner)? SelectedCollisionCorner { get; set; }
+
     public void SelectCollision(IEnumerable<CollisionPolygon> polygons, CollisionSelectMode mode)
     {
+        SelectedCollisionCorner = null;
         if (mode == CollisionSelectMode.Replace)
             _selectedCollision.Clear();
         foreach (var polygon in polygons)
@@ -88,6 +92,15 @@ internal sealed partial class AppState
         }
         if (moves.Count > 0)
             Apply(new CollisionMoveEdit(CollisionEdits, description, moves));
+    }
+
+    // Moves the chosen corner alone by world (world space); placement: where its file is shown.
+    public void MoveSelectedCollisionCorner(System.Numerics.Matrix4x4 world, System.Numerics.Matrix4x4 placement)
+    {
+        if (SelectedCollisionCorner is not var (triangle, corner) || !System.Numerics.Matrix4x4.Invert(placement, out var toFile))
+            return;
+        var move = Data.Collisions.CollisionMove.OfCorner(triangle.Polygon, corner, placement * world * toFile);
+        Apply(new CollisionMoveEdit(CollisionEdits, L("déplacer un coin de collision"), [(triangle.Path, move)]));
     }
 
     // New collision surfaces being drawn with clicks (null: clicks select).

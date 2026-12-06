@@ -113,4 +113,35 @@ public sealed class CollisionEditsTests
         edits.RemoveMove("a.ybn", move);
         Assert.Null(edits.For("a.ybn"));
     }
+
+    [Fact]
+    public void A_corner_moved_alone_takes_only_that_place_along()
+    {
+        var edits = new CollisionEdits();
+        // Corner 1 of polygon 1 = vertex 2 (0, 1, 0), shared with polygon 0 and the lone primitive.
+        edits.AddMove("a.ybn", CollisionMove.OfCorner(1, 1, Matrix4x4.CreateTranslation(0, 0, 3)));
+
+        var back = CollisionEdits.FromJson(edits.ToJson());
+        var mesh = back.Apply("a.ybn", Mesh());
+
+        Assert.Equal(1, back.For("a.ybn")!.Moves.Single().Corner);
+        Assert.Equal(new Vector3(0, 1, 3), mesh.Vertices[2]);
+        Assert.Equal([Vector3.Zero, Vector3.UnitX, Vector3.One], new[] { mesh.Vertices[0], mesh.Vertices[1], mesh.Vertices[3] });
+    }
+
+    [Fact]
+    public void A_corner_of_an_added_triangle_moves_the_added_corners_at_the_same_place()
+    {
+        var edits = new CollisionEdits();
+        edits.AddTriangles("a.ybn", [CollisionTriangle.Of(new(0, 0, 5), new(1, 0, 5), new(0, 1, 5), 4, 0),
+            CollisionTriangle.Of(new(1, 0, 5), new(1, 1, 5), new(0, 1, 5), 4, 0)]);
+        edits.AddMove("a.ybn", CollisionMove.OfCorner(CollisionFileEdit.AddedBase, 1, Matrix4x4.CreateTranslation(0, 0, 1)));
+
+        var added = edits.For("a.ybn")!.AddedNow().ToList();
+
+        Assert.Equal(new Vector3(1, 0, 6), added[0].B);
+        Assert.Equal(new Vector3(1, 0, 6), added[1].A);
+        Assert.Equal(new Vector3(0, 0, 5), added[0].A);
+        Assert.Equal(new Vector3(0, 1, 5), added[1].C);
+    }
 }

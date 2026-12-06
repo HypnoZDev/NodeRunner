@@ -457,6 +457,7 @@ internal sealed class CollisionMoveCodec : EditCodec<CollisionMoveEdit>
             w.Write(m.Path);
             w.WriteList(m.Move.Polygons, w.Write);
             w.WriteList(m.Move.Matrix, w.Write);
+            w.Write(m.Move.Corner);
         });
 
     private static List<(string, CollisionMove)> ReadMoves(EditReader r) => r.ReadList(() =>
@@ -466,7 +467,8 @@ internal sealed class CollisionMoveCodec : EditCodec<CollisionMoveEdit>
         var matrix = r.ReadList(r.ReadFloat);
         if (matrix.Count != 16)
             throw new InvalidDataException("Collision move: 16 numbers expected.");
-        return (path, new CollisionMove([.. polygons], [.. matrix]));
+        int corner = r.ReadInt();
+        return (path, new CollisionMove([.. polygons], [.. matrix]) { Corner = corner });
     });
 
     // The collision moved with objects (PlacementEdit.Collision): already applied by the caller's move.

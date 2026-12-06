@@ -416,8 +416,8 @@ internal sealed class CollisionLayer : IDisposable
         return best;
     }
 
-    // The loaded collision corner nearest to point within radius (metres), else null.
-    public Vector3? NearestCorner(Vector3 point, float radius)
+    // The loaded collision corner nearest to point within radius (metres), else null; except: a place left out.
+    public Vector3? NearestCorner(Vector3 point, float radius, Vector3? except = null)
     {
         Vector3? best = null;
         float nearest = radius * radius;
@@ -427,6 +427,8 @@ internal sealed class CollisionLayer : IDisposable
                 continue;
             foreach (var v in shown.Vertices)
             {
+                if (v == except)
+                    continue;
                 float d = Vector3.DistanceSquared(v, point);
                 if (d < nearest)
                 {
@@ -565,6 +567,72 @@ internal sealed class CollisionLayer : IDisposable
         var allMin = chosen.Values.Aggregate(new Vector3(float.MaxValue), (m, c) => Vector3.Min(m, c.Min));
         var allMax = chosen.Values.Aggregate(new Vector3(float.MinValue), (m, c) => Vector3.Max(m, c.Max));
         return _frame = ((allMin + allMax) / 2, chosen.ToDictionary(c => c.Key, c => c.Value.Placement));
+    }
+
+    // A corner of a selected triangle, where it is shown (world space).
+    public readonly record struct ShownCorner(CollisionPolygon Triangle, int Corner, Vector3 Position);
+
+    // Beyond this many selected triangles, no corner is offered (too many points to click).
+    public const int MaxCornerTriangles = 100;
+
+    private List<ShownCorner> _corners = [];
+    private (int Selection, int Shown) _cornersVersion = (-1, -1);
+
+    // The corners of the selected triangles (polygons drawn as one triangle: not boxes, spheres, capsules), in the copy
+    // of their file chosen by SelectionFrame; empty when more than MaxCornerTriangles are selected.
+    public IReadOnlyList<ShownCorner> SelectionCorners(IReadOnlySet<CollisionPolygon> selection, int selectionVersion,
+        IReadOnlyDictionary<string, Matrix4x4> placements)
+    {
+        if (_cornersVersion == (selectionVersion, _shownVersion))
+            return _corners;
+        _cornersVersion = (selectionVersion, _shownVersion);
+        _corners = [];
+        if (selection.Count > MaxCornerTriangles)
+            return _corners;
+        var byPath = selection.GroupBy(p => p.Path).ToDictionary(g => g.Key, g => g.Select(p => p.Polygon).ToHashSet());
+        foreach (var (file, meshes) in _loaded)
+        {
+            if (meshes.Shown is not { } shown || !byPath.TryGetValue(file.Path, out var wanted)
+                || !placements.TryGetValue(file.Path, out var placement) || placement != (file.IsInterior ? file.Transform : Matrix4x4.Identity))
+                continue;
+            var found = new Dictionary<int, int>();
+            for (int t = 0; t < shown.TriangleCount; t++)
+            {
+                int polygon = shown.Polygons[t];
+                if (wanted.Contains(polygon))
+                    found[polygon] = found.ContainsKey(polygon) ? -1 : t;
+            }
+            foreach (var (polygon, t) in found)
+            {
+                if (t < 0)
+                    continue;
+                for (int k = 0; k < 3; k++)
+                    _corners.Add(new ShownCorner(new CollisionPolygon(file.Path, polygon), k, shown.Vertices[shown.Indices[t * 3 + k]]));
+            }
+        }
+        return _corners;
+    }
+
+    // The loaded triangles of a file (in the copy shown with this placement) having a corner at point: those a corner
+    // moved there takes along.
+    public List<(Vector3 A, Vector3 B, Vector3 C)> TrianglesAt(string path, Matrix4x4 placement, Vector3 point)
+    {
+        var result = new List<(Vector3, Vector3, Vector3)>();
+        foreach (var (file, meshes) in _loaded)
+        {
+            if (meshes.Shown is not { } shown || !string.Equals(file.Path, path, StringComparison.OrdinalIgnoreCase)
+                || placement != (file.IsInterior ? file.Transform : Matrix4x4.Identity))
+                continue;
+            for (int t = 0; t < shown.TriangleCount; t++)
+            {
+                var a = shown.Vertices[shown.Indices[t * 3]];
+                var b = shown.Vertices[shown.Indices[t * 3 + 1]];
+                var c = shown.Vertices[shown.Indices[t * 3 + 2]];
+                if (a == point || b == point || c == point)
+                    result.Add((a, b, c));
+            }
+        }
+        return result;
     }
 
     // The selected polygons, orange with their edges, over the collision; preview: how the handles are moving them.

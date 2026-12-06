@@ -133,6 +133,24 @@ public class YbnReaderTests
         Assert.True(ReadVector(data, Composite + 0x20).Z >= 4.99f);
     }
 
+    [Fact]
+    public void Move_OfOneCorner_MovesThatPlaceOnly()
+    {
+        var move = NodeRunner.Data.Collisions.CollisionMove.OfCorner(0, 1, Matrix4x4.CreateTranslation(0, 0, 5));
+        var (data, _) = YbnReader.Edit(Build(), 0, new HashSet<int>(), new Dictionary<int, byte>(), [move]);
+        var mesh = YbnReader.Read(data)!;
+
+        var corners = Enumerable.Range(0, 9).Select(i => mesh.Vertices[mesh.Indices[i]]).Distinct().ToList();
+        Assert.Single(corners, c => MathF.Abs(c.Z - 5) < 0.01f);
+
+        // Same corners as the change shown on the mesh read before.
+        var expected = new NodeRunner.Data.Collisions.CollisionFileEdit { Moves = [move] }.Apply(YbnReader.Read(Build())!);
+        for (int i = 0; i < 9; i++)
+            Assert.True(Vector3.Distance(expected.Vertices[expected.Indices[i]], mesh.Vertices[mesh.Indices[i]]) < 0.01f);
+        Assert.True(Vector3.Distance(expected.Vertices[expected.Indices[1]], mesh.Vertices[mesh.Indices[1]]) < 0.01f);
+        Assert.True(MathF.Abs(mesh.Vertices[mesh.Indices[1]].Z - 5) < 0.01f);
+    }
+
     private static short S16(byte[] data, int at) => BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(at));
 
     private static Vector3 ReadVector(byte[] data, int at) => new(

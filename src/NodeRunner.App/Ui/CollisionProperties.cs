@@ -70,6 +70,10 @@ internal sealed class CollisionProperties(AppState state, CollisionLayer layer)
                 }
                 Widgets.EndProperties();
             }
+            if (state.SelectedCollisionCorner is not null)
+                Widgets.Hint(L("Coin choisi : les poignées déplacent ce coin seul, les surfaces qui le touchent suivent. Maj en déplaçant : le coller au coin voisin. Clic sur le point ou Échap : revenir à toute la sélection."), wrap: true);
+            else if (selection.Count <= CollisionLayer.MaxCornerTriangles)
+                Widgets.Hint(L("Clic sur un point blanc (coin d'un triangle) pour déplacer ce coin seul."), wrap: true);
         }
 
         if (catalog is not null && catalog.Materials.Count > 0 && Widgets.Section(L("Changer le matériau"), "collision_material"))

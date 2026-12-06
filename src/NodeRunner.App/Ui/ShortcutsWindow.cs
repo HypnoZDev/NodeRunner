@@ -51,7 +51,8 @@ internal sealed class ShortcutsWindow(AppState state)
                 (L("Échap"), L("Désélectionner")),
                 A(KeyAction.ToolSelect), A(KeyAction.ToolMove), A(KeyAction.ToolRotate), A(KeyAction.ToolScale), A(KeyAction.ToolCollision),
                 (L("Ctrl (en glissant une poignée)"), L("Avancer par crans")),
-                (L("Maj (en déplaçant)"), L("Coller un coin, un milieu d'arête ou de face à celui d'un objet voisin")));
+                (L("Maj (en déplaçant)"), L("Coller un coin, un milieu d'arête ou de face à celui d'un objet voisin")),
+                (L("Clic sur un coin (outil Collision)"), L("Déplacer ce coin seul (Maj : le coller au coin voisin)")));
             Group(L("Édition"),
                 A(KeyAction.Undo), A(KeyAction.Redo), A(KeyAction.Copy), A(KeyAction.Paste), A(KeyAction.Delete), A(KeyAction.PutOnGround), A(KeyAction.PlaceRotate), A(KeyAction.PieMenu),
                 (L("Molette (pendant la pose)"), L("Tourner le prop de 45° (Maj : 15°)")),

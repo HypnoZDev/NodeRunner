@@ -95,6 +95,12 @@ internal sealed unsafe partial class MainForm
                 _state.OpeningTool = null;
                 return;
             }
+            // A collision corner chosen: Escape goes back to the whole selection first.
+            if (e.KeyCode == Keys.Escape && !ImGui.GetIO().WantCaptureKeyboard && !_ui.IsGizmoDragging && _state.SelectedCollisionCorner is not null)
+            {
+                _state.SelectedCollisionCorner = null;
+                return;
+            }
             if (e.KeyCode == Keys.Escape && !ImGui.GetIO().WantCaptureKeyboard && !_ui.IsGizmoDragging)
             {
                 _state.Select(null);
