@@ -5,6 +5,7 @@ using NodeRunner.Editor.Online;
 
 namespace NodeRunner.Tests;
 
+[Collection(nameof(NetworkCollection))]
 public class OnlineRelayTests
 {
     [Theory]

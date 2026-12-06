@@ -6,6 +6,7 @@ using NodeRunner.Editor;
 
 namespace NodeRunner.Tests;
 
+[Collection(nameof(NetworkCollection))]
 public class GameLinkHostTests
 {
     private const string State = """

@@ -6,7 +6,12 @@ using NodeRunner.Editor.Online;
 
 namespace NodeRunner.Tests;
 
+// Timed network tests run on their own: busy CPU tests next to them make them miss their deadlines.
+[CollectionDefinition(nameof(NetworkCollection), DisableParallelization = true)]
+public sealed class NetworkCollection;
+
 // Sessions between "computers" in this process, over the loopback network.
+[Collection(nameof(NetworkCollection))]
 public class OnlineSessionTests
 {
     internal sealed class Doc : IOnlineDocument
