@@ -35,7 +35,8 @@ public sealed class GameArchiveKeys : IArchiveKeySource
         var tried = new List<string>();
         Attempts = tried;
         string? last = null;
-        var keys = ArchiveKeyFile.Read(file, source =>
+        // The archives first: a few kilobytes each, where the executable is read whole and searched.
+        var keys = ArchiveKeyFile.Read(file, triedLast: ExecutableSource, keyFor: source =>
         {
             last = source;
             if (source == ExecutableSource)
@@ -131,7 +132,8 @@ public static class ArchiveKeyFile
     private const uint Magic = 0x4B41524E; // "NRAK"
     private const uint Version = 2;
 
-    public static ArchiveKeys? Read(byte[] file, Func<string, byte[]?> keyFor)
+    // triedLast: the source asked for after all the others, whatever its place in the file.
+    public static ArchiveKeys? Read(byte[] file, Func<string, byte[]?> keyFor, string? triedLast = null)
     {
         var reader = new BinaryReader(new MemoryStream(file));
         if (file.Length < 44 || reader.ReadUInt32() != Magic || reader.ReadUInt32() != Version)
@@ -147,7 +149,7 @@ public static class ArchiveKeyFile
         byte[] contentIv = reader.ReadBytes(16);
         byte[] encrypted = reader.ReadBytes(file.Length - (int)reader.BaseStream.Position);
 
-        foreach (var (source, iv, wrapped) in slots)
+        foreach (var (source, iv, wrapped) in slots.OrderBy(s => s.Source == triedLast))
         {
             byte[]? key = keyFor(source);
             if (key is null)

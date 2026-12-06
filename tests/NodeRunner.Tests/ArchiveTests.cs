@@ -211,6 +211,32 @@ public class ArchiveTests : IDisposable
         Assert.Null(ArchiveKeyFile.Read(file, _ => RandomNumberGenerator.GetBytes(32)));
     }
 
+    [Fact]
+    public void ArchiveKeyFile_AsksForTheExecutableOnlyWhenNoArchiveOpensIt()
+    {
+        var ngKeys = RandomNumberGenerator.GetBytes(ArchiveKeys.NgKeyCount * ArchiveKeys.NgKeyLength);
+        var ngTables = RandomNumberGenerator.GetBytes(ArchiveKeys.NgTablesLength);
+        var archiveKey = RandomNumberGenerator.GetBytes(32);
+        var file = ArchiveKeyFile.Write(AesKey, ngKeys, ngTables, [("exe", AesKey), ("x64a.rpf", archiveKey), ("x64b.rpf", archiveKey)]);
+
+        var asked = new List<string>();
+        var keys = ArchiveKeyFile.Read(file, source =>
+        {
+            asked.Add(source);
+            return source == "x64a.rpf" ? archiveKey : source == "exe" ? AesKey : null;
+        }, triedLast: "exe");
+        Assert.Equal(AesKey, keys!.AesKey);
+        Assert.Equal(["x64a.rpf"], asked);
+
+        asked.Clear();
+        Assert.NotNull(ArchiveKeyFile.Read(file, source =>
+        {
+            asked.Add(source);
+            return source == "exe" ? AesKey : null;
+        }, triedLast: "exe"));
+        Assert.Equal(["x64a.rpf", "x64b.rpf", "exe"], asked);
+    }
+
     private RpfFileSystem Open()
     {
         var files = new RpfFileSystem(new TestKeys());
