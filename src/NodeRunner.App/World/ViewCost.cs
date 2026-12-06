@@ -26,6 +26,9 @@ internal static class ViewCost
         public int Simplified { get; init; }
         public int InView { get; init; }
 
+        // The objects themselves, to tell what loads and unloads between two places.
+        public IReadOnlySet<MapEntity> Shown { get; init; } = new HashSet<MapEntity>();
+
         // Triangles of each object's most detailed model.
         public long Triangles { get; init; }
         public long ProjectTriangles { get; init; }
@@ -135,6 +138,7 @@ internal static class ViewCost
         {
             Camera = camera,
             Hour = hour,
+            Shown = new HashSet<MapEntity>(entities, ReferenceEqualityComparer.Instance),
             Objects = objects,
             ProjectObjects = projectObjects,
             Detailed = detailed,
