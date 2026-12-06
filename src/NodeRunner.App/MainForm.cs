@@ -35,6 +35,7 @@ internal sealed unsafe partial class MainForm : Form
     private NightLights? _nightLights;
     private readonly NightLightField _nightLightField = new();
     private object? _waterShown; // The WaterMap uploaded to _waterRenderer.
+    private (object? Water, object? Edits, int Revision) _waterEditsShown; // The water changes applied to it.
     private PickBuffer? _pickBuffer;
     private BackdropBlur? _backdropBlur;
     private Rectangle _backdropArea; // Pixels of the 3D view blurred for the interface being built.

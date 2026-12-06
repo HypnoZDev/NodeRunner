@@ -74,6 +74,9 @@ public sealed record WaterPattern(int Width, int Height, int Channels, byte[] Va
 
 // Water surfaces of the map, read from the game's water.xml (and the Cayo Perico one): flat rectangles and triangles,
 // and the zones where the waves are calmer or roll in towards the shore.
+// A water file of the game as read: its bytes and its items by list (WaterKind).
+public sealed record WaterSource(int File, byte[] Data, List<WaterArea>[] Areas);
+
 public sealed class WaterMap
 {
     public static readonly string[] WaterFiles =
@@ -127,6 +130,12 @@ public sealed class WaterMap
         return best;
     }
 
+    // The game's water files as read (GTA V only; empty for the other games): every item with all its values.
+    public List<WaterSource> Sources { get; } = [];
+
+    // Incremented when the surfaces or zones change (Apply).
+    public int Revision { get; private set; }
+
     public static WaterMap Load(IGameFileSystem files)
     {
         var map = new WaterMap();
@@ -142,38 +151,98 @@ public sealed class WaterMap
             }
             try
             {
-                var (quads, calming, waves) = Read(new MemoryStream(data));
+                var areas = ReadAreas(new MemoryStream(data));
+                map.Sources.Add(new WaterSource(i, data, areas));
                 if (i == 0)
-                    map.OceanBounds = BoundsOf(quads);
-                map.Quads.AddRange(quads);
-                map.Calming.AddRange(calming);
-                map.Waves.AddRange(waves);
+                    map.OceanBounds = BoundsOf(Visible(areas).ToList());
             }
             catch (XmlException ex)
             {
                 map.Errors.Add($"{path} : {ex.Message}");
             }
         }
+        map.Apply(null);
         return map;
     }
+
+    // The surfaces and zones shown: those of the game's files with the project's changes.
+    public void Apply(WaterEdits? edits)
+    {
+        Quads.Clear();
+        Calming.Clear();
+        Waves.Clear();
+        foreach (var (_, area) in Areas(edits))
+        {
+            switch (area.Kind)
+            {
+                case WaterKind.Surface when !area.Invisible:
+                    Quads.Add(area.ToQuad());
+                    break;
+                case WaterKind.Calm:
+                    Calming.Add(area.ToCalming());
+                    break;
+                case WaterKind.Waves:
+                    Waves.Add(area.ToWave());
+                    break;
+            }
+        }
+        Revision++;
+    }
+
+    // Every item of the game's files, with the project's changes.
+    public IEnumerable<(WaterRef Ref, WaterArea Area)> Areas(WaterEdits? edits)
+    {
+        foreach (var source in Sources)
+        {
+            for (int k = 0; k < source.Areas.Length; k++)
+            {
+                var list = source.Areas[k];
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var item = new WaterRef(source.File, (WaterKind)k, i);
+                    yield return (item, edits is not null && edits.TryGet(item, out var changed) ? changed : list[i]);
+                }
+            }
+        }
+    }
+
+    // An item of the game's files as the game has it; null if there is no such item.
+    public WaterArea? Original(WaterRef item) =>
+        Sources.FirstOrDefault(s => s.File == item.File) is { } source && (int)item.Kind < source.Areas.Length
+            && item.Index >= 0 && item.Index < source.Areas[(int)item.Kind].Count
+            ? source.Areas[(int)item.Kind][item.Index]
+            : null;
+
+    // An item with the project's changes; null if there is no such item.
+    public WaterArea? Current(WaterRef item, WaterEdits? edits) =>
+        edits is not null && edits.TryGet(item, out var changed) ? changed : Original(item);
+
+    private static IEnumerable<WaterQuad> Visible(List<WaterArea>[] areas) =>
+        areas[(int)WaterKind.Surface].Where(a => !a.Invisible).Select(a => a.ToQuad());
 
     public static List<WaterQuad> Parse(Stream xml) => Read(xml).Quads;
 
     // The three lists of a water file: surfaces, calm zones, zones of waves rolling in.
     public static (List<WaterQuad> Quads, List<WaterCalming> Calming, List<WaterWave> Waves) Read(Stream xml)
     {
-        var quads = new List<WaterQuad>();
-        var calming = new List<WaterCalming>();
-        var waves = new List<WaterWave>();
+        var areas = ReadAreas(xml);
+        return (Visible(areas).ToList(), areas[(int)WaterKind.Calm].Select(a => a.ToCalming()).ToList(),
+            areas[(int)WaterKind.Waves].Select(a => a.ToWave()).ToList());
+    }
+
+    // Every item of a water file with all its values, by list (WaterKind), in the file's order.
+    public static List<WaterArea>[] ReadAreas(Stream xml)
+    {
+        List<WaterArea>[] areas = [[], [], []];
         using var reader = XmlReader.Create(xml, new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, IgnoreWhitespace = true });
-        string? section = null;
+        WaterKind? section = null;
         while (reader.Read())
         {
             if (reader.NodeType != XmlNodeType.Element)
                 continue;
-            if (reader.Name is "WaterQuads" or "CalmingQuads" or "WaveQuads")
+            if (SectionOf(reader.Name) is { } kind)
             {
-                section = reader.Name;
+                section = kind;
                 continue;
             }
             if (reader.Name != "Item" || section is null)
@@ -191,27 +260,44 @@ public sealed class WaterMap
 
             float Get(string name) => values.TryGetValue(name, out var text)
                 && float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float v) ? v : 0f;
-            switch (section)
+            bool Flag(string name) => values.TryGetValue(name, out var text) && text.Equals("true", StringComparison.OrdinalIgnoreCase);
+            int Alpha(string name) => values.ContainsKey(name) ? (int)Get(name) : 26;
+            var area = new WaterArea(section.Value, Get("minX"), Get("maxX"), Get("minY"), Get("maxY"));
+            areas[(int)section.Value].Add(section switch
             {
-                case "WaterQuads":
-                    if (values.TryGetValue("IsInvisible", out var invisible) && invisible.Equals("true", StringComparison.OrdinalIgnoreCase))
-                        continue;
-                    int type = (int)Get("Type");
-                    quads.Add(new WaterQuad(Get("minX"), Get("maxX"), Get("minY"), Get("maxY"), Get("z"),
-                        Enum.IsDefined((WaterQuadShape)type) ? (WaterQuadShape)type : WaterQuadShape.Rectangle));
-                    break;
-                case "CalmingQuads":
-                    calming.Add(new WaterCalming(Get("minX"), Get("maxX"), Get("minY"), Get("maxY"), Math.Clamp(Get("fDampening"), 0f, 1f)));
-                    break;
-                default:
-                    var direction = new Vector2(Get("XDirection"), Get("YDirection"));
-                    direction = direction.LengthSquared() > 1e-6f ? Vector2.Normalize(direction) : Vector2.UnitX;
-                    waves.Add(new WaterWave(Get("minX"), Get("maxX"), Get("minY"), Get("maxY"), MathF.Max(Get("Amplitude"), 0f), direction));
-                    break;
-            }
+                WaterKind.Surface => area with
+                {
+                    Z = Get("z"),
+                    Shape = (WaterQuadShape)(int)Get("Type"),
+                    Invisible = Flag("IsInvisible"),
+                    LimitedDepth = Flag("HasLimitedDepth"),
+                    NoStencil = Flag("NoStencil"),
+                    Alpha1 = Alpha("a1"),
+                    Alpha2 = Alpha("a2"),
+                    Alpha3 = Alpha("a3"),
+                    Alpha4 = Alpha("a4"),
+                },
+                WaterKind.Calm => area with { Dampening = Get("fDampening") },
+                _ => area with { Amplitude = Get("Amplitude"), Direction = new Vector2(Get("XDirection"), Get("YDirection")) },
+            });
         }
-        return (quads, calming, waves);
+        return areas;
     }
+
+    public static string SectionName(WaterKind kind) => kind switch
+    {
+        WaterKind.Surface => "WaterQuads",
+        WaterKind.Calm => "CalmingQuads",
+        _ => "WaveQuads",
+    };
+
+    private static WaterKind? SectionOf(string name) => name switch
+    {
+        "WaterQuads" => WaterKind.Surface,
+        "CalmingQuads" => WaterKind.Calm,
+        "WaveQuads" => WaterKind.Waves,
+        _ => null,
+    };
 
     private static Vector4 BoundsOf(List<WaterQuad> quads) => quads.Count == 0
         ? Vector4.Zero

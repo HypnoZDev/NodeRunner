@@ -110,6 +110,7 @@ internal sealed class MainUi
         _roomGizmo = new RoomGizmo(state);
         _collisionGizmo = new CollisionGizmo(state, collisionLayer);
         _navMeshGizmo = new NavMeshGizmo(state, navMeshLayer);
+        _waterGizmo = new WaterGizmo(state);
         _navMeshLayer = navMeshLayer;
         _deleteWindow = new DeleteWindow(state);
         _interiorWindow = new InteriorWindow(state);
@@ -146,6 +147,7 @@ internal sealed class MainUi
             new(Icons.Mountain, L("Outil Collisions"), "collision surface", "5", () => _state.Tool = TransformTool.Collision, features.Editing),
             new(Icons.PersonStanding, L("Outil Navmesh"), "navmesh pnj piéton marche polygone", "6", () => _state.Tool = TransformTool.NavMesh, features.Editing),
             new(Icons.TreePine, L("Outil Herbe"), "herbe grass pinceau brush peindre", "7", () => _state.Tool = TransformTool.Grass, features.Editing && !_state.IsOtherGame),
+            new(Icons.Waves, L("Outil Eau"), "eau water lac piscine mer rivière calme vagues", "8", () => _state.Tool = TransformTool.Water, features.Editing && _state.CanEditWater),
             new(Icons.ArrowDownToLine, L("Poser la sélection au sol"), "ground sol", KeyText(KeyAction.PutOnGround), _state.PutSelectionOnGround, features.Editing && _state.Selection is not null),
             new(Icons.Box, L("Modifier le modèle sélectionné dans l'Atelier"), "atelier workshop morceau texture percer", L("Double-clic"),
                 () => _state.WorkshopRequest = _state.Selection, features.Editing && _state.Selection is not null),
@@ -330,6 +332,7 @@ internal sealed class MainUi
     private readonly RoomGizmo _roomGizmo;
     private readonly CollisionGizmo _collisionGizmo;
     private readonly NavMeshGizmo _navMeshGizmo;
+    private readonly WaterGizmo _waterGizmo;
     private readonly NavMeshLayer _navMeshLayer;
     private readonly DeleteWindow _deleteWindow;
     private readonly SettingsWindow _settingsWindow;
@@ -591,9 +594,9 @@ internal sealed class MainUi
         _pieMenu.Open(mouse, slices, () => keys.Held(KeyAction.PieMenu));
     }
 
-    public bool IsGizmoHovered => _gizmo.IsHovered || _roomGizmo.IsHovered || _collisionGizmo.IsHovered || _navMeshGizmo.IsHovered;
+    public bool IsGizmoHovered => _gizmo.IsHovered || _roomGizmo.IsHovered || _collisionGizmo.IsHovered || _navMeshGizmo.IsHovered || _waterGizmo.IsHovered;
 
-    public bool IsGizmoDragging => _gizmo.IsDragging || _roomGizmo.IsDragging || _collisionGizmo.IsDragging || _navMeshGizmo.IsDragging;
+    public bool IsGizmoDragging => _gizmo.IsDragging || _roomGizmo.IsDragging || _collisionGizmo.IsDragging || _navMeshGizmo.IsDragging || _waterGizmo.IsDragging;
 
     public void Draw()
     {
@@ -643,6 +646,7 @@ internal sealed class MainUi
             _roomGizmo.Update(blocked: _searchPalette.IsOpen);
             _collisionGizmo.Update(blocked: _searchPalette.IsOpen);
             _navMeshGizmo.Update(blocked: _searchPalette.IsOpen);
+            _waterGizmo.Update(blocked: _searchPalette.IsOpen);
             _viewportOverlay.Draw();
         }
         _noticeToast.Draw();
@@ -800,6 +804,7 @@ internal sealed class MainUi
         else if (keys.Pressed(KeyAction.ToolCollision)) _state.Tool = TransformTool.Collision;
         else if (keys.Pressed(KeyAction.ToolNavMesh)) _state.Tool = TransformTool.NavMesh;
         else if (keys.Pressed(KeyAction.ToolGrass) && !_state.IsOtherGame) _state.Tool = TransformTool.Grass;
+        else if (keys.Pressed(KeyAction.ToolWater) && _state.CanEditWater) _state.Tool = TransformTool.Water;
     }
 
     // The first key of action, for menus; "" if it has none.

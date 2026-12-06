@@ -217,6 +217,14 @@ internal sealed class StatusBar(AppState state, Action openErrors)
             return [(L("Clic"), L("choisir un polygone")), (L("Ctrl+clic"), L("ajouter / retirer")), (L("Glisser"), L("rectangle")),
                     (K(Input.KeyAction.ToolSelect), L("revenir à la sélection"))];
         }
+        if (state.Tool == TransformTool.Water)
+        {
+            if (state.SelectedWater is not null)
+                return [(L("Point du milieu"), L("déplacer")), (L("Flèche bleue"), L("monter / descendre")), (L("Points des bords"), L("tirer un bord")),
+                        (L("Clic ailleurs"), L("choisir une autre")), (L("Échap"), L("annuler / désélectionner"))];
+            return [(L("Clic"), L("choisir une surface ou une zone")), (L("Panneau Propriétés"), L("surfaces, calme ou vagues")),
+                    (K(Input.KeyAction.ToolSelect), L("revenir à la sélection"))];
+        }
         if (state.Tool == TransformTool.Grass)
         {
             return [(L("Clic gauche maintenu"), state.GrassBrush.Erasing ? L("effacer l'herbe") : L("peindre l'herbe")),

@@ -1565,3 +1565,74 @@ internal sealed class GrassPaintCodec : EditCodec<GrassPaintEdit>
         return edit;
     }
 }
+
+internal sealed class WaterAreaCodec : EditCodec<WaterAreaEdit>
+{
+    public override string Tag => "water-area";
+
+    protected override void Write(WaterAreaEdit edit, EditWriter w)
+    {
+        w.Write(edit.Item.File);
+        w.Write((byte)edit.Item.Kind);
+        w.Write(edit.Item.Index);
+        WriteArea(edit.Before, w);
+        WriteArea(edit.After, w);
+    }
+
+    private static void WriteArea(NodeRunner.Data.Water.WaterArea? area, EditWriter w)
+    {
+        w.Write(area is not null);
+        if (area is not { } a)
+            return;
+        w.Write((byte)a.Kind);
+        w.Write(a.MinX);
+        w.Write(a.MaxX);
+        w.Write(a.MinY);
+        w.Write(a.MaxY);
+        w.Write(a.Z);
+        w.Write((int)a.Shape);
+        w.Write(a.Invisible);
+        w.Write(a.LimitedDepth);
+        w.Write(a.NoStencil);
+        w.Write(a.Alpha1);
+        w.Write(a.Alpha2);
+        w.Write(a.Alpha3);
+        w.Write(a.Alpha4);
+        w.Write(a.Dampening);
+        w.Write(a.Amplitude);
+        w.Write(a.Direction.X);
+        w.Write(a.Direction.Y);
+    }
+
+    private static NodeRunner.Data.Water.WaterArea? ReadArea(EditReader r)
+    {
+        if (!r.ReadBool())
+            return null;
+        return new NodeRunner.Data.Water.WaterArea((NodeRunner.Data.Water.WaterKind)r.ReadByte(), r.ReadFloat(), r.ReadFloat(), r.ReadFloat(), r.ReadFloat())
+        {
+            Z = r.ReadFloat(),
+            Shape = (NodeRunner.Data.Water.WaterQuadShape)r.ReadInt(),
+            Invisible = r.ReadBool(),
+            LimitedDepth = r.ReadBool(),
+            NoStencil = r.ReadBool(),
+            Alpha1 = r.ReadInt(),
+            Alpha2 = r.ReadInt(),
+            Alpha3 = r.ReadInt(),
+            Alpha4 = r.ReadInt(),
+            Dampening = r.ReadFloat(),
+            Amplitude = r.ReadFloat(),
+            Direction = new System.Numerics.Vector2(r.ReadFloat(), r.ReadFloat()),
+        };
+    }
+
+    public override IEdit Apply(EditReader r, string description)
+    {
+        var item = new NodeRunner.Data.Water.WaterRef(r.ReadInt(), (NodeRunner.Data.Water.WaterKind)r.ReadByte(), r.ReadInt());
+        var before = ReadArea(r);
+        var after = ReadArea(r);
+        var edits = r.Context.Water ?? throw new InvalidOperationException("No water edits here.");
+        var edit = new WaterAreaEdit(edits, item, before, after, description);
+        edit.Redo();
+        return edit;
+    }
+}

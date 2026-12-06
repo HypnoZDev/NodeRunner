@@ -14,7 +14,7 @@ internal sealed class KeyBindingsPage(AppState state)
     [
         (L("Caméra"), [KeyAction.MoveForward, KeyAction.MoveBackward, KeyAction.MoveLeft, KeyAction.MoveRight, KeyAction.MoveUp, KeyAction.MoveDown,
             KeyAction.SpeedDown, KeyAction.SpeedUp, KeyAction.FrameModel]),
-        (L("Outils"), [KeyAction.ToolSelect, KeyAction.ToolMove, KeyAction.ToolRotate, KeyAction.ToolScale, KeyAction.ToolCollision, KeyAction.ToolNavMesh, KeyAction.ToolGrass]),
+        (L("Outils"), [KeyAction.ToolSelect, KeyAction.ToolMove, KeyAction.ToolRotate, KeyAction.ToolScale, KeyAction.ToolCollision, KeyAction.ToolNavMesh, KeyAction.ToolGrass, KeyAction.ToolWater]),
         (L("Édition"), [KeyAction.Undo, KeyAction.Redo, KeyAction.Copy, KeyAction.Paste, KeyAction.Delete, KeyAction.PutOnGround, KeyAction.PlaceRotate, KeyAction.PieMenu, KeyAction.Search, KeyAction.Grid]),
         (L("Projet"), [KeyAction.NewProject, KeyAction.OpenProject, KeyAction.Save, KeyAction.Export]),
         (L("Fenêtres"), [KeyAction.Settings, KeyAction.Shortcuts, KeyAction.Viewer, KeyAction.Archives, KeyAction.Peds, KeyAction.Cutscenes, KeyAction.Play]),
@@ -39,6 +39,7 @@ internal sealed class KeyBindingsPage(AppState state)
         KeyAction.ToolCollision => L("Outil Collisions"),
         KeyAction.ToolNavMesh => L("Outil Navmesh"),
         KeyAction.ToolGrass => L("Outil Herbe"),
+        KeyAction.ToolWater => L("Outil Eau"),
         KeyAction.Undo => L("Annuler"),
         KeyAction.Redo => L("Rétablir"),
         KeyAction.Copy => L("Copier les objets sélectionnés"),

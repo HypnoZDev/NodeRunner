@@ -581,6 +581,17 @@ internal sealed unsafe partial class MainForm
     private void UpdateWaterSurfaces()
     {
         var water = _state.Other is { } other ? other.Water : _state.World.Water;
+        // The project's water changes: applied once a field or handle is let go (the wave zones take a moment to make).
+        bool editsChanged = water is { Sources.Count: > 0 } && _state.Other is null
+            && (!ReferenceEquals(water, _waterEditsShown.Water) || !ReferenceEquals(_state.WaterEdits, _waterEditsShown.Edits)
+                || _state.WaterEdits.Revision != _waterEditsShown.Revision);
+        if (editsChanged && (!ReferenceEquals(water, _waterShown) || !ImGui.IsAnyItemActive() && !_ui.IsGizmoDragging))
+        {
+            _waterEditsShown = (water, _state.WaterEdits, _state.WaterEdits.Revision);
+            water!.Apply(_state.WaterEdits);
+            if (ReferenceEquals(water, _waterShown))
+                _waterRenderer!.UpdateGeometry(water);
+        }
         if (!ReferenceEquals(water, _waterShown))
         {
             _waterShown = water;

@@ -858,6 +858,26 @@ float4 PS(PS_INPUT input) : SV_Target
         DisposeSurfaces();
         if (water is null)
             return;
+        CreateGeometry(water);
+        if (water.ColorMaps.Count > 0)
+            (_colorTexture, _colorArea) = CreateColorMap(water.ColorMaps[0]);
+        if (water.ColorMaps.Count > 1)
+            (_islandTexture, _islandArea) = CreateColorMap(water.ColorMaps[1]);
+        if (water.Caustics is { } caustics)
+            _causticTexture = CreatePattern(caustics);
+        if (water is { OceanWaves: { } ocean, ShoreWaves: { } shore, Ripples: { } ripples, Foam: { } foam })
+            _patterns = [CreatePattern(ocean), CreatePattern(shore), CreatePattern(ripples), CreatePattern(foam)];
+    }
+
+    // After the surfaces or zones of the same water changed: only they are made again (the looks are kept).
+    public void UpdateGeometry(WaterMap water)
+    {
+        DisposeGeometry();
+        CreateGeometry(water);
+    }
+
+    private void CreateGeometry(WaterMap water)
+    {
         var bounds = water.OceanBounds;
         float oceanHeight = water.OceanHeight;
         bool hasOcean = bounds.Z > bounds.X && bounds.W > bounds.Y;
@@ -893,14 +913,6 @@ float4 PS(PS_INPUT input) : SV_Target
 
         CreateMask(water.Quads.Where(AtSeaLevel).ToList());
         CreateWaveZones(water);
-        if (water.ColorMaps.Count > 0)
-            (_colorTexture, _colorArea) = CreateColorMap(water.ColorMaps[0]);
-        if (water.ColorMaps.Count > 1)
-            (_islandTexture, _islandArea) = CreateColorMap(water.ColorMaps[1]);
-        if (water.Caustics is { } caustics)
-            _causticTexture = CreatePattern(caustics);
-        if (water is { OceanWaves: { } ocean, ShoreWaves: { } shore, Ripples: { } ripples, Foam: { } foam })
-            _patterns = [CreatePattern(ocean), CreatePattern(shore), CreatePattern(ripples), CreatePattern(foam)];
     }
 
     // A tiling pattern with all its smaller levels (averages of 2 x 2 texels, wrapping round), so it fades out
@@ -1285,6 +1297,26 @@ float4 PS(PS_INPUT input) : SV_Target
 
     private void DisposeSurfaces()
     {
+        DisposeGeometry();
+        foreach (var look in new[] { _colorTexture, _islandTexture, _causticTexture })
+        {
+            if (look is { } t)
+            {
+                t.View.Dispose();
+                t.Texture.Dispose();
+            }
+        }
+        _colorTexture = _islandTexture = _causticTexture = null;
+        foreach (var (texture, view) in _patterns ?? [])
+        {
+            view.Dispose();
+            texture.Dispose();
+        }
+        _patterns = null;
+    }
+
+    private void DisposeGeometry()
+    {
         _allSurfaces.Buffer?.Dispose();
         _allSurfaces = default;
         _inlandSurfaces.Buffer?.Dispose();
@@ -1301,21 +1333,6 @@ float4 PS(PS_INPUT input) : SV_Target
             mask.Texture.Dispose();
         }
         _maskTexture = null;
-        foreach (var look in new[] { _colorTexture, _islandTexture, _causticTexture })
-        {
-            if (look is { } t)
-            {
-                t.View.Dispose();
-                t.Texture.Dispose();
-            }
-        }
-        _colorTexture = _islandTexture = _causticTexture = null;
-        foreach (var (texture, view) in _patterns ?? [])
-        {
-            view.Dispose();
-            texture.Dispose();
-        }
-        _patterns = null;
         _openWater = false;
     }
 

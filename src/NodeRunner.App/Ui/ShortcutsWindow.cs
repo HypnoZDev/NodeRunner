@@ -49,7 +49,7 @@ internal sealed class ShortcutsWindow(AppState state)
                 (L("Double-clic sur un objet"), L("Modifier son modèle dans l'onglet Atelier")),
                 (L("Touches des 5 outils, dans l'Atelier"), L("Outils : Choisir, Déplacer, Percer, Ajouter, Textures")),
                 (L("Échap"), L("Désélectionner")),
-                A(KeyAction.ToolSelect), A(KeyAction.ToolMove), A(KeyAction.ToolRotate), A(KeyAction.ToolScale), A(KeyAction.ToolCollision), A(KeyAction.ToolNavMesh), A(KeyAction.ToolGrass),
+                A(KeyAction.ToolSelect), A(KeyAction.ToolMove), A(KeyAction.ToolRotate), A(KeyAction.ToolScale), A(KeyAction.ToolCollision), A(KeyAction.ToolNavMesh), A(KeyAction.ToolGrass), A(KeyAction.ToolWater),
                 (L("Ctrl (en glissant une poignée)"), L("Avancer par crans")),
                 (L("Maj (en déplaçant)"), L("Coller un coin, un milieu d'arête ou de face à celui d'un objet voisin")),
                 (L("Clic sur un coin (outil Collision)"), L("Déplacer ce coin seul (Maj : le coller au coin voisin)")));

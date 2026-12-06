@@ -25,6 +25,10 @@ internal sealed unsafe partial class MainForm
                     _placeClick = true;
                 else if (_state.Tool == TransformTool.Grass && !_state.IsOtherGame)
                     _grassDown = true;
+                else if (_state.Tool == TransformTool.Water)
+                {
+                    // Picked by the water handles (WaterGizmo).
+                }
                 else if (_state.Tool is TransformTool.Collision or TransformTool.NavMesh)
                     _collisionDragStart = _collisionDragCurrent = e.Location;
                 else if (e.Clicks == 2 && !AddsToSelection)

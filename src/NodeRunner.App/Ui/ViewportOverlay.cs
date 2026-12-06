@@ -433,6 +433,13 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
             ToolButton("##tool_grass", Icons.TreePine, TransformTool.Grass,
                 L("Herbe (7) : clic gauche maintenu sur le sol pour peindre ou effacer de l'herbe\nmodèle, rayon, densité : panneau Propriétés"));
         }
+        if (state.CanEditWater)
+        {
+            ImGui.SameLine();
+            ToolButton("##tool_water", Icons.Waves, TransformTool.Water,
+                L("Eau (8) : clic sur une surface d'eau (ou une zone de calme / de vagues) pour la choisir\n")
+                + L("poignées : déplacer, monter / descendre, tirer les bords\nvaleurs et options : panneau Propriétés"));
+        }
 
         OverlayStyle.Divider();
         bool followGround = state.Settings.FollowGround;

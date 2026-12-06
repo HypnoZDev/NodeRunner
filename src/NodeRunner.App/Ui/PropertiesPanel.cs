@@ -13,6 +13,7 @@ namespace NodeRunner.App.Ui;
 internal sealed partial class PropertiesPanel(AppState state, Action<uint> showModel, CollisionLayer collisionLayer, NavMeshLayer navMeshLayer, GrassLayer grassLayer)
 {
     private readonly GrassProperties _grass = new(state, grassLayer);
+    private readonly WaterProperties _water = new(state);
     private readonly CollisionProperties _collision = new(state, collisionLayer);
     private readonly NavMeshProperties _navMesh = new(state, navMeshLayer);
 
@@ -92,6 +93,12 @@ internal sealed partial class PropertiesPanel(AppState state, Action<uint> showM
         if (state.Tool == TransformTool.Grass)
         {
             _grass.Draw();
+            ImGui.End();
+            return;
+        }
+        if (state.Tool == TransformTool.Water)
+        {
+            _water.Draw();
             ImGui.End();
             return;
         }
