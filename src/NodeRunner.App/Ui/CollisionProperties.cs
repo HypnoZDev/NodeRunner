@@ -122,13 +122,62 @@ internal sealed class CollisionProperties(AppState state, CollisionLayer layer)
             ImGui.SameLine();
             if (Widgets.Button(L($"{Icons.Plus}  Rectangle"), L("4 clics dans la vue 3D : les 4 coins, dans l'ordre du tour.")))
                 state.CollisionDraw = new CollisionDrawTool(quad: true);
+            if (Widgets.Button(L($"{Icons.Plus}  Boîte"), L("Une vraie boîte de collision, posée d'un clic sur une surface.")))
+                state.CollisionDraw = new CollisionDrawTool(false, CollisionShape.Box);
+            ImGui.SameLine();
+            if (Widgets.Button(L($"{Icons.Plus}  Sphère"), L("Une vraie sphère de collision, posée d'un clic sur une surface.")))
+                state.CollisionDraw = new CollisionDrawTool(false, CollisionShape.Sphere);
+            ImGui.SameLine();
+            if (Widgets.Button(L($"{Icons.Plus}  Capsule"), L("Une vraie capsule de collision (poteau, tuyau, rambarde), posée d'un clic sur une surface.")))
+                state.CollisionDraw = new CollisionDrawTool(false, CollisionShape.Capsule);
             Widgets.Hint(L("Le 1er coin se pose sur une collision existante : il choisit le fichier et le matériau. Les suivants peuvent être dans le vide, à la hauteur du 1er. Les coins s'aimantent aux coins proches."), wrap: true);
             return;
         }
-        Widgets.Hint(drawing.Quad ? L($"Rectangle : coin {drawing.Corners.Count + 1} sur 4. Échap : effacer les coins posés, puis arrêter.")
-            : L($"Triangle : coin {drawing.Corners.Count + 1} sur 3. Échap : effacer les coins posés, puis arrêter."), wrap: true);
+        if (drawing.IsSolid)
+            DrawSolidSizes(drawing.Shape);
+        else
+            Widgets.Hint(drawing.Quad ? L($"Rectangle : coin {drawing.Corners.Count + 1} sur 4. Échap : effacer les coins posés, puis arrêter.")
+                : L($"Triangle : coin {drawing.Corners.Count + 1} sur 3. Échap : effacer les coins posés, puis arrêter."), wrap: true);
         if (Widgets.Button(L("Arrêter de dessiner")))
             state.CollisionDraw = null;
+    }
+
+    // Sizes of the next box, sphere or capsule (kept for the following ones).
+    private static void DrawSolidSizes(CollisionShape shape)
+    {
+        Widgets.Hint(L("Clic sur une surface de collision : la forme s'y pose, face à la caméra, et reste sélectionnée pour la déplacer ou la tourner. Clics suivants : d'autres formes. Échap : arrêter."), wrap: true);
+        if (!Widgets.BeginProperties("##collision_solid"))
+            return;
+        if (shape == CollisionShape.Box)
+        {
+            var size = CollisionDrawTool.BoxSize;
+            Widgets.Property(L("Largeur (m)"));
+            ImGui.DragFloat("##box_x", ref size.X, 0.05f, 0.05f, 100f, "%.2f");
+            Widgets.Property(L("Profondeur (m)"));
+            ImGui.DragFloat("##box_y", ref size.Y, 0.05f, 0.05f, 100f, "%.2f");
+            Widgets.Property(L("Hauteur (m)"));
+            ImGui.DragFloat("##box_z", ref size.Z, 0.05f, 0.05f, 100f, "%.2f");
+            CollisionDrawTool.BoxSize = Vector3.Clamp(size, new Vector3(0.05f), new Vector3(100f));
+        }
+        else
+        {
+            float radius = CollisionDrawTool.Radius;
+            Widgets.Property(L("Rayon (m)"));
+            ImGui.DragFloat("##radius", ref radius, 0.01f, 0.02f, 50f, "%.2f");
+            CollisionDrawTool.Radius = Math.Clamp(radius, 0.02f, 50f);
+            if (shape == CollisionShape.Capsule)
+            {
+                float length = CollisionDrawTool.Length;
+                Widgets.Property(L("Longueur (m)"));
+                ImGui.DragFloat("##length", ref length, 0.05f, 0.05f, 100f, "%.2f");
+                CollisionDrawTool.Length = Math.Clamp(length, 2 * CollisionDrawTool.Radius, 100f);
+                bool upright = CollisionDrawTool.Upright;
+                Widgets.Property(L("Debout"));
+                if (ImGui.Checkbox("##upright", ref upright))
+                    CollisionDrawTool.Upright = upright;
+            }
+        }
+        Widgets.EndProperties();
     }
 
     // One box per option (CollisionFlags), in the game's order; ticked when every selected surface has it, shown as

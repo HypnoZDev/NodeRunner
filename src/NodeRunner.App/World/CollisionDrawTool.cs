@@ -7,13 +7,25 @@ namespace NodeRunner.App.World;
 // Drawing new collision surfaces with clicks in the 3D view: 3 corners make a triangle, 4 a quadrilateral (two
 // triangles). The first corner, on an existing collision surface, chooses the file and the material; the next ones may
 // be in the air (at the height of the first corner). Corners snap to the collision corners near them.
-internal sealed class CollisionDrawTool(bool quad)
+// Shape Box, Sphere or Capsule: one click on a surface puts the shape there, standing on it, of the sizes below,
+// facing the camera.
+internal sealed class CollisionDrawTool(bool quad, CollisionShape shape = CollisionShape.Triangle)
 {
     public const float SnapRadius = 0.3f;
 
-    public bool Quad { get; } = quad;
+    // Sizes of the next shapes (metres), kept while NodeRunner is open. Box: across, depth, height.
+    public static Vector3 BoxSize = new(1f, 1f, 1f);
+    public static float Radius = 0.5f;
+    public static float Length = 2f;       // Capsule, from end to end.
+    public static bool Upright = true;     // Capsule standing, or lying towards the camera.
 
-    public int CornerCount => Quad ? 4 : 3;
+    public bool Quad { get; } = quad && shape == CollisionShape.Triangle;
+
+    public CollisionShape Shape { get; } = shape;
+
+    public bool IsSolid => Shape != CollisionShape.Triangle;
+
+    public int CornerCount => IsSolid ? 1 : Quad ? 4 : 3;
 
     public List<Vector3> Corners { get; } = [];
 
@@ -26,6 +38,8 @@ internal sealed class CollisionDrawTool(bool quad)
     {
         var hit = layer.RayHit(origin, direction);
         Vector3 point;
+        if (IsSolid)
+            return hit?.Point;
         if (hit is { } h)
             point = h.Point;
         else if (Corners.Count > 0 && MathF.Abs(direction.Z) > 1e-4f)
@@ -66,6 +80,13 @@ internal sealed class CollisionDrawTool(bool quad)
     {
         if (!Matrix4x4.Invert(Placement, out var toFile))
             toFile = Matrix4x4.Identity;
+        if (IsSolid)
+        {
+            var solid = SolidAt(Corners[0], camera, Material);
+            var points = solid.Points.Select(p => Vector3.Transform(p, toFile));
+            Corners.Clear();
+            return new CollisionAddEdit(edits, description, Path!, [solid with { Corners = [.. points.SelectMany(p => new[] { p.X, p.Y, p.Z })] }]);
+        }
         var c = Corners;
         List<(Vector3, Vector3, Vector3)> faces = Quad ? [(c[0], c[1], c[2]), (c[0], c[2], c[3])] : [(c[0], c[1], c[2])];
         var triangles = new List<CollisionTriangle>();
@@ -82,5 +103,30 @@ internal sealed class CollisionDrawTool(bool quad)
         var edit = new CollisionAddEdit(edits, description, Path!, triangles);
         Corners.Clear();
         return edit;
+    }
+
+    // The shape standing on at (world space), turned towards the camera.
+    public CollisionTriangle SolidAt(Vector3 at, Vector3 camera, byte material)
+    {
+        var forward = at - camera;
+        forward.Z = 0;
+        forward = forward.LengthSquared() > 1e-6f ? Vector3.Normalize(forward) : Vector3.UnitY;
+        var right = new Vector3(forward.Y, -forward.X, 0);
+        float radius = MathF.Max(Radius, 0.01f);
+        switch (Shape)
+        {
+            case CollisionShape.Box:
+                var half = Vector3.Max(BoxSize, new Vector3(0.01f)) * 0.5f;
+                return CollisionTriangle.Box(at + Vector3.UnitZ * half.Z, right * half.X, forward * half.Y, Vector3.UnitZ * half.Z, material, 0);
+            case CollisionShape.Sphere:
+                return CollisionTriangle.Sphere(at + Vector3.UnitZ * radius, radius, material, 0);
+            default:
+                float length = MathF.Max(Length, 2 * radius);
+                if (Upright)
+                    return CollisionTriangle.Capsule(at + Vector3.UnitZ * radius, at + Vector3.UnitZ * (length - radius), radius, material, 0);
+                var middle = at + Vector3.UnitZ * radius;
+                var reach = forward * (length * 0.5f - radius);
+                return CollisionTriangle.Capsule(middle - reach, middle + reach, radius, material, 0);
+        }
     }
 }

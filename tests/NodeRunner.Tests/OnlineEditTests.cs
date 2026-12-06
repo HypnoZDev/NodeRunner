@@ -243,6 +243,10 @@ public class OnlineEditTests
             [CollisionTriangle.Of(new(1, 2, 3), new(4, 5, 6), new(7, 8, 10), 9, CollisionFlags.NoDecal)]);
         addEdit.Redo();
         Share(addEdit);
+        var shapesEdit = new CollisionAddEdit(a.Collisions, "ajouter une capsule de collision", "y.ybn",
+            [CollisionTriangle.Capsule(new(1, 2, 3), new(1, 2, 6), 0.4f, 9, 0), CollisionTriangle.Box(new(5, 5, 5), Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, 3, 0)]);
+        shapesEdit.Redo();
+        Share(shapesEdit);
         var collisionMove = new CollisionMoveEdit(a.Collisions, "déplacer des surfaces de collision",
             [("y.ybn", CollisionMove.Of([1, 2], Matrix4x4.CreateRotationZ(0.5f) * Matrix4x4.CreateTranslation(1, 2, 3)))]);
         collisionMove.Redo();

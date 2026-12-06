@@ -114,7 +114,8 @@ internal sealed partial class AppState
             return;
         if (!tool.Add(layer, origin, direction))
         {
-            Notify(tool.Corners.Count == 0 ? L("Clique d'abord sur une surface de collision existante : elle choisit le fichier et le matériau.")
+            Notify(tool.IsSolid ? L("Clique sur une surface de collision existante : la forme s'y pose et prend son fichier et son matériau.")
+                : tool.Corners.Count == 0 ? L("Clique d'abord sur une surface de collision existante : elle choisit le fichier et le matériau.")
                 : L("Aucun point ici : vise une surface, ou la hauteur du 1er coin."), warning: true);
             return;
         }
@@ -122,7 +123,14 @@ internal sealed partial class AppState
             return;
         string path = tool.Path!;
         int first = CollisionEdits.AddedCount(path);
-        var edit = tool.Finish(CollisionEdits, Camera.Position, tool.Quad ? L("ajouter un rectangle de collision") : L("ajouter un triangle de collision"));
+        string description = tool.Shape switch
+        {
+            Data.Collisions.CollisionShape.Box => L("ajouter une boîte de collision"),
+            Data.Collisions.CollisionShape.Sphere => L("ajouter une sphère de collision"),
+            Data.Collisions.CollisionShape.Capsule => L("ajouter une capsule de collision"),
+            _ => tool.Quad ? L("ajouter un rectangle de collision") : L("ajouter un triangle de collision"),
+        };
+        var edit = tool.Finish(CollisionEdits, Camera.Position, description);
         if (edit.Triangles.Count == 0)
         {
             Notify(L("Coins alignés : aucune surface ajoutée."), warning: true);

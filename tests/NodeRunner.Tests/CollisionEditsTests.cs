@@ -130,6 +130,31 @@ public sealed class CollisionEditsTests
     }
 
     [Fact]
+    public void Added_shapes_are_saved_moved_and_shown_whole()
+    {
+        var edits = new CollisionEdits();
+        edits.AddTriangles("a.ybn", [CollisionTriangle.Sphere(new(0, 0, 10), 1f, 4, 0),
+            CollisionTriangle.Box(new(5, 0, 1), Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, 6, 0)]);
+        int sphere = CollisionFileEdit.AddedBase;
+        edits.AddMove("a.ybn", CollisionMove.Of([sphere], Matrix4x4.CreateTranslation(0, 0, 2)));
+
+        var back = CollisionEdits.FromJson(edits.ToJson());
+        var mesh = back.Apply("a.ybn", Mesh());
+
+        var added = back.For("a.ybn")!.AddedNow().ToList();
+        Assert.Equal(CollisionShape.Sphere, added[0].Shape);
+        Assert.Equal(new Vector3(0, 0, 12), added[0].A);
+        Assert.Equal(1f, added[0].Radius);
+        Assert.Equal(13f, mesh.BoundsMax.Z, 2);
+        // The box: 12 triangles numbered like it, from (4, -1, 0) to (6, 1, 2).
+        var box = Enumerable.Range(0, mesh.TriangleCount).Where(t => mesh.Polygons[t] == sphere + 1).ToList();
+        Assert.Equal(12, box.Count);
+        var corners = box.SelectMany(t => Enumerable.Range(0, 3).Select(k => mesh.Vertices[mesh.Indices[t * 3 + k]])).ToList();
+        Assert.Equal(new Vector3(4, -1, 0), corners.Aggregate(Vector3.Min));
+        Assert.Equal(new Vector3(6, 1, 2), corners.Aggregate(Vector3.Max));
+    }
+
+    [Fact]
     public void A_corner_of_an_added_triangle_moves_the_added_corners_at_the_same_place()
     {
         var edits = new CollisionEdits();

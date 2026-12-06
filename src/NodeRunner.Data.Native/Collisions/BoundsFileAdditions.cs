@@ -3,8 +3,8 @@ using NodeRunner.Data.Collisions;
 
 namespace NodeRunner.Data.Native.Collisions;
 
-// Adding triangles to a collision file (file space): each goes into the geometry with a search tree nearest to it, as
-// three corners of its own; the geometry is quantized again around its new extent, its box and the boxes of the
+// Adding triangles, boxes, spheres and capsules to a collision file (file space): each goes into the geometry with a
+// search tree nearest to it, with corners of its own; the geometry is quantized again around its new extent, its box and the boxes of the
 // composites above it grow, its material and options are set, then its search tree is rebuilt.
 internal sealed partial class BoundsFile
 {
@@ -21,7 +21,7 @@ internal sealed partial class BoundsFile
         if (usable.Count == 0)
             throw new InvalidDataException("Ce fichier de collision ne peut pas recevoir de nouvelles surfaces (aucun morceau avec arbre de recherche).");
 
-        var byPart = triangles.GroupBy(t => usable.MinBy(p => file.DistanceToPart(p, (t.A + t.B + t.C) / 3f))!)
+        var byPart = triangles.GroupBy(t => usable.MinBy(p => file.DistanceToPart(p, t.A))!)
             .ToDictionary(g => g.Key, g => g.ToList());
         var materials = new Dictionary<int, byte>();
         var flags = new Dictionary<int, ushort>();
@@ -34,7 +34,17 @@ internal sealed partial class BoundsFile
             var corners = new Corners(part);
             var added = new List<NewPolygon>();
             foreach (var t in list)
-                added.Add(new NewPolygon(0, [corners.Add(t.A, t.A, 0), corners.Add(t.B, t.B, 0), corners.Add(t.C, t.C, 0)]));
+            {
+                Vector3[] points = t.Shape switch
+                {
+                    CollisionShape.Box => [t.A, t.B, t.C, t.D],
+                    CollisionShape.Sphere => [t.A],
+                    CollisionShape.Capsule => [t.A, t.B],
+                    _ => [t.A, t.B, t.C],
+                };
+                int[] indices = [.. points.Select(p => corners.Add(p, p, 0))];
+                added.Add(t.Shape == CollisionShape.Triangle ? new NewPolygon(0, indices) : new NewPolygon(0, indices, t.Shape, t.Radius));
+            }
             if (corners.Points.Count > MaxVertices)
                 throw new InvalidDataException("Trop de sommets dans ce morceau de collision pour y ajouter ces surfaces.");
             file.WriteGrown(part, corners, added, 0, refit: true);

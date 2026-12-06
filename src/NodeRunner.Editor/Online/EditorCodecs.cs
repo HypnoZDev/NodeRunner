@@ -414,6 +414,8 @@ internal sealed class CollisionAddCodec : EditCodec<CollisionAddEdit>
             w.WriteList(t.Corners, w.Write);
             w.Write(t.Material);
             w.Write(t.Flags);
+            w.Write((int)t.Shape);
+            w.Write(t.Radius);
         });
     }
 
@@ -423,11 +425,14 @@ internal sealed class CollisionAddCodec : EditCodec<CollisionAddEdit>
         var triangles = r.ReadList(() =>
         {
             var corners = r.ReadList(r.ReadFloat);
-            if (corners.Count != 9)
-                throw new InvalidDataException("Collision triangle: 9 numbers expected.");
             byte material = r.ReadByte();
             ushort flags = r.ReadUShort();
-            return new CollisionTriangle([.. corners], material, flags);
+            var shape = (CollisionShape)r.ReadInt();
+            float radius = r.ReadFloat();
+            var added = new CollisionTriangle([.. corners], material, flags) { Shape = shape, Radius = radius };
+            if (!Enum.IsDefined(shape) || !added.IsValid)
+                throw new InvalidDataException("Collision shape: wrong corners or radius.");
+            return added;
         });
         var edits = r.Context.Collisions ?? throw new InvalidOperationException("No collision edits here.");
         var edit = new CollisionAddEdit(edits, description, path, triangles);

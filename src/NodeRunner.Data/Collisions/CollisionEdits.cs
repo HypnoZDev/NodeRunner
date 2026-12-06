@@ -71,11 +71,42 @@ public sealed record CollisionOpening(float[] Bottom, float[] Normal, float Widt
     private static Vector3 At(float[] v) => v.Length == 3 ? new(v[0], v[1], v[2]) : Vector3.UnitY;
 }
 
-// A triangle added by hand to a collision file: its corners (file space, 9 floats), material and options.
+// The kinds of polygon that can be added, as the game stores them in a geometry.
+public enum CollisionShape { Triangle, Box, Sphere, Capsule }
+
+// A polygon added by hand to a collision file (file space): a triangle (3 corners), a box (4 of its corners, every
+// other one, as the game stores it), a sphere (its centre) or a capsule (the centres of its two ends), with its
+// material and options.
 public sealed record CollisionTriangle(float[] Corners, byte Material, ushort Flags)
 {
+    public CollisionShape Shape { get; init; }
+
+    // Sphere and capsule.
+    public float Radius { get; init; }
+
     public static CollisionTriangle Of(Vector3 a, Vector3 b, Vector3 c, byte material, ushort flags) =>
         new([a.X, a.Y, a.Z, b.X, b.Y, b.Z, c.X, c.Y, c.Z], material, flags);
+
+    public static CollisionTriangle Box(Vector3 center, Vector3 halfX, Vector3 halfY, Vector3 halfZ, byte material, ushort flags) =>
+        new(Floats(center + halfX + halfY + halfZ, center + halfX - halfY - halfZ, center - halfX + halfY - halfZ, center - halfX - halfY + halfZ),
+            material, flags) { Shape = CollisionShape.Box };
+
+    public static CollisionTriangle Sphere(Vector3 center, float radius, byte material, ushort flags) =>
+        new(Floats(center), material, flags) { Shape = CollisionShape.Sphere, Radius = radius };
+
+    public static CollisionTriangle Capsule(Vector3 a, Vector3 b, float radius, byte material, ushort flags) =>
+        new(Floats(a, b), material, flags) { Shape = CollisionShape.Capsule, Radius = radius };
+
+    public static int CornerCount(CollisionShape shape) => shape switch
+    {
+        CollisionShape.Box => 4,
+        CollisionShape.Sphere => 1,
+        CollisionShape.Capsule => 2,
+        _ => 3,
+    };
+
+    [JsonIgnore]
+    public bool IsValid => Corners.Length == CornerCount(Shape) * 3 && (Shape is CollisionShape.Triangle or CollisionShape.Box || Radius > 0);
 
     [JsonIgnore]
     public Vector3 A => Corner(0);
@@ -84,11 +115,36 @@ public sealed record CollisionTriangle(float[] Corners, byte Material, ushort Fl
     [JsonIgnore]
     public Vector3 C => Corner(2);
 
-    private Vector3 Corner(int k) => Corners.Length == 9 ? new(Corners[k * 3], Corners[k * 3 + 1], Corners[k * 3 + 2]) : Vector3.Zero;
+    [JsonIgnore]
+    public Vector3[] Points => [.. Enumerable.Range(0, Corners.Length / 3).Select(Corner)];
+
+    private Vector3 Corner(int k) => k * 3 + 2 < Corners.Length ? new(Corners[k * 3], Corners[k * 3 + 1], Corners[k * 3 + 2]) : Vector3.Zero;
+
+    private static float[] Floats(params Vector3[] points) => [.. points.SelectMany(p => new[] { p.X, p.Y, p.Z })];
 }
 
-// An added triangle as it is now (moved, its material and options changed since), numbered like a polygon.
-public readonly record struct PlacedTriangle(int Number, Vector3 A, Vector3 B, Vector3 C, byte Material, ushort Flags);
+// An added polygon as it is now (moved, its material and options changed since), numbered like a polygon. A, B, C, D:
+// its corners in the order of CollisionTriangle (unused ones zero).
+public readonly record struct PlacedTriangle(int Number, Vector3 A, Vector3 B, Vector3 C, byte Material, ushort Flags)
+{
+    public CollisionShape Shape { get; init; }
+    public Vector3 D { get; init; }
+    public float Radius { get; init; }
+
+    // Adds it to a mesh being built (numbered, with its options).
+    public void AddTo(CollisionMeshBuilder builder)
+    {
+        builder.Polygon = Number;
+        builder.Flags = Flags;
+        switch (Shape)
+        {
+            case CollisionShape.Box: builder.AddBoxFromCorners(A, B, C, D, Material); break;
+            case CollisionShape.Sphere: builder.AddSphere(A, Radius, Material); break;
+            case CollisionShape.Capsule: builder.AddCapsule(A, B, Radius, Material); break;
+            default: builder.AddTriangle(A, B, C, Material); break;
+        }
+    }
+}
 
 // Changes made by hand to one collision file: polygons moved, removed and given new materials, numbered as in the game's
 // file (CollisionMesh.Polygons), so they can be applied again to the original at any time; then openings cut through it.
@@ -114,28 +170,28 @@ public sealed class CollisionFileEdit
 
     public const int AddedBase = 1 << 30;
 
-    // The added triangles as they are now, without those removed.
-    // A corner moved alone takes along the corners of the other added triangles at the same place.
+    // The added polygons as they are now, without those removed. A corner moved alone takes along the corners of the
+    // other added polygons at the same place.
     public IEnumerable<PlacedTriangle> AddedNow()
     {
         if (Added.Count == 0)
             yield break;
-        var corners = Added.Select(t => new[] { t.A, t.B, t.C }).ToArray();
+        var corners = Added.Select(t => t.Points).ToArray();
         foreach (var move in Moves)
         {
             var m = move.Transform;
             if (move.IsCorner)
             {
                 int i = move.Polygons[0] - AddedBase;
-                if (i < 0 || i >= corners.Length)
+                if (i < 0 || i >= corners.Length || move.Corner >= corners[i].Length)
                     continue;
                 var place = corners[i][move.Corner];
-                foreach (var triangle in corners)
+                foreach (var points in corners)
                 {
-                    for (int k = 0; k < 3; k++)
+                    for (int k = 0; k < points.Length; k++)
                     {
-                        if (triangle[k] == place)
-                            triangle[k] = Vector3.Transform(place, m);
+                        if (points[k] == place)
+                            points[k] = Vector3.Transform(place, m);
                     }
                 }
                 continue;
@@ -145,18 +201,24 @@ public sealed class CollisionFileEdit
                 int i = number - AddedBase;
                 if (i < 0 || i >= corners.Length)
                     continue;
-                for (int k = 0; k < 3; k++)
+                for (int k = 0; k < corners[i].Length; k++)
                     corners[i][k] = Vector3.Transform(corners[i][k], m);
             }
         }
         for (int i = 0; i < Added.Count; i++)
         {
             int number = AddedBase + i;
-            if (Removed.Contains(number))
-                continue;
             var t = Added[i];
-            var (a, b, c) = (corners[i][0], corners[i][1], corners[i][2]);
-            yield return new PlacedTriangle(number, a, b, c, Materials.GetValueOrDefault(number, t.Material), Flags.GetValueOrDefault(number, t.Flags));
+            if (Removed.Contains(number) || !t.IsValid)
+                continue;
+            var p = corners[i];
+            Vector3 At(int k) => k < p.Length ? p[k] : Vector3.Zero;
+            yield return new PlacedTriangle(number, At(0), At(1), At(2), Materials.GetValueOrDefault(number, t.Material), Flags.GetValueOrDefault(number, t.Flags))
+            {
+                Shape = t.Shape,
+                D = At(3),
+                Radius = t.Radius,
+            };
         }
     }
 
@@ -186,18 +248,19 @@ public sealed class CollisionFileEdit
         var flags = Enumerable.Range(0, mesh.TriangleCount).Select(mesh.FlagsOf).ToList();
         var polygons = mesh.Polygons.Count == mesh.TriangleCount ? mesh.Polygons.ToList() : Enumerable.Repeat(-1, mesh.TriangleCount).ToList();
         var (min, max) = (mesh.BoundsMin, mesh.BoundsMax);
+        var builder = new CollisionMeshBuilder();
         foreach (var t in added)
+            t.AddTo(builder);
+        if (builder.Build() is { } shapes)
         {
-            foreach (var v in (ReadOnlySpan<Vector3>)[t.A, t.B, t.C])
-            {
-                indices.Add(vertices.Count);
-                vertices.Add(v);
-                min = Vector3.Min(min, v);
-                max = Vector3.Max(max, v);
-            }
-            materials.Add(t.Material);
-            flags.Add(t.Flags);
-            polygons.Add(t.Number);
+            int first = vertices.Count;
+            vertices.AddRange(shapes.Vertices);
+            indices.AddRange(shapes.Indices.Select(i => first + i));
+            materials.AddRange(shapes.Materials);
+            flags.AddRange(Enumerable.Range(0, shapes.TriangleCount).Select(shapes.FlagsOf));
+            polygons.AddRange(shapes.Polygons);
+            min = Vector3.Min(min, shapes.BoundsMin);
+            max = Vector3.Max(max, shapes.BoundsMax);
         }
         return new CollisionMesh
         {

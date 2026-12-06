@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Numerics;
+using NodeRunner.Data.Collisions;
 using NodeRunner.Data.Models;
 
 namespace NodeRunner.Data.Native.Collisions;
@@ -44,8 +45,9 @@ internal sealed partial class BoundsFile
         return removed;
     }
 
-    // New polygon: copied from a polygon of the geometry (type, material, other bytes), with new corners.
-    private readonly record struct NewPolygon(int Source, int[] Corners);
+    // New polygon: copied from a polygon of the geometry (type, material, other bytes), with new corners. Shape: a
+    // sphere, capsule or box written from nothing instead (Source then only gives the material).
+    private readonly record struct NewPolygon(int Source, int[] Corners, CollisionShape? Shape = null, float Radius = 0);
 
     // The corners of a geometry with those added, the shrunk copy of each corner when the geometry has one, and for each
     // added corner the corner whose colour it takes.
@@ -379,10 +381,29 @@ internal sealed partial class BoundsFile
             _data.AsSpan(materialsAt, part.PolygonCount).CopyTo(materials);
         for (int n = 0; n < added.Count; n++)
         {
-            var (source, corners) = added[n];
+            var (source, corners, shape, radius) = added[n];
             var at = polygons.AsSpan((part.PolygonCount + n) * 16, 16);
             _data.AsSpan(part.Polygons + source * 16, 16).CopyTo(at);
-            if (corners.Length == 2)
+            if (shape is CollisionShape.Sphere or CollisionShape.Capsule or CollisionShape.Box)
+            {
+                at.Clear();
+                if (shape == CollisionShape.Box)
+                {
+                    at[0] = 3;
+                    for (int k = 0; k < 4; k++)
+                        BinaryPrimitives.WriteInt16LittleEndian(at[(4 + 2 * k)..], (short)corners[k]);
+                }
+                else
+                {
+                    // Vertex, radius, then the other end of a capsule.
+                    at[0] = shape == CollisionShape.Sphere ? (byte)1 : (byte)2;
+                    BinaryPrimitives.WriteUInt16LittleEndian(at[2..], (ushort)corners[0]);
+                    BinaryPrimitives.WriteSingleLittleEndian(at[4..], radius);
+                    if (shape == CollisionShape.Capsule)
+                        BinaryPrimitives.WriteUInt16LittleEndian(at[8..], (ushort)corners[1]);
+                }
+            }
+            else if (corners.Length == 2)
             {
                 // Capsule or cylinder: its two ends (the radius is kept).
                 BinaryPrimitives.WriteUInt16LittleEndian(at[2..], (ushort)corners[0]);

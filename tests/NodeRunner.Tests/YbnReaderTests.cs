@@ -102,6 +102,58 @@ public class YbnReaderTests
     }
 
     [Fact]
+    public void AddedShapes_AreWrittenAsTheGameStoresThem()
+    {
+        var source = Build();
+        var before = YbnReader.Read(source)!;
+        var edit = new NodeRunner.Data.Collisions.CollisionFileEdit
+        {
+            Added =
+            [
+                NodeRunner.Data.Collisions.CollisionTriangle.Box(new Vector3(104, 2, 1), new Vector3(0.7f, 0.7f, 0), new Vector3(-0.35f, 0.35f, 0),
+                    new Vector3(0, 0, 1), 40, 0),
+                NodeRunner.Data.Collisions.CollisionTriangle.Sphere(new Vector3(98, -3, 0.5f), 0.5f, 41, 0),
+                NodeRunner.Data.Collisions.CollisionTriangle.Capsule(new Vector3(102, 6, 0.25f), new Vector3(102, 6, 3), 0.25f, 42,
+                    NodeRunner.Data.Collisions.CollisionFlags.NotClimbable),
+            ],
+        };
+        var added = edit.AddedNow().ToList();
+        var (data, _) = YbnReader.Edit(source, 0, new HashSet<int>(), new Dictionary<int, byte>(), added: added);
+        var mesh = YbnReader.Read(data)!;
+        // As shown before writing: the same shapes, built from what was written.
+        var expected = edit.Apply(before);
+
+        Assert.Equal(expected.TriangleCount, mesh.TriangleCount);
+        foreach (byte material in new byte[] { 40, 41, 42 })
+        {
+            var (min, max) = Extent(mesh, material);
+            var (expectedMin, expectedMax) = Extent(expected, material);
+            Assert.True(Vector3.Distance(min, expectedMin) < 0.01f && Vector3.Distance(max, expectedMax) < 0.01f, $"{material}: {min} {max} / {expectedMin} {expectedMax}");
+        }
+        int capsule = Enumerable.Range(0, mesh.TriangleCount).First(t => mesh.Materials[t] == 42);
+        Assert.Equal(NodeRunner.Data.Collisions.CollisionFlags.NotClimbable, mesh.FlagsOf(capsule));
+        // The geometry's box (its own space, 100 m back along X) holds the round shapes whole, radius included.
+        Assert.True(ReadVector(data, Geometry + 0x30).X <= -2.5f + 0.01f);
+    }
+
+    private static (Vector3 Min, Vector3 Max) Extent(NodeRunner.Data.Collisions.CollisionMesh mesh, byte material)
+    {
+        var min = new Vector3(float.MaxValue);
+        var max = new Vector3(float.MinValue);
+        for (int t = 0; t < mesh.TriangleCount; t++)
+        {
+            if (mesh.Materials[t] != material)
+                continue;
+            for (int k = 0; k < 3; k++)
+            {
+                min = Vector3.Min(min, mesh.Vertices[mesh.Indices[t * 3 + k]]);
+                max = Vector3.Max(max, mesh.Vertices[mesh.Indices[t * 3 + k]]);
+            }
+        }
+        return (min, max);
+    }
+
+    [Fact]
     public void Move_MovesSharedCornersAndKeepsTheTreeAroundThePolygons()
     {
         // Triangle 0 raised 5 m: its corners 0, 1, 2 move, and with them triangles 1 and 2 (they share 1 and 2), not corner 3.
