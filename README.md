@@ -55,7 +55,7 @@ Créez un MLO, dupliquez un intérieur ailleurs sur la carte, gérez ses salles,
 <summary><strong>🗺️ Explorer et modifier la carte</strong></summary>
 
 - Toute la carte GTA V, modèles et textures du jeu, DLC, niveaux de détail et mode solo ou multijoueur.
-- Sélection multiple, transformations 3D, crans, copier/coller, annuler/rétablir et historique des modifications.
+- Sélection multiple, transformations 3D, crans réglables, objet collé coin contre coin ou contre une surface, copier/coller, annuler/rétablir et historique des modifications.
 - Placement à la souris sur le sol, un toit, une table ou un mur ; rotation à la molette et alignement sur les collisions.
 - Suppression assistée des objets avec aperçu des LOD, collisions et occlusions concernés.
 - Calques YMAP, collisions, navmesh, routes, scénarios, intérieurs et autres éléments techniques.
@@ -70,7 +70,7 @@ Créez un MLO, dupliquez un intérieur ailleurs sur la carte, gérez ses salles,
 - Création, placement et duplication d'intérieurs ; édition des salles, portails, entités et entity sets.
 - Audio des intérieurs : ambiance, écho, occlusion entre salles et données générées à l'export.
 - Diagnostic de santé des MLO : portails invalides, salles sans portail, modèles manquants et autres incohérences.
-- Édition YBN : sélection, suppression, matériaux, flags de surface et ajout de triangles ou rectangles.
+- Édition YBN : sélection, suppression, matériaux, flags de surface, coins déplacés un par un, ajout de triangles, de vraies boîtes, sphères et capsules, nouveau fichier .ybn.
 - Occlusion : visualisation, modification, création assistée de boîtes et aperçu de ce qu'elles masquent.
 - Portes : remplacement, arc d'ouverture, vérifications, scripts FiveM et configuration qb-doorlock à copier.
 
@@ -82,7 +82,7 @@ Créez un MLO, dupliquez un intérieur ailleurs sur la carte, gérez ses salles,
 - Édition des routes YND : nœuds, liens, voies, vitesse et trafic.
 - Création et modification des points de scénario, horaires, probabilités, chaînes et ensembles.
 - Car generators, zones de timecycle et lumières LOD modifiables.
-- Visualisation et vérification du navmesh YNV (édition YNV pas encore disponible).
+- Édition du navmesh YNV : options des polygones, déplacement, ajout / suppression et zone refaite d'après les collisions, liens avec les tuiles voisines refaits.
 - Simulation de vie sur les points de scénario ; lecture des enregistrements de véhicules YVR.
 - Visionneuse AWC avec écoute, forme d'onde et export WAV ; visualisation des zones audio.
 
@@ -94,8 +94,8 @@ Créez un MLO, dupliquez un intérieur ailleurs sur la carte, gérez ses salles,
 - Retirez, déplacez, dupliquez ou ajoutez des morceaux de modèles ; remplacez ou redimensionnez les textures.
 - Créez un nouveau prop indépendant sans remplacer son modèle d'origine dans le jeu.
 - Générez des plaques ou logos 3D avec relief et collision à partir d'une image.
-- Bibliothèque de props partagée, packs ZIP/dossiers, miniatures, catégories, favoris et glisser-déposer.
-- Import de mappings FiveM et de packages OIV compatibles ; rapport d'import et dépendances manquantes.
+- Bibliothèque de props partagée, packs ZIP/dossiers, miniatures, catégories, favoris, assemblages d'objets et glisser-déposer.
+- Import de mappings FiveM, de projets CodeWalker (.cwproj) et de packages OIV compatibles ; rapport d'import et dépendances manquantes.
 - Import XML compatible Sollumz / CodeWalker : YDR, YTD, YBN, YTYP et YMAP.
 - Export XML : YDR, YDD, YFT, YTD, YBN, YMAP et YTYP, avec DDS selon le type de ressource.
 - Dossier Sollumz surveillé pour recharger les nouveaux exports Blender dans le projet.
@@ -106,7 +106,7 @@ Créez un MLO, dupliquez un intérieur ailleurs sur la carte, gérez ses salles,
 <summary><strong>📦 Export, validation et collaboration</strong></summary>
 
 - Ressource FiveM : génération du `fxmanifest.lua`, dossier `stream`, recalcul des extents et LOD automatiques pour les objets éligibles.
-- Vérifications pré-export : conflits entre ressources, routes, scénarios, navmesh et intérieurs.
+- Vérifications pré-export : conflits entre ressources (choix objet par objet dans la vue 3D), liens LOD, routes, scénarios, navmesh et intérieurs.
 - Vérifications post-export : fichiers manquants, doublons, dépendances et ressources trop volumineuses.
 - Vérification d'une ressource FiveM existante, indépendamment du projet ouvert.
 - Export solo en `dlc.rpf`, projets multiples, copie des positions en Lua/JSON/C#.

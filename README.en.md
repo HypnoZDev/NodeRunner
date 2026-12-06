@@ -55,7 +55,7 @@ Create an MLO, duplicate an interior elsewhere on the map, manage rooms, portals
 <summary><strong>🗺️ Explore and edit the map</strong></summary>
 
 - The full GTA V map, original models and textures, DLCs, levels of detail, single-player and multiplayer variants.
-- Multi-selection, 3D transforms, snapping, copy/paste, undo/redo and edit history.
+- Multi-selection, 3D transforms, adjustable snapping, corner-to-corner and surface snapping, copy/paste, undo/redo and edit history.
 - Mouse placement on ground, roofs, tables or walls; mouse-wheel rotation and collision-aware placement.
 - Assisted object removal with a preview of affected LODs, collisions and occlusion.
 - Technical layers for YMAPs, collisions, navmesh, roads, scenarios and interiors.
@@ -70,7 +70,7 @@ Create an MLO, duplicate an interior elsewhere on the map, manage rooms, portals
 - Create, place and duplicate interiors; edit rooms, portals, entities and entity sets.
 - Interior audio: ambience, echo, sound occlusion and audio data generated on export.
 - MLO health checks: invalid portals, rooms without portals, missing models and other inconsistencies.
-- YBN editing: select and remove surfaces, change materials and flags, add triangles or rectangles.
+- YBN editing: select and remove surfaces, change materials and flags, move single corners, add triangles and true boxes, spheres and capsules, create a new .ybn file.
 - Occlusion: visualise, edit and build assisted occlusion boxes; preview what they hide.
 - Doors: replacement, opening arcs, checks, copy-ready FiveM scripts and qb-doorlock configuration.
 
@@ -82,7 +82,7 @@ Create an MLO, duplicate an interior elsewhere on the map, manage rooms, portals
 - YND road editing: nodes, links, lanes, speed and traffic.
 - Create and edit scenario points, schedules, probabilities, chains and clusters.
 - Editable car generators, timecycle zones and LOD lights.
-- YNV navmesh visualisation and checks (YNV editing is not yet available).
+- YNV navmesh editing: polygon options, moving, adding / removing and rebuilding an area from collisions, with links to neighbouring tiles rebuilt.
 - Life simulation at scenario points; playback of YVR vehicle recordings.
 - AWC sound viewer with playback, waveforms and WAV export; audio-zone visualisation.
 
@@ -94,8 +94,8 @@ Create an MLO, duplicate an interior elsewhere on the map, manage rooms, portals
 - Remove, move, duplicate or add model parts; replace or resize textures.
 - Save a new independent prop without replacing its original in-game model.
 - Generate 3D signs and logos with relief and collision from an image.
-- Shared prop library with ZIP/folder packs, thumbnails, categories, favourites and drag-and-drop.
-- Import FiveM maps and compatible OIV packages, with import reports and missing dependency checks.
+- Shared prop library with ZIP/folder packs, thumbnails, categories, favourites, object assemblies and drag-and-drop.
+- Import FiveM maps, CodeWalker projects (.cwproj) and compatible OIV packages, with import reports and missing dependency checks.
 - Compatible Sollumz / CodeWalker XML import: YDR, YTD, YBN, YTYP and YMAP.
 - XML export: YDR, YDD, YFT, YTD, YBN, YMAP and YTYP, with DDS files where applicable.
 - Watch a Sollumz folder to reload new Blender exports into your project.
@@ -106,7 +106,7 @@ Create an MLO, duplicate an interior elsewhere on the map, manage rooms, portals
 <summary><strong>📦 Export, validation and collaboration</strong></summary>
 
 - FiveM resources: generated `fxmanifest.lua`, `stream` folder, recalculated extents and automatic LODs for eligible objects.
-- Pre-export checks for resource conflicts, roads, scenarios, navmesh and interiors.
+- Pre-export checks for resource conflicts (pick object by object in the 3D view), LOD links, roads, scenarios, navmesh and interiors.
 - Post-export checks for missing files, duplicates, dependencies and oversized assets.
 - Validate an existing FiveM resource independently of the current project.
 - Single-player `dlc.rpf` export, multiple projects, copy positions as Lua/JSON/C#.
