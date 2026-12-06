@@ -320,10 +320,14 @@ internal sealed unsafe partial class MainForm
         _state.Recordings.DrawLines(lines, viewProjection, camera.Position);
         _state.PathTest.DrawLines(lines, viewProjection, camera.Position);
 
-        bool navMeshEnabled = NavMeshLayer.Surfaces.Any(s => _state.IsLayerVisible(NavMeshLayer.LayerName(s)));
-        _navMeshLayer.Update(_state.World, lines, camera.Position, _state.Settings.NavMeshRadius, navMeshEnabled);
-        _navMeshLayer.Draw(lines, viewProjection, camera.Position,
-            s => _state.IsLayerVisible(NavMeshLayer.LayerName(s)), _state.IsLayerVisible(NavMeshLayer.OutlinesLayer));
+        // The navmesh tool shows the navmesh even when its layer is hidden.
+        bool navMeshTool = _state.Tool == TransformTool.NavMesh;
+        _navMeshLayer.Update(_state.World, lines, camera.Position, _state.Settings.NavMeshRadius, NavMeshShown || navMeshTool,
+            _state.NavMeshSource, _state.NavMeshEdits);
+        _navMeshLayer.Draw(lines, viewProjection, camera.Position, NavMeshSurfaceShown,
+            _state.IsLayerVisible(NavMeshLayer.OutlinesLayer) || (navMeshTool && !NavMeshShown));
+        if (navMeshTool || NavMeshShown)
+            _navMeshLayer.DrawSelection(lines, viewProjection, camera.Position, _state.SelectedNavPolygons, _state.NavSelectionVersion);
         bool collisionsEnabled = CollisionLayer.Surfaces.Any(s => _state.IsLayerVisible(CollisionLayer.LayerName(s)));
         // The collision tool shows the collision even when its layer is hidden.
         bool collisionTool = _state.Tool == TransformTool.Collision;

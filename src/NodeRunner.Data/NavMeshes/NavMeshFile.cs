@@ -48,6 +48,24 @@ public sealed class NavMeshFile
         }
     }
 
+    // The same file with other polygons (the other lists are shared).
+    public NavMeshFile WithPolygons(List<Polygon> polygons) => new()
+    {
+        TypeTag = TypeTag,
+        ContentFlags = ContentFlags,
+        NameHash = NameHash,
+        AreaId = AreaId,
+        Size = Size,
+        Vertices = Vertices,
+        Indices = Indices,
+        Edges = Edges,
+        AdjacentAreas = AdjacentAreas,
+        Polygons = polygons,
+        SectorTree = SectorTree,
+        Portals = Portals,
+        PortalLinks = PortalLinks,
+    };
+
     public NavMeshTile ToTile() => new()
     {
         AreaId = AreaId,

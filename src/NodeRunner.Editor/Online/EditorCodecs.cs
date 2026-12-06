@@ -402,6 +402,36 @@ internal sealed class CollisionFlagsCodec : EditCodec<CollisionFlagsEdit>
     }
 }
 
+internal sealed class NavMeshFlagsCodec : EditCodec<NavMeshFlagsEdit>
+{
+    public override string Tag => "navmesh-flags";
+
+    protected override void Write(NavMeshFlagsEdit edit, EditWriter w) =>
+        w.WriteList(edit.After, a =>
+        {
+            w.Write(a.Polygon.Tile);
+            w.Write(a.Polygon.Polygon);
+            w.Write(a.Flags.HasValue);
+            var flags = a.Flags ?? default;
+            w.Write(flags.Flags0);
+            w.Write(flags.Flags1);
+            w.Write(flags.Flags2);
+        });
+
+    public override IEdit Apply(EditReader r, string description)
+    {
+        var after = r.ReadList(() =>
+        {
+            var polygon = new NodeRunner.Data.NavMeshes.NavMeshPolygonRef(r.ReadString(), r.ReadInt());
+            bool has = r.ReadBool();
+            var flags = new NodeRunner.Data.NavMeshes.NavMeshPolygonFlags(r.ReadUShort(), r.ReadUInt(), r.ReadUInt());
+            return (polygon, has ? flags : (NodeRunner.Data.NavMeshes.NavMeshPolygonFlags?)null);
+        });
+        var edits = r.Context.NavMeshes ?? throw new InvalidOperationException("No navmesh edits here.");
+        return NavMeshFlagsEdit.ToStates(edits, description, after);
+    }
+}
+
 internal sealed class CollisionAddCodec : EditCodec<CollisionAddEdit>
 {
     public override string Tag => "collision-add";

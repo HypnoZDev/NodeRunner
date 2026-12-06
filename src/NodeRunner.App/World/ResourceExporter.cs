@@ -1,5 +1,6 @@
 using NodeRunner.Data.Collisions;
 using NodeRunner.Data.Maps;
+using NodeRunner.Data.NavMeshes;
 using NodeRunner.Data.Native.Maps;
 using NodeRunner.Data.Native.Resources;
 using NodeRunner.Editor;
@@ -51,7 +52,8 @@ internal static class ResourceExporter
 
     public static MapFileSaver.Report Export(WorldLoader world, IReadOnlyList<MapData> maps, IReadOnlyList<int> pathAreas, string resourceFolder,
         IReadOnlyList<CollisionFileCut> collisionCuts, IReadOnlyList<OccluderFileCut> occlusionCuts, CollisionEdits collisionEdits,
-        string occluderFileName, IReadOnlyList<string> interiorFiles, string? projectStream, out List<string> copied, out List<string> fromLibrary)
+        string occluderFileName, IReadOnlyList<string> interiorFiles, string? projectStream, out List<string> copied, out List<string> fromLibrary,
+        NavMeshEdits? navMeshEdits = null, NavMeshSource? navMeshSource = null)
     {
         copied = [];
         fromLibrary = [];
@@ -87,7 +89,7 @@ internal static class ResourceExporter
             try
             {
                 report = Write(world, maps, pathAreas, staging, collisionCuts, occlusionCuts, collisionEdits, occluderFileName,
-                    interiorFiles, projectStream, copied, out fromLibrary);
+                    interiorFiles, projectStream, copied, out fromLibrary, navMeshEdits, navMeshSource);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -420,7 +422,8 @@ internal static class ResourceExporter
 
     private static MapFileSaver.Report Write(WorldLoader world, IReadOnlyList<MapData> maps, IReadOnlyList<int> pathAreas, string resourceFolder,
         IReadOnlyList<CollisionFileCut> collisionCuts, IReadOnlyList<OccluderFileCut> occlusionCuts, CollisionEdits collisionEdits,
-        string occluderFileName, IReadOnlyList<string> interiorFiles, string? projectStream, List<string> copied, out List<string> fromLibrary)
+        string occluderFileName, IReadOnlyList<string> interiorFiles, string? projectStream, List<string> copied, out List<string> fromLibrary,
+        NavMeshEdits? navMeshEdits, NavMeshSource? navMeshSource)
     {
         fromLibrary = [];
         string stream = Path.Combine(resourceFolder, FiveMResource.StreamFolderName);
@@ -441,9 +444,12 @@ internal static class ResourceExporter
             ScenarioFileSaver.Save(world, scenarios.RegionsToSave.ToList(), stream, report, markSaved: false);
         InteriorFileSaver.Save(world, interiorFiles, stream, report);
         var own = ProjectFiles(projectStream);
-        if (report.Saved.Count == 0 && collisionEdits.Files.Count == 0 && OccluderMaps.Capture(world, occluderFileName).IsEmpty && own.Count == 0)
+        bool navMesh = navMeshEdits is { IsEmpty: false };
+        if (report.Saved.Count == 0 && collisionEdits.Files.Count == 0 && OccluderMaps.Capture(world, occluderFileName).IsEmpty && own.Count == 0 && !navMesh)
             return report;
         CollisionFileSaver.Save(world, collisionEdits, collisionCuts, stream, report);
+        if (navMesh)
+            NavMeshFileSaver.Save(world, navMeshEdits!, navMeshSource ?? NavMeshSource.Game, stream, report);
         OccluderFileSaver.Save(world, occlusionCuts, occluderFileName, stream, report);
         CopyProjectFiles(own, stream, report, copied);
         fromLibrary = LibraryFileSaver.Copy(world, stream, report.Saved.Concat(copied).ToList(), report);

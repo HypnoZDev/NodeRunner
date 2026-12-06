@@ -421,6 +421,10 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
         ToolButton("##tool_collision", Icons.Mountain, TransformTool.Collision,
             L("Collisions (5) : clic sur une surface de collision, Ctrl+clic pour en ajouter ou en retirer,\n")
             + L("glisser = toutes les surfaces visibles dans le rectangle (Ctrl : ajouter)\nSuppr : supprimer · matériau : panneau Propriétés"));
+        ImGui.SameLine();
+        ToolButton("##tool_navmesh", Icons.PersonStanding, TransformTool.NavMesh,
+            L("Navmesh (6) : clic sur un polygone du navmesh (là où marchent les PNJ), Ctrl+clic pour en ajouter ou en retirer,\n")
+            + L("glisser = tous les polygones visibles dans le rectangle\noptions (trottoir, route, eau...) : panneau Propriétés"));
 
         OverlayStyle.Divider();
         bool followGround = state.Settings.FollowGround;

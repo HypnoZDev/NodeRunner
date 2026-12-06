@@ -41,13 +41,14 @@ internal static class ProjectExport
             ? SoloPackExporter.Export(state.World, maps, pathAreas, request.Name, request.Target, cuts, occlusion, state.CollisionEdits,
                 state.OccluderFileName, state.InteriorFilesToExport, state.SaveFolder, out var copied, out var fromLibrary)
             : ResourceExporter.Export(state.World, maps, pathAreas, request.Target, cuts, occlusion, state.CollisionEdits,
-                state.OccluderFileName, state.InteriorFilesToExport, state.SaveFolder, out copied, out fromLibrary);
+                state.OccluderFileName, state.InteriorFilesToExport, state.SaveFolder, out copied, out fromLibrary, state.NavMeshEdits, state.NavMeshSource);
 
         var occluderNames = state.OccluderEdits.StreamFileNames.Concat(occlusion.Select(c => c.FileName)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         int collisionFiles = report.Saved.Count(f => f.EndsWith(".ybn", StringComparison.OrdinalIgnoreCase));
         int pathFiles = report.Saved.Count(f => f.EndsWith(".ynd", StringComparison.OrdinalIgnoreCase));
         int occlusionFiles = report.Saved.Count(occluderNames.Contains);
         int typeFiles = report.Saved.Count(f => f.EndsWith(".ytyp", StringComparison.OrdinalIgnoreCase));
+        int navMeshFiles = report.Saved.Count(f => f.EndsWith(".ynv", StringComparison.OrdinalIgnoreCase));
         int audioFiles = report.Saved.Count(f => f.EndsWith(".ymt", StringComparison.OrdinalIgnoreCase)
             || f.EndsWith(".dat151.rel", StringComparison.OrdinalIgnoreCase));
         var extra = new List<string>();
@@ -55,6 +56,8 @@ internal static class ProjectExport
             extra.Add(L($"{typeFiles} intérieur(s) .ytyp"));
         if (collisionFiles > 0)
             extra.Add(L($"{collisionFiles} collision(s) .ybn"));
+        if (navMeshFiles > 0)
+            extra.Add(L($"{navMeshFiles} tuile(s) de navmesh .ynv"));
         if (occlusionFiles > 0)
             extra.Add(L($"{occlusionFiles} YMAP d'occlusion"));
         if (pathFiles > 0)
@@ -66,7 +69,7 @@ internal static class ProjectExport
         if (fromLibrary.Count > 0)
             extra.Add(L($"{fromLibrary.Count} fichier(s) de la bibliothèque"));
         string extraText = extra.Count > 0 ? $" et {string.Join(" et ", extra)}" : "";
-        int mapFiles = report.Saved.Count - collisionFiles - occlusionFiles - pathFiles - typeFiles - audioFiles;
+        int mapFiles = report.Saved.Count - collisionFiles - occlusionFiles - pathFiles - typeFiles - audioFiles - navMeshFiles;
         string summary = $"{mapFiles} YMAP{extraText}";
 
         if (report.Errors.Count > 0)

@@ -1406,6 +1406,11 @@ internal sealed partial class AppState
             Tool = TransformTool.Collision;
             SelectCollision(collisionEdit.Polygons.Where(p => !CollisionEdits.IsRemoved(p.Path, p.Polygon)), CollisionSelectMode.Replace);
         }
+        else if (edit is NavMeshFlagsEdit navMeshEdit)
+        {
+            Tool = TransformTool.NavMesh;
+            SelectNavPolygons(navMeshEdit.Polygons, CollisionSelectMode.Replace);
+        }
         else if (edit is { Selection.Count: > 0 })
             SelectAll(edit.Selection);
     }
@@ -1671,6 +1676,7 @@ public enum TransformTool
     Rotate,
     Scale,
     Collision,
+    NavMesh,
 }
 
 internal enum LibraryAction { None, AddFolder, AddZip, ChooseFolder, Default, Reload }

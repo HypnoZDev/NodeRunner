@@ -13,6 +13,7 @@ public sealed class EditContext
     public required MapLibrary Library { get; init; }
     public PathNetwork? Paths { get; init; }
     public CollisionEdits? Collisions { get; init; }
+    public NodeRunner.Data.NavMeshes.NavMeshEdits? NavMeshes { get; init; }
     public NodeRunner.Data.Scenarios.ScenarioSet? Scenarios { get; init; }
 }
 
@@ -78,6 +79,7 @@ public sealed class EditCodecs
         .Add(new CollisionAddCodec())
         .Add(new CollisionMoveCodec())
         .Add(new CollisionOpeningCodec())
+        .Add(new NavMeshFlagsCodec())
         .Add(new PathNodeMoveCodec())
         .Add(new PathNodeValuesCodec())
         .Add(new PathNodeDeleteCodec())

@@ -209,6 +209,11 @@ internal sealed class StatusBar(AppState state, Action openErrors)
                     (K(Input.KeyAction.Search), L("rechercher"))];
         }
         string delete = K(Input.KeyAction.Delete);
+        if (state.Tool == TransformTool.NavMesh)
+        {
+            return [(L("Clic"), L("choisir un polygone")), (L("Ctrl+clic"), L("ajouter / retirer")), (L("Glisser"), L("rectangle")),
+                    (K(Input.KeyAction.ToolSelect), L("revenir à la sélection"))];
+        }
         if (state.Tool == TransformTool.Collision)
         {
             return [(L("Clic"), L("choisir une surface")), (L("Ctrl+clic"), L("ajouter / retirer")), (L("Glisser"), L("rectangle")),

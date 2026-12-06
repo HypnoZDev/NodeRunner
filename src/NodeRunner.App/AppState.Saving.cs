@@ -210,7 +210,8 @@ internal sealed partial class AppState
     public IReadOnlyList<Data.Scenarios.ScenarioRegion> ScenarioRegionsToSave => World.Scenarios?.RegionsToSave.ToList() ?? [];
 
     public int PendingSaveCount => MapsToSave.Count + PathAreasToSave.Count + ScenarioRegionsToSave.Count + InteriorFilesToSave.Count + (CollisionsPending ? Math.Max(1, CollisionEdits.Files.Count) : 0)
-        + (OccludersPending ? Math.Max(1, OccluderEdits.StreamFileNames.Count()) : 0);
+        + (OccludersPending ? Math.Max(1, OccluderEdits.StreamFileNames.Count()) : 0)
+        + (NavMeshPending ? Math.Max(1, NavMeshEdits.Tiles.Count) : 0);
 
     // Occluder changes not written to the project yet.
     public bool OccludersPending => OccluderMaps.HasUnsavedChanges(World);
@@ -300,6 +301,7 @@ internal sealed partial class AppState
     private void LoadProjectEdits()
     {
         LoadOccluderEdits();
+        LoadNavMeshEdits();
         CollisionEdits = new Data.Collisions.CollisionEdits();
         if (Project is { } project && Path.Combine(project.Folder, CollisionEditsFileName) is var file && File.Exists(file))
         {
@@ -410,6 +412,8 @@ internal sealed partial class AppState
         }
         if (CollisionsPending)
             PlanCollisionEdits(folder, report, batch);
+        if (NavMeshPending)
+            PlanNavMeshEdits(folder, report, batch);
         if (OccludersPending)
             PlanOccluderEdits(folder, report, batch);
         return report.Errors.Count > errors ? null : batch;
@@ -444,7 +448,8 @@ internal sealed partial class AppState
         + (InteriorFilesToSave.Count is var interiors and > 0 ? L($", {interiors} YTYP") : "")
         + (ScenarioRegionsToSave.Count is var scenarios and > 0 ? L($", {scenarios} YMT") : "")
         + (CollisionsPending ? L($", {CollisionEdits.Files.Count} YBN") : "")
-        + (OccludersPending ? L($", {OccluderEdits.StreamFileNames.Count()} YMAP d'occlusion") : "");
+        + (OccludersPending ? L($", {OccluderEdits.StreamFileNames.Count()} YMAP d'occlusion") : "")
+        + (NavMeshPending ? L($", {NavMeshEdits.Tiles.Count} YNV") : "");
 
     public static string FilesText(int maps, int paths) =>
         paths == 0 ? $"{maps} YMAP" : maps == 0 ? $"{paths} YND" : L($"{maps} YMAP, {paths} YND");
@@ -463,8 +468,9 @@ internal sealed partial class AppState
         var scenarioRegions = ScenarioRegionsToSave;
         bool collisions = CollisionsPending;
         bool occluders = OccludersPending;
+        bool navMesh = NavMeshPending;
         var interiorFiles = InteriorFilesToSave;
-        if (maps.Count == 0 && paths.Count == 0 && scenarioRegions.Count == 0 && !collisions && !occluders && interiorFiles.Count == 0)
+        if (maps.Count == 0 && paths.Count == 0 && scenarioRegions.Count == 0 && !collisions && !occluders && !navMesh && interiorFiles.Count == 0)
             return;
         // Each file goes back to the open project it was loaded from.
         var report = new MapFileSaver.Report([], []);
@@ -489,6 +495,8 @@ internal sealed partial class AppState
                 SaveCollisionEdits(folder, report);
             if (occluders)
                 SaveOccluderEdits(folder, report);
+            if (navMesh)
+                SaveNavMeshEdits(folder, report);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -499,12 +507,14 @@ internal sealed partial class AppState
         if (report.Errors.Count == 0)
         {
             _savedCollisionRevision = CollisionEdits.Revision;
+            _savedNavMeshRevision = NavMeshEdits.Revision;
             History.MarkSaved();
             int pathFiles = report.Saved.Count(f => f.EndsWith(".ynd", StringComparison.OrdinalIgnoreCase));
             int typeFiles = report.Saved.Count(f => f.EndsWith(".ytyp", StringComparison.OrdinalIgnoreCase));
             int scenarioFiles = report.Saved.Count(f => f.EndsWith(".ymt", StringComparison.OrdinalIgnoreCase));
-            string text = FilesText(report.Saved.Count - pathFiles - typeFiles - scenarioFiles, pathFiles) + (typeFiles > 0 ? L($", {typeFiles} YTYP") : "")
-                + (scenarioFiles > 0 ? L($", {scenarioFiles} YMT") : "");
+            int navMeshFiles = report.Saved.Count(f => f.EndsWith(".ynv", StringComparison.OrdinalIgnoreCase));
+            string text = FilesText(report.Saved.Count - pathFiles - typeFiles - scenarioFiles - navMeshFiles, pathFiles) + (typeFiles > 0 ? L($", {typeFiles} YTYP") : "")
+                + (scenarioFiles > 0 ? L($", {scenarioFiles} YMT") : "") + (navMeshFiles > 0 ? L($", {navMeshFiles} YNV") : "");
             LastSave = (ExtraProjects.Count > 0
                 ? L($"{text} enregistré(s) dans les projets ouverts")
                 : L($"{text} enregistré(s) dans le projet « {Project!.Name} »"), true, DateTime.Now);

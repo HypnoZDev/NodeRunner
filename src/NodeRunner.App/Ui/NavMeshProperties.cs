@@ -1,0 +1,107 @@
+using System.Numerics;
+using ImGuiNET;
+using NodeRunner.App.World;
+using NodeRunner.Data.NavMeshes;
+
+namespace NodeRunner.App.Ui;
+
+// Properties panel while the navmesh tool is on: selected polygons and their options (where and how peds walk).
+internal sealed class NavMeshProperties(AppState state, NavMeshLayer layer)
+{
+    public void Draw()
+    {
+        if (Widgets.Section(L("Navmesh"), "navmesh_tool"))
+        {
+            if (Widgets.BeginProperties("##navmesh_tool"))
+            {
+                int tiles = state.NavMeshEdits.Tiles.Count;
+                Widgets.PropertyText(L("Tuiles modifiées"), tiles == 0 ? L("aucune") : $"{tiles} .ynv");
+                Widgets.EndProperties();
+            }
+            Widgets.Hint(L("Le navmesh est le sol où les PNJ savent marcher, découpé en tuiles de 150 m. ")
+                + L("Une tuile modifiée est écrite dans le projet au Ctrl+S et ajoutée à la ressource à l'export FiveM."), wrap: true);
+        }
+
+        var selection = state.SelectedNavPolygons;
+        if (selection.Count == 0)
+        {
+            ImGui.Dummy(new Vector2(0, 4));
+            Widgets.Hint(L("Clic sur un polygone du navmesh pour le sélectionner. Ctrl+clic : en ajouter ou en retirer. ")
+                + L("Glisser : tous les polygones visibles dans le rectangle. Échap : tout désélectionner."), wrap: true);
+            return;
+        }
+
+        var flags = layer.FlagsOf(selection);
+        if (Widgets.Section(L($"Sélection ({selection.Count})"), "navmesh_selection"))
+        {
+            if (Widgets.BeginProperties("##navmesh_selection"))
+            {
+                var tileNames = selection.Select(p => p.Tile).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                Widgets.PropertyText(L("Tuile"), tileNames.Count == 1 ? tileNames[0] : L($"{tileNames.Count} tuiles"));
+                if (selection.Count == 1)
+                {
+                    var polygon = selection.First();
+                    Widgets.PropertyText(L("Polygone"), $"n° {polygon.Polygon}");
+                    if (layer.CornersOf(polygon) is { } corners)
+                    {
+                        Widgets.PropertyText(L("Coins"), corners.Count.ToString());
+                        Widgets.PropertyText(L("Surface"), $"{Area(corners):0.0} m²");
+                    }
+                }
+                int changed = flags.Count(f => f.Shown != f.Own);
+                Widgets.PropertyText(L("Modifiés"), changed == 0 ? L("aucun") : changed.ToString());
+                Widgets.EndProperties();
+            }
+            if (flags.Count < selection.Count)
+                Widgets.Hint(L("Certains polygones sont dans des tuiles qui ne sont plus chargées (trop loin) : approche la caméra."), wrap: true);
+        }
+
+        if (Widgets.Section(L("Options du polygone"), "navmesh_flags"))
+            DrawOptions(flags);
+
+        ImGui.Dummy(new Vector2(0, 4));
+        if (Widgets.Button(L("Désélectionner")))
+            state.SelectNavPolygons([], CollisionSelectMode.Replace);
+    }
+
+    private void DrawOptions(List<(NavMeshPolygonRef Polygon, NavMeshPolygonFlags Shown, NavMeshPolygonFlags Own)> flags)
+    {
+        Widgets.Hint(L("Ce que le jeu sait de ces polygones pour y faire marcher les PNJ. Survole une option pour son effet."), wrap: true);
+        if (flags.Count == 0)
+            return;
+        foreach (var (option, label, effect) in Options())
+        {
+            int with = flags.Count(f => f.Shown.Has(option));
+            bool all = with == flags.Count;
+            bool some = with > 0 && !all;
+            bool ticked = all;
+            bool changed = flags.Any(f => f.Shown.Has(option) != f.Own.Has(option));
+            string text = (some ? L($"{label} (certains)") : label) + (changed ? " *" : "");
+            if (ImGui.Checkbox($"{text}##navflag{(int)option}", ref ticked))
+                state.SetNavOption(flags, option, !all, label);
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort))
+                ImGui.SetTooltip(changed ? effect + "\n" + L("* changé par le projet") : effect);
+        }
+    }
+
+    private static (NavMeshOption Option, string Label, string Effect)[] Options() =>
+    [
+        (NavMeshOption.Pavement, L("Trottoir / chemin"), L("Les piétons préfèrent y marcher.")),
+        (NavMeshOption.Road, L("Route"), L("Chaussée : les piétons l'évitent et ne la traversent qu'aux passages.")),
+        (NavMeshOption.Interior, L("Intérieur"), L("Sol d'un intérieur (bâtiment, MLO).")),
+        (NavMeshOption.Water, L("Eau"), L("Eau profonde : on y nage.")),
+        (NavMeshOption.ShallowWater, L("Eau peu profonde"), L("On y marche dans l'eau.")),
+        (NavMeshOption.SteepSlope, L("Pente raide"), L("Trop pentu : les PNJ l'évitent.")),
+        (NavMeshOption.TrainTrack, L("Voie ferrée"), L("Rails : les PNJ l'évitent.")),
+        (NavMeshOption.FlatGround, L("Sol plat"), L("Sol sans pente.")),
+        (NavMeshOption.Underground, L("Souterrain"), L("Sous la surface (tunnels, sous-sols).")),
+    ];
+
+    private static float Area(IReadOnlyList<Vector3> corners)
+    {
+        var sum = Vector3.Zero;
+        for (int i = 1; i < corners.Count - 1; i++)
+            sum += Vector3.Cross(corners[i] - corners[0], corners[i + 1] - corners[0]);
+        return sum.Length() / 2f;
+    }
+}

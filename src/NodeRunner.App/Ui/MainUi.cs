@@ -38,7 +38,7 @@ internal sealed class MainUi
         _cutscenePanel = new CutscenePanel(state);
         _workspaceTabs = new WorkspaceTabs(state, _viewerPanel, _pedStudio, DrawOpenMenu);
         _libraryPanel = new LibraryPanel(state, OpenInViewer);
-        _propertiesPanel = new PropertiesPanel(state, OpenInViewer, collisionLayer);
+        _propertiesPanel = new PropertiesPanel(state, OpenInViewer, collisionLayer, navMeshLayer);
         _scenePanel = new ScenePanel(state);
         _propertiesPanel.WorkshopContent = _viewerPanel.DrawWorkshopProperties;
         _scenePanel.WorkshopContent = _viewerPanel.DrawWorkshopParts;
@@ -142,6 +142,7 @@ internal sealed class MainUi
             new(Icons.Rotate, L("Outil Tourner"), "rotate rotation pivoter", "3", () => _state.Tool = TransformTool.Rotate, features.Editing),
             new(Icons.Scale, L("Outil Échelle"), "scale taille agrandir", "4", () => _state.Tool = TransformTool.Scale, features.Editing),
             new(Icons.Mountain, L("Outil Collisions"), "collision surface", "5", () => _state.Tool = TransformTool.Collision, features.Editing),
+            new(Icons.PersonStanding, L("Outil Navmesh"), "navmesh pnj piéton marche polygone", "6", () => _state.Tool = TransformTool.NavMesh, features.Editing),
             new(Icons.ArrowDownToLine, L("Poser la sélection au sol"), "ground sol", KeyText(KeyAction.PutOnGround), _state.PutSelectionOnGround, features.Editing && _state.Selection is not null),
             new(Icons.Box, L("Modifier le modèle sélectionné dans l'Atelier"), "atelier workshop morceau texture percer", L("Double-clic"),
                 () => _state.WorkshopRequest = _state.Selection, features.Editing && _state.Selection is not null),
@@ -716,6 +717,8 @@ internal sealed class MainUi
         {
             if (_state.Tool == TransformTool.Collision)
                 _state.DeleteSelectedCollision();
+            else if (_state.Tool == TransformTool.NavMesh)
+                _state.Notify(L("Supprimer des polygones du navmesh : pas encore possible."), warning: true);
             else if (_state.SelectedOccluder is not null)
                 _state.DeleteSelectedOccluder();
             else if (_state.SelectedCarGenerator is not null)
@@ -789,6 +792,7 @@ internal sealed class MainUi
         else if (keys.Pressed(KeyAction.ToolRotate)) _state.Tool = TransformTool.Rotate;
         else if (keys.Pressed(KeyAction.ToolScale)) _state.Tool = TransformTool.Scale;
         else if (keys.Pressed(KeyAction.ToolCollision)) _state.Tool = TransformTool.Collision;
+        else if (keys.Pressed(KeyAction.ToolNavMesh)) _state.Tool = TransformTool.NavMesh;
     }
 
     // The first key of action, for menus; "" if it has none.

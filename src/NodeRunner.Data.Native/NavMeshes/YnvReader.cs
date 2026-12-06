@@ -43,6 +43,8 @@ public sealed class YnvReader : INavMeshReader
 
     public NavMeshTile Read(ReadOnlySpan<byte> data) => ReadFile(data).ToTile();
 
+    NavMeshFile INavMeshReader.ReadFile(ReadOnlySpan<byte> data) => ReadFile(data);
+
     public static NavMeshFile ReadFile(ReadOnlySpan<byte> data)
     {
         var res = new ResourceData(data);

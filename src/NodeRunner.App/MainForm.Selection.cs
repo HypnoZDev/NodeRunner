@@ -23,7 +23,7 @@ internal sealed unsafe partial class MainForm
             {
                 if (_state.Placing.IsActive)
                     _placeClick = true;
-                else if (_state.Tool == TransformTool.Collision)
+                else if (_state.Tool is TransformTool.Collision or TransformTool.NavMesh)
                     _collisionDragStart = _collisionDragCurrent = e.Location;
                 else if (e.Clicks == 2 && !AddsToSelection)
                     _doorClick = e.Location;
@@ -106,6 +106,7 @@ internal sealed unsafe partial class MainForm
                 _state.Select(null);
                 _state.Marker = null;
                 _state.SelectCollision([], CollisionSelectMode.Replace);
+                _state.SelectNavPolygons([], CollisionSelectMode.Replace);
             }
         };
     }
@@ -191,6 +192,11 @@ internal sealed unsafe partial class MainForm
         if (_collisionPickRequest is not var (a, b, control))
             return;
         _collisionPickRequest = null;
+        if (_state.Tool == TransformTool.NavMesh)
+        {
+            PickNavPolygons(scene, a, b, control);
+            return;
+        }
         // Drawing new surfaces: a click puts a corner, a drag does nothing.
         if (_state.CollisionDraw is not null)
         {
@@ -221,6 +227,38 @@ internal sealed unsafe partial class MainForm
         if (drag)
             _state.Notify(picked.Count == 0 ? L("aucune surface de collision dans le rectangle") : L($"{_state.SelectedCollision.Count} surface(s) de collision sélectionnée(s)"), warning: picked.Count == 0);
     }
+
+    private void PickNavPolygons(Rectangle scene, Point a, Point b, bool control)
+    {
+        var viewProjection = _state.Camera.ViewProjection((float)scene.Width / scene.Height);
+        var viewport = new Vector2(scene.Width, scene.Height);
+        var origin = new Vector2(scene.X, scene.Y);
+        bool drag = IsDrag(a, b);
+        Vector2 min, max;
+        if (drag)
+        {
+            min = Vector2.Max(new Vector2(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y)) - origin, Vector2.Zero);
+            max = Vector2.Min(new Vector2(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y)) - origin, viewport);
+        }
+        else
+        {
+            if (!scene.Contains(b))
+                return;
+            var point = new Vector2(b.X, b.Y) - origin;
+            (min, max) = (point - new Vector2(0.5f), point + new Vector2(0.5f));
+        }
+        var picked = _navMeshLayer.Pick(viewProjection, viewport, min, max, NavMeshSurfaceShown);
+        var mode = !control ? CollisionSelectMode.Replace : drag ? CollisionSelectMode.Add : CollisionSelectMode.Toggle;
+        _state.SelectNavPolygons(picked, mode);
+        if (drag)
+            _state.Notify(picked.Count == 0 ? L("aucun polygone de navmesh dans le rectangle") : L($"{_state.SelectedNavPolygons.Count} polygone(s) de navmesh sélectionné(s)"), warning: picked.Count == 0);
+    }
+
+    // The navmesh tool shows every surface when the navmesh layer is hidden.
+    private bool NavMeshSurfaceShown(Data.NavMeshes.NavMeshSurface surface) =>
+        _state.IsLayerVisible(NavMeshLayer.LayerName(surface)) || (_state.Tool == TransformTool.NavMesh && !NavMeshShown);
+
+    private bool NavMeshShown => NavMeshLayer.Surfaces.Any(s => _state.IsLayerVisible(NavMeshLayer.LayerName(s)));
 
     private Point? _doorClick;
 
@@ -448,7 +486,7 @@ internal sealed unsafe partial class MainForm
             return;
         if (!scene.Contains(click))
             return;
-        if (_state.Tool != TransformTool.Collision && _state.IsLayerVisible(ModelLayer.LayerName))
+        if (_state.Tool is not (TransformTool.Collision or TransformTool.NavMesh) && _state.IsLayerVisible(ModelLayer.LayerName))
         {
             var viewProjection = _state.Camera.ViewProjection((float)scene.Width / scene.Height);
             if (_modelLayer.PickHit(_modelRenderer, _pickBuffer, viewProjection, scene.Width, scene.Height, click.X - scene.X, click.Y - scene.Y, null) is { } hit

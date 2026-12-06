@@ -65,4 +65,7 @@ public interface INavMeshReader
 {
     // Parses the decompressed content of a .ynv file (as returned by IGameFileSystem.ReadFile).
     NavMeshTile Read(ReadOnlySpan<byte> data);
+
+    // The whole file, as stored.
+    NavMeshFile ReadFile(ReadOnlySpan<byte> data);
 }

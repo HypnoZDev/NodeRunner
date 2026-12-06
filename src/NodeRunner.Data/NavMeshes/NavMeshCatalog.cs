@@ -61,6 +61,18 @@ public sealed partial class NavMeshCatalog
         return data is null || data.Length == 0 ? null : _reader.Read(data);
     }
 
+    // The whole file of a tile, or null if no file covers this square.
+    public NavMeshFile? ReadFile(NavMeshTileKey key)
+    {
+        if (!_paths.TryGetValue(key, out var path))
+            return null;
+        var data = _files.ReadFile(path);
+        return data is null || data.Length == 0 ? null : _reader.ReadFile(data);
+    }
+
+    // The game's file behind a tile, or null.
+    public string? PathOf(NavMeshTileKey key) => _paths.GetValueOrDefault(key);
+
     public static NavMeshTileKey TileAt(Vector2 position) => new(
         (int)MathF.Floor(position.X / TileSize) * IndexStep + IndexAtOrigin,
         (int)MathF.Floor(position.Y / TileSize) * IndexStep + IndexAtOrigin);
@@ -86,6 +98,12 @@ public sealed partial class NavMeshCatalog
         }
         return tiles.OrderBy(t => t.Distance).Select(t => t.Key);
     }
+
+    // The square of a tile file name (navmesh[X][Y].ynv), or null for another file.
+    public static NavMeshTileKey? KeyOf(string fileName) =>
+        TileFileName().Match(Path.GetFileName(fileName)) is { Success: true } match
+            ? new NavMeshTileKey(int.Parse(match.Groups[1].Value), int.Parse(match.Groups[2].Value))
+            : null;
 
     private static bool IsUpdatePath(string path) =>
         path.StartsWith("update", StringComparison.OrdinalIgnoreCase);
