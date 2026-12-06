@@ -810,6 +810,16 @@ internal sealed partial class AppState
         NotifyUndoable(L($"{alive.Count} copie(s) ont reçu un nouveau guid. Ctrl+Z pour annuler."));
     }
 
+    // Drops these objects' links to a lower-detail parent (broken, or ignored by the game).
+    public void CutLodLinks(IReadOnlyList<Data.Maps.MapEntity> entities)
+    {
+        var alive = entities.Where(e => !e.IsDeleted && !e.IsLodLinkCut).ToList();
+        if (alive.Count == 0)
+            return;
+        History.Add(LodLinkCutEdit.Apply(alive, L($"Retirer le lien LOD de {alive.Count} objet(s)")));
+        NotifyUndoable(L($"Lien LOD retiré pour {alive.Count} objet(s). Ctrl+Z pour annuler."));
+    }
+
     // Gives the selected doors another door model, fitted in their frame.
     public void ReplaceSelectedDoors(uint archetypeHash)
     {

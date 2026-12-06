@@ -15,7 +15,8 @@ namespace NodeRunner.App.World;
 internal sealed record ExportCheckItem(bool IsProblem, string Title, IReadOnlyList<string> Details, string? Advice = null,
     IReadOnlyList<MapConflict>? Merge = null, IReadOnlyList<OccluderSelection>? Occluders = null,
     IReadOnlyList<MapEntity>? Entities = null, IReadOnlyList<PathNode>? PathNodes = null,
-    IReadOnlyList<ScenarioPoint>? ScenarioPoints = null, IReadOnlyList<MapEntity>? NewGuids = null);
+    IReadOnlyList<ScenarioPoint>? ScenarioPoints = null, IReadOnlyList<MapEntity>? NewGuids = null,
+    IReadOnlyList<MapEntity>? LodLinksToCut = null);
 
 // Checks a FiveM export before it is written: map files also shipped by another resource of the server or modified by
 // another project (FiveM loads only one of them), deleted scenery whose collision stays in the game, deleted objects
@@ -407,7 +408,8 @@ internal static partial class ExportChecker
                 $"{names.Describe(i.Entity.ArchetypeHash)} ({i.Entity.LodLevel}, {(i.Entity.Map?.FilePath is { } p ? Path.GetFileName(p) : "")})"
                 + (i.Parent is { } parent ? L($" -> {names.Describe(parent.ArchetypeHash)} ({parent.LodLevel})") : "");
             items.Add(new ExportCheckItem(LodChainCheck.IsError(group.Key), title, Limit(issues.Select(Describe).ToList()), advice,
-                Entities: issues.Take(MaxDetails).Select(i => i.Entity).ToList()));
+                Entities: issues.Take(MaxDetails).Select(i => i.Entity).ToList(),
+                LodLinksToCut: LodChainCheck.CanCut(group.Key) ? issues.Select(i => i.Entity).ToList() : null));
         }
     }
 

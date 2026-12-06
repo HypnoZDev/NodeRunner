@@ -368,12 +368,19 @@ public sealed class YmapWriter : IMapDataWriter
 
         // Lower-detail parent: its index in its own map once the deleted entities are left out. Links the map
         // library did not make (parent in a map loaded by scripts only...) are kept as they are.
-        if (entity.Parent is { Map: { } parentMap } parent)
+        if (entity.IsLodLinkCut)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(o + 12), entity.Flags & ~LodInParentMapFlag);
+            BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(o + YmapReader.EntityParentIndex), -1);
+            if (entity.LodLevel == LodLevel.Hd)
+                BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(o + 84), (int)LodLevel.OrphanHd);
+        }
+        else if (entity.Parent is { Map: { } parentMap } parent)
             BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(o + YmapReader.EntityParentIndex), parentMap.KeptIndexOf(parent));
         // Children left: deleted now, or missing from a saved child map (deleted in an earlier session). The game keeps
         // drawing a simplified model until all its declared children are there.
         if (MapLibrary.HasLostChildren(entity))
-            BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(o + YmapReader.EntityChildCount), entity.Children.Count(c => !c.IsDeleted));
+            BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(o + YmapReader.EntityChildCount), MapLibrary.KeptChildren(entity));
     }
 
     // Objects added to an existing file (a map imported or saved earlier): new blocks after the file's, an ordinary

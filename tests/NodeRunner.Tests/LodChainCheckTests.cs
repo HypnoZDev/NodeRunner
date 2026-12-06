@@ -1,6 +1,8 @@
 using System.Numerics;
 using NodeRunner.Data.Maps;
+using NodeRunner.Data.Native.Maps;
 using NodeRunner.Editor;
+using NodeRunner.Editor.Online;
 
 namespace NodeRunner.Tests;
 
@@ -60,5 +62,37 @@ public class LodChainCheckTests
         var issue = Assert.Single(LodChainCheck.Check(map, null));
         Assert.Equal(LodChainCheck.Kind.ParentDeleted, issue.Kind);
         Assert.Same(lod, issue.Parent);
+    }
+
+    [Fact]
+    public void CutLinks_AreWrittenAsNone_UndoneAndSharedOnline()
+    {
+        var file = DeletionTests.BuildYmap(0x1000, 0,
+            new DeletionTests.Item(0x30, -1, LodLevel.Lod, ChildCount: 2),
+            new DeletionTests.Item(0x31, 0, LodLevel.Hd),
+            new DeletionTests.Item(0x32, 0, LodLevel.OrphanHd),
+            new DeletionTests.Item(0x33, 9, LodLevel.Hd));
+        var map = new YmapReader().Read(file);
+        var library = MapLibrary.Create((map, "test.ymap"));
+        var issues = LodChainCheck.Check(map, null);
+        Assert.Equal([LodChainCheck.Kind.OrphanWithParent, LodChainCheck.Kind.ParentMissing], issues.Select(i => i.Kind));
+        Assert.All(issues, i => Assert.True(LodChainCheck.CanCut(i.Kind)));
+
+        var edit = LodLinkCutEdit.Apply(issues.Select(i => i.Entity).ToList(), "test");
+        Assert.Empty(LodChainCheck.Check(map, null));
+        var written = new YmapReader().Read(new YmapWriter().Write(file, map, MapExtents.Of(map)).Content);
+        Assert.Equal(1, written.Entities[0].ChildCount);       // Only the HD child is left.
+        Assert.Equal(0, written.Entities[1].ParentIndex);
+        Assert.Equal(-1, written.Entities[2].ParentIndex);
+        Assert.Equal(-1, written.Entities[3].ParentIndex);
+        Assert.Equal(LodLevel.OrphanHd, written.Entities[3].LodLevel);
+        Assert.Empty(LodChainCheck.Check(written, null));
+
+        var codecs = EditCodecs.ForEditor();
+        var message = codecs.Encode(edit, library);
+        edit.Undo();
+        Assert.Equal(2, LodChainCheck.Check(map, null).Count);
+        Assert.IsType<LodLinkCutEdit>(codecs.Apply(message, new EditContext { Library = library }));
+        Assert.Empty(LodChainCheck.Check(map, null));
     }
 }

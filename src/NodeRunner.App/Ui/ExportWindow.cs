@@ -648,6 +648,14 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
                 state.GiveNewGuids(copies);
                 StartCheck();
             }
+            if (item.LodLinksToCut is { Count: > 0 } links
+                && Widgets.Button(L($"{Icons.X}  Retirer ces liens LOD ({links.Count})##lodcut{index}"),
+                    L("Ces objets ne pointent vers aucun LOD utilisable : le lien est retiré du YMAP (un objet HD devient « sans LOD »). ")
+                    + L("Ils restent visibles jusqu'à leur propre distance. Annulable (Ctrl+Z).")))
+            {
+                state.CutLodLinks(links);
+                StartCheck();
+            }
             foreach (var (conflict, n) in (item.Merge ?? []).Select((c, n) => (c, n)))
             {
                 if (Widgets.Button(L($"{Icons.ArrowDownToLine}  Reprendre les changements de « {conflict.Owner} »##merge{index}_{n}"),

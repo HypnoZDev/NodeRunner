@@ -23,6 +23,11 @@ public static class LodChainCheck
     // purpose.
     public static bool IsError(Kind kind) => kind is Kind.ParentMapMissing or Kind.ParentMissing;
 
+    // Links dropped by LodLinkCutEdit: those pointing nowhere or ignored by the game. A missing parent map is not one
+    // (adding the map repairs it), nor a deleted parent (deleted on purpose, the object keeps its own distance).
+    public static bool CanCut(Kind kind) =>
+        kind is Kind.ParentMissing or Kind.NoParentMap or Kind.ParentNotCoarser or Kind.OrphanWithParent;
+
     public static List<Issue> Check(MapData map, MapData? parentMap)
     {
         var issues = new List<Issue>();
@@ -30,7 +35,7 @@ public static class LodChainCheck
         for (int i = 0; i < entities.Count; i++)
         {
             var entity = entities[i];
-            if (entity.IsDeleted || entity.ParentIndex < 0)
+            if (entity.IsDeleted || entity.IsLodLinkCut || entity.ParentIndex < 0)
                 continue;
             if (entity.LodLevel == LodLevel.OrphanHd)
             {
@@ -61,5 +66,43 @@ public static class LodChainCheck
                 issues.Add(new Issue(Kind.ParentDeleted, entity, parent));
         }
         return issues;
+    }
+}
+
+// Links to a lower-detail parent dropped (LodChainCheck.CanCut): written as none.
+public sealed class LodLinkCutEdit : IEdit
+{
+    private readonly MapEntity[] _entities;
+
+    private LodLinkCutEdit(MapEntity[] entities, string description)
+    {
+        _entities = entities;
+        Description = description;
+    }
+
+    public string Description { get; }
+    public MapEntity? Subject => _entities[^1];
+    public IEnumerable<MapEntity> Entities => _entities;
+    public IReadOnlyList<MapEntity> Selection => _entities;
+
+    public static LodLinkCutEdit Apply(IReadOnlyList<MapEntity> entities, string description)
+    {
+        if (entities.Count == 0)
+            throw new ArgumentException("No object.", nameof(entities));
+        var edit = new LodLinkCutEdit([.. entities], description);
+        edit.Redo();
+        return edit;
+    }
+
+    public void Undo()
+    {
+        foreach (var entity in _entities)
+            entity.SetLodLinkCut(false);
+    }
+
+    public void Redo()
+    {
+        foreach (var entity in _entities)
+            entity.SetLodLinkCut(true);
     }
 }

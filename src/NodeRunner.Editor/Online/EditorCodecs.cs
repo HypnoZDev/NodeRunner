@@ -195,6 +195,15 @@ internal sealed class GuidCodec : EditCodec<GuidEdit>
     }
 }
 
+internal sealed class LodLinkCutCodec : EditCodec<LodLinkCutEdit>
+{
+    public override string Tag => "lod-link-cut";
+
+    protected override void Write(LodLinkCutEdit edit, EditWriter w) => w.WriteEntities(edit.Selection);
+
+    public override IEdit Apply(EditReader r, string description) => LodLinkCutEdit.Apply(r.ReadEntities(), description);
+}
+
 internal sealed class DoorReplaceCodec : EditCodec<DoorReplaceEdit>
 {
     public override string Tag => "door-replace";

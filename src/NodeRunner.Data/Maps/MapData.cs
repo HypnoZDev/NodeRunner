@@ -290,6 +290,12 @@ public sealed class MapEntity
 
     public bool LodInParentMap => (Flags & 8) != 0;
 
+    // Link to the lower-detail parent dropped (broken, or ignored by the game): saved as none, an HD object as an
+    // orphan. ParentIndex keeps the file's value.
+    public bool IsLodLinkCut { get; private set; }
+
+    public void SetLodLinkCut(bool cut) => IsLodLinkCut = cut;
+
     // Render flags: only drawn in shadows, in reflections, in water reflections, in mirrors.
     private const uint OnlyInShadowsOrReflections = 0x800000 | 0x2000000 | 0x8000000 | 0x20000000;
 

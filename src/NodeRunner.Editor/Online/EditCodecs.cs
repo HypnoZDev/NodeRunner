@@ -111,7 +111,8 @@ public sealed class EditCodecs
         .Add(new LodLightDeleteCodec())
         .Add(new ArchetypeCodec())
         .Add(new DoorReplaceCodec())
-        .Add(new GuidCodec());
+        .Add(new GuidCodec())
+        .Add(new LodLinkCutCodec());
 
     public bool CanShare(IEdit edit) => _byType.ContainsKey(edit.GetType());
 
