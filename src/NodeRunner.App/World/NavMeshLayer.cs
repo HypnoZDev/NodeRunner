@@ -282,6 +282,34 @@ internal sealed class NavMeshLayer : IDisposable
         return sides;
     }
 
+    // Every side of the shown polygons in a box: its reference and its two ends.
+    public List<(NavMeshEdgeRef Side, Vector3 A, Vector3 B)> SidesIn(Vector3 min, Vector3 max)
+    {
+        var sides = new List<(NavMeshEdgeRef, Vector3, Vector3)>();
+        foreach (var (key, tile) in _tiles)
+        {
+            if (tile.Shown is not { } shown || shown.BoundsMax.X < min.X || shown.BoundsMin.X > max.X
+                || shown.BoundsMax.Y < min.Y || shown.BoundsMin.Y > max.Y)
+                continue;
+            for (int p = 0; p < shown.Polygons.Count; p++)
+            {
+                var polygon = shown.Polygons[p];
+                if (polygon.FirstIndex + polygon.IndexCount > shown.Indices.Count)
+                    continue;
+                for (int k = 0; k < polygon.IndexCount; k++)
+                {
+                    var a = shown.Vertices[shown.Indices[polygon.FirstIndex + k]];
+                    var b = shown.Vertices[shown.Indices[polygon.FirstIndex + (k + 1) % polygon.IndexCount]];
+                    if (MathF.Max(a.X, b.X) < min.X || MathF.Min(a.X, b.X) > max.X || MathF.Max(a.Y, b.Y) < min.Y || MathF.Min(a.Y, b.Y) > max.Y
+                        || MathF.Max(a.Z, b.Z) < min.Z || MathF.Min(a.Z, b.Z) > max.Z)
+                        continue;
+                    sides.Add((new NavMeshEdgeRef(key.FileName, tile.PolygonNumbers[p], k), a, b));
+                }
+            }
+        }
+        return sides;
+    }
+
     private static bool Same(Vector3 a, Vector3 b) => Vector3.DistanceSquared(a, b) < SameVertex * SameVertex;
 
     // The options of the shown polygon of a tile nearest to a point (for a new polygon next to it).

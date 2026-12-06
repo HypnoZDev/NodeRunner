@@ -21,6 +21,7 @@ internal sealed unsafe partial class MainForm
     // corner; onto a navmesh corner or the first corner when near.
     private void UpdateNavDrawing(Rectangle scene)
     {
+        _state.FinishNavGeneration(_navMeshLayer);
         if (_state.Tool != TransformTool.NavMesh)
             _state.NavDraw = null;
         if (_state.NavDraw is not { } corners || _modelRenderer is null || _placeBuffer is null)

@@ -64,6 +64,21 @@ internal sealed class NavMeshProperties(AppState state, NavMeshLayer layer)
         if (Widgets.Section(L("Options du polygone"), "navmesh_flags"))
             DrawOptions(flags);
 
+        if (Widgets.Section(L("Refaire d'après les collisions"), "navmesh_remake"))
+        {
+            Widgets.Hint(L("Remplace ces polygones par d'autres calculés sur ce qui est vraiment au sol (bâtiments et props ajoutés compris) : ")
+                + L("sol peu pentu, 1,80 m de place au-dessus, pas de mur trop près. Les nouveaux sont reliés au navmesh autour."), wrap: true);
+            if (state.IsMakingNavMesh)
+            {
+                ImGui.TextDisabled(L("Calcul en cours..."));
+                ImGui.SameLine();
+                if (Widgets.Button(L("Annuler")))
+                    state.CancelNavGeneration();
+            }
+            else if (Widgets.Button(L("Refaire d'après les collisions")))
+                state.RemakeNavPolygons(layer);
+        }
+
         ImGui.Dummy(new Vector2(0, 4));
         if (Widgets.Button(L("Supprimer")))
             state.DeleteNavPolygons(layer);
