@@ -141,4 +141,112 @@ public sealed class NavMeshEditsTests
             Directory.Delete(project, recursive: true);
         }
     }
+
+    private static NavMeshFile Square()
+    {
+        // Two squares of 10 m side by side, sharing a side; the tile box is 150 x 150 x 20 m from (300, 450, 10).
+        var min = new Vector3(300, 450, 10);
+        var size = new Vector3(150, 150, 20);
+        Vector3[] corners = [new(310, 460, 15), new(320, 460, 15), new(320, 470, 15), new(310, 470, 15), new(330, 460, 15), new(330, 470, 15)];
+        var vertices = corners.Select(c => NavMeshGeometry.Quantize(c, min, size)).ToList();
+        ushort[] indices = [0, 1, 2, 3, 1, 4, 5, 2];
+        var leftLeaf = new NavMeshFile.Sector
+        {
+            Min = min, Max = min + new Vector3(75, 150, 20), Cell = default,
+            Data = new NavMeshFile.SectorData { FirstPoint = 0, PolygonIds = [0, 1], Points = [] },
+        };
+        var rightLeaf = new NavMeshFile.Sector
+        {
+            Min = min + new Vector3(75, 0, 0), Max = min + size, Cell = default,
+            Data = new NavMeshFile.SectorData { FirstPoint = 0, PolygonIds = [], Points = [new(100, 100, 100, 0, 1)] },
+        };
+        return new NavMeshFile
+        {
+            TypeTag = 0x40620808,
+            ContentFlags = 9,
+            NameHash = 1,
+            AreaId = 12100,
+            Size = size,
+            Vertices = vertices,
+            Indices = [.. indices],
+            Edges = indices.Select(_ => new NavMeshFile.Edge(0, 0)).ToList(),
+            AdjacentAreas = [],
+            Polygons = [new(0, 4, 0, 12100, default, 0, 0x00AB0000, 0), new(0, 4, 4, 12100, default, 0, 0, 0)],
+            SectorTree = new NavMeshFile.Sector { Min = min, Max = min + size, Cell = default, Children = [leftLeaf, rightLeaf] },
+            Portals = [],
+            PortalLinks = [],
+        };
+    }
+
+    [Fact]
+    public void A_moved_vertex_takes_its_polygons_along()
+    {
+        var file = Square();
+        var edits = new NavMeshEdits();
+        var corner = new NavMeshVertexRef(Tile, 1);
+        // The shared corner goes 60 m east: both squares now reach the right half of the tile.
+        var edit = new NavMeshMoveEdit(edits, "move", [(corner, new Vector3(380, 460, 15))]);
+        edit.Redo();
+
+        var moved = NavMeshEdits.FromJson(edits.ToJson()).Apply(Tile, file);
+        var tile = moved.ToTile();
+        Assert.True(Vector3.Distance(new Vector3(380, 460, 15), tile.Vertices[1]) < 0.01f);
+        Assert.True(Vector3.Distance(file.PositionOf(file.Vertices[0]), tile.Vertices[0]) < 0.001f);
+        Assert.Equal(new NavMeshFile.Box(310 * 4, 380 * 4, 460 * 4, 470 * 4, 15 * 4, 15 * 4), moved.Polygons[0].Cell);
+        Assert.Equal(0x00AB0000u, moved.Polygons[0].Flags2 & 0xFFFF0000u);
+        Assert.Equal([0, 1], moved.SectorTree.Children[1].Data!.PolygonIds.Select(i => (int)i));
+        Assert.Equal([0, 1], moved.SectorTree.Children[0].Data!.PolygonIds.Select(i => (int)i));
+        // The tile read before is untouched.
+        Assert.Empty(file.SectorTree.Children[1].Data!.PolygonIds);
+
+        edit.Undo();
+        Assert.True(edits.IsEmpty);
+    }
+
+    [Fact]
+    public void A_vertex_lifted_above_the_tile_grows_its_box()
+    {
+        var file = Square();
+        var moved = NavMeshGeometry.MoveVertices(file, new Dictionary<int, Vector3> { [2] = new(320, 470, 45) });
+        Assert.Equal(35f, moved.Size.Z, 3);
+        Assert.Equal(45f, moved.SectorTree.Max.Z, 3);
+        var tile = moved.ToTile();
+        Assert.True(Vector3.Distance(new Vector3(320, 470, 45), tile.Vertices[2]) < 0.01f);
+        for (int i = 0; i < 6; i++)
+        {
+            if (i != 2)
+                Assert.True(Vector3.Distance(file.PositionOf(file.Vertices[i]), tile.Vertices[i]) < 0.01f);
+        }
+        var point = moved.SectorTree.Children[1].Data!.Points[0];
+        var before = file.SectorTree.Children[1].Data!.Points[0];
+        Assert.Equal(file.Min.Z + before.Z / 65535f * file.Size.Z, moved.Min.Z + point.Z / 65535f * moved.Size.Z, 2);
+    }
+
+    [Fact]
+    public void A_vertex_on_the_side_of_its_tile_only_slides_along_it()
+    {
+        var min = new Vector3(0, 0, 0);
+        var max = new Vector3(150, 150, 50);
+        Assert.Equal(new Vector3(150, 25, 3), NavMeshGeometry.Constrain(new Vector3(150, 20, 0), new Vector3(160, 25, 3), min, max));
+        Assert.Equal(new Vector3(0, 150, 9), NavMeshGeometry.Constrain(new Vector3(0, 150, 0), new Vector3(4, 140, 9), min, max));
+        Assert.Equal(new Vector3(150, 40, 0), NavMeshGeometry.Constrain(new Vector3(140, 20, 0), new Vector3(170, 40, 0), min, max));
+    }
+
+    [Fact]
+    public void A_move_is_shared_online()
+    {
+        var ours = new NavMeshEdits();
+        var theirs = new NavMeshEdits();
+        var library = new MapLibrary();
+        var vertex = new NavMeshVertexRef(Tile, 3);
+        var edit = new NavMeshMoveEdit(ours, "move", [(vertex, new Vector3(1, 2, 3))]);
+        edit.Redo();
+
+        var codecs = EditCodecs.ForEditor();
+        var received = codecs.Apply(codecs.Encode(edit, library), new EditContext { Library = library, NavMeshes = theirs });
+
+        Assert.Equal(new Vector3(1, 2, 3), theirs.PositionOf(vertex));
+        received.Undo();
+        Assert.True(theirs.IsEmpty);
+    }
 }

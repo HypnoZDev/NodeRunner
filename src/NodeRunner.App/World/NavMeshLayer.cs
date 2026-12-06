@@ -203,6 +203,125 @@ internal sealed class NavMeshLayer : IDisposable
         return null;
     }
 
+    // A vertex of a loaded tile, where it is shown, with its tile's box.
+    public readonly record struct ShownVertex(NavMeshVertexRef Vertex, Vector3 Position, Vector3 TileMin, Vector3 TileMax);
+
+    // A polygon drawn while its vertices are dragged: its corners, by number in the list of moved vertices (-1: stays).
+    public readonly record struct MovedOutline(Vector3[] Corners, int[] Moved);
+
+    private const float SameVertex = 0.02f;
+
+    // The corners of the selected polygons, once each.
+    public List<Vector3> SelectionCorners(IEnumerable<NavMeshPolygonRef> selection)
+    {
+        var corners = new List<Vector3>();
+        var seen = new HashSet<(int, int, int)>();
+        foreach (var polygon in selection)
+        {
+            foreach (var corner in CornersOf(polygon) ?? [])
+            {
+                if (seen.Add(Cell(corner)))
+                    corners.Add(corner);
+            }
+        }
+        return corners;
+    }
+
+    // Incremented when the shown polygons change.
+    public int ShownVersion => _shownVersion;
+
+    // Every vertex of the loaded tiles at these places (the same corner shared by polygons and by the tile next door),
+    // and the polygons that use them.
+    public (List<ShownVertex> Vertices, List<MovedOutline> Outlines) VerticesAt(IReadOnlyList<Vector3> places)
+    {
+        var vertices = new List<ShownVertex>();
+        var outlines = new List<MovedOutline>();
+        if (places.Count == 0)
+            return (vertices, outlines);
+        var lo = places.Aggregate(Vector3.Min) - new Vector3(SameVertex);
+        var hi = places.Aggregate(Vector3.Max) + new Vector3(SameVertex);
+        var grid = new Dictionary<(int, int, int), List<Vector3>>();
+        foreach (var place in places)
+        {
+            var cell = Cell(place);
+            if (!grid.TryGetValue(cell, out var list))
+                grid[cell] = list = [];
+            list.Add(place);
+        }
+        foreach (var (key, tile) in _tiles)
+        {
+            if (tile.Shown is not { } shown || shown.BoundsMax.X < lo.X || shown.BoundsMin.X > hi.X
+                || shown.BoundsMax.Y < lo.Y || shown.BoundsMin.Y > hi.Y)
+                continue;
+            var numbers = new Dictionary<int, int>();
+            for (int v = 0; v < shown.Vertices.Count; v++)
+            {
+                var at = shown.Vertices[v];
+                if (at.X < lo.X || at.X > hi.X || at.Y < lo.Y || at.Y > hi.Y || !Near(grid, at))
+                    continue;
+                numbers[v] = vertices.Count;
+                vertices.Add(new ShownVertex(new NavMeshVertexRef(key.FileName, v), at, shown.BoundsMin, shown.BoundsMax));
+            }
+            if (numbers.Count == 0)
+                continue;
+            foreach (var polygon in shown.Polygons)
+            {
+                if (polygon.FirstIndex + polygon.IndexCount > shown.Indices.Count)
+                    continue;
+                var moved = new int[polygon.IndexCount];
+                bool any = false;
+                for (int k = 0; k < polygon.IndexCount; k++)
+                {
+                    moved[k] = numbers.TryGetValue(shown.Indices[polygon.FirstIndex + k], out int n) ? n : -1;
+                    any |= moved[k] >= 0;
+                }
+                if (any)
+                    outlines.Add(new MovedOutline(shown.PolygonVertices(polygon).ToArray(), moved));
+            }
+        }
+        return (vertices, outlines);
+    }
+
+    private static (int, int, int) Cell(Vector3 p) =>
+        ((int)MathF.Floor(p.X / SameVertex), (int)MathF.Floor(p.Y / SameVertex), (int)MathF.Floor(p.Z / SameVertex));
+
+    private static bool Near(Dictionary<(int, int, int), List<Vector3>> grid, Vector3 at)
+    {
+        var (x, y, z) = Cell(at);
+        for (int dx = -1; dx <= 1; dx++)
+        for (int dy = -1; dy <= 1; dy++)
+        for (int dz = -1; dz <= 1; dz++)
+        {
+            if (grid.TryGetValue((x + dx, y + dy, z + dz), out var list)
+                && list.Any(p => Vector3.DistanceSquared(p, at) < SameVertex * SameVertex))
+                return true;
+        }
+        return false;
+    }
+
+    // Whether a vertex on the side of its tile has the tile next to it loaded (else moving it would open a gap there).
+    public bool NeighbourMissing(ShownVertex vertex)
+    {
+        if (_catalog is null)
+            return false;
+        var p = vertex.Position;
+        foreach (var (onSide, outward) in new[]
+        {
+            (MathF.Abs(p.X - vertex.TileMin.X) < NavMeshGeometry.BorderTolerance, new Vector2(-1, 0)),
+            (MathF.Abs(p.X - vertex.TileMax.X) < NavMeshGeometry.BorderTolerance, new Vector2(1, 0)),
+            (MathF.Abs(p.Y - vertex.TileMin.Y) < NavMeshGeometry.BorderTolerance, new Vector2(0, -1)),
+            (MathF.Abs(p.Y - vertex.TileMax.Y) < NavMeshGeometry.BorderTolerance, new Vector2(0, 1)),
+        })
+        {
+            if (!onSide)
+                continue;
+            var key = NavMeshCatalog.TileAt(new Vector2(p.X, p.Y) + outward);
+            if (_catalog.Contains(key) && !(_tiles.TryGetValue(key, out var tile) && tile.Shown is not null))
+                return true;
+        }
+        return false;
+    }
+
     private object? _selectionShown;
     private (int Selection, int Shown) _selectionVersion = (-1, -1);
     private ColorMesh? _selectionSurface, _selectionEdges;

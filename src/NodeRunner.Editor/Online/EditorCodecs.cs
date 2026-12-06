@@ -432,6 +432,35 @@ internal sealed class NavMeshFlagsCodec : EditCodec<NavMeshFlagsEdit>
     }
 }
 
+internal sealed class NavMeshMoveCodec : EditCodec<NavMeshMoveEdit>
+{
+    public override string Tag => "navmesh-move";
+
+    protected override void Write(NavMeshMoveEdit edit, EditWriter w) =>
+        w.WriteList(edit.After, a =>
+        {
+            w.Write(a.Vertex.Tile);
+            w.Write(a.Vertex.Vertex);
+            w.Write(a.Position.HasValue);
+            w.Write(a.Position ?? default);
+        });
+
+    public override IEdit Apply(EditReader r, string description)
+    {
+        var after = r.ReadList(() =>
+        {
+            var vertex = new NodeRunner.Data.NavMeshes.NavMeshVertexRef(r.ReadString(), r.ReadInt());
+            bool has = r.ReadBool();
+            var position = r.ReadVector3();
+            return (vertex, has ? position : (System.Numerics.Vector3?)null);
+        });
+        var edits = r.Context.NavMeshes ?? throw new InvalidOperationException("No navmesh edits here.");
+        var edit = new NavMeshMoveEdit(edits, description, after);
+        edit.Redo();
+        return edit;
+    }
+}
+
 internal sealed class CollisionAddCodec : EditCodec<CollisionAddEdit>
 {
     public override string Tag => "collision-add";

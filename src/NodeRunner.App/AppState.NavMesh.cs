@@ -43,6 +43,14 @@ internal sealed partial class AppState
         Apply(NavMeshFlagsEdit.Switch(NavMeshEdits, polygons, option, on, name));
     }
 
+    // Navmesh vertices brought to new places (world positions), as one undo step.
+    public void MoveNavVertices(IReadOnlyList<(NavMeshVertexRef Vertex, System.Numerics.Vector3 Position)> moves, string description)
+    {
+        if (moves.Count == 0)
+            return;
+        Apply(new NavMeshMoveEdit(NavMeshEdits, description, moves.Select(m => (m.Vertex, (System.Numerics.Vector3?)m.Position)).ToList()));
+    }
+
     // Navmesh changes not written to the project yet.
     public bool NavMeshPending => NavMeshEdits.Revision != _savedNavMeshRevision;
 

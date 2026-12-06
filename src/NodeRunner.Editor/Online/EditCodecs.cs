@@ -80,6 +80,7 @@ public sealed class EditCodecs
         .Add(new CollisionMoveCodec())
         .Add(new CollisionOpeningCodec())
         .Add(new NavMeshFlagsCodec())
+        .Add(new NavMeshMoveCodec())
         .Add(new PathNodeMoveCodec())
         .Add(new PathNodeValuesCodec())
         .Add(new PathNodeDeleteCodec())

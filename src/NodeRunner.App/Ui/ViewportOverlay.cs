@@ -424,7 +424,8 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
         ImGui.SameLine();
         ToolButton("##tool_navmesh", Icons.PersonStanding, TransformTool.NavMesh,
             L("Navmesh (6) : clic sur un polygone du navmesh (là où marchent les PNJ), Ctrl+clic pour en ajouter ou en retirer,\n")
-            + L("glisser = tous les polygones visibles dans le rectangle\noptions (trottoir, route, eau...) : panneau Propriétés"));
+            + L("glisser = tous les polygones visibles dans le rectangle\noptions (trottoir, route, eau...) : panneau Propriétés")
+            + L("\nflèches : déplacer les polygones choisis, clic sur un coin : le déplacer seul"));
 
         OverlayStyle.Divider();
         bool followGround = state.Settings.FollowGround;

@@ -1,9 +1,13 @@
+using System.Numerics;
 using System.Text.Json;
 
 namespace NodeRunner.Data.NavMeshes;
 
 // A polygon of a navmesh tile, by the tile's file name (navmesh[X][Y].ynv) and its number in the file.
 public readonly record struct NavMeshPolygonRef(string Tile, int Polygon);
+
+// A vertex of a navmesh tile, by its number in the file.
+public readonly record struct NavMeshVertexRef(string Tile, int Vertex);
 
 // The option words of a polygon, as stored.
 public readonly record struct NavMeshPolygonFlags(ushort Flags0, uint Flags1, uint Flags2)
@@ -58,22 +62,40 @@ public static class NavMeshOptions
     };
 }
 
-// The navmesh changes of a project, by tile: the options given to polygons. Saved next to the project (navmesh.json);
+// The navmesh changes of a project, by tile: the options given to polygons and the vertices moved. Saved next to the project (navmesh.json);
 // each changed tile is written again from its first version with these values.
 public sealed class NavMeshEdits
 {
     public const string FileName = "navmesh.json";
-    private const int Format = 1;
+    private const int Format = 2;
 
     private readonly Dictionary<string, Dictionary<int, NavMeshPolygonFlags>> _tiles = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Dictionary<int, Vector3>> _moves = new(StringComparer.OrdinalIgnoreCase);
 
     public int Revision { get; private set; }
 
-    public IReadOnlyCollection<string> Tiles => _tiles.Keys;
+    public IReadOnlyCollection<string> Tiles => _tiles.Keys.Union(_moves.Keys, StringComparer.OrdinalIgnoreCase).ToList();
 
-    public bool IsEmpty => _tiles.Count == 0;
+    public bool IsEmpty => _tiles.Count == 0 && _moves.Count == 0;
 
-    public bool Changes(string tile) => _tiles.ContainsKey(tile);
+    public bool Changes(string tile) => _tiles.ContainsKey(tile) || _moves.ContainsKey(tile);
+
+    public Vector3? PositionOf(NavMeshVertexRef vertex) =>
+        _moves.TryGetValue(vertex.Tile, out var vertices) && vertices.TryGetValue(vertex.Vertex, out var at) ? at : null;
+
+    // Null: the vertex goes back to its place in the tile.
+    public void SetPosition(NavMeshVertexRef vertex, Vector3? position)
+    {
+        if (position is { } value)
+        {
+            if (!_moves.TryGetValue(vertex.Tile, out var vertices))
+                _moves[vertex.Tile] = vertices = [];
+            vertices[vertex.Vertex] = value;
+        }
+        else if (_moves.TryGetValue(vertex.Tile, out var vertices) && vertices.Remove(vertex.Vertex) && vertices.Count == 0)
+            _moves.Remove(vertex.Tile);
+        Revision++;
+    }
 
     public NavMeshPolygonFlags? FlagsOf(NavMeshPolygonRef polygon) =>
         _tiles.TryGetValue(polygon.Tile, out var polygons) && polygons.TryGetValue(polygon.Polygon, out var flags) ? flags : null;
@@ -95,6 +117,8 @@ public sealed class NavMeshEdits
     // The tile with these changes (polygons beyond its list are left out: the tile changed under the project).
     public NavMeshFile Apply(string tile, NavMeshFile file)
     {
+        if (_moves.TryGetValue(tile, out var moves))
+            file = NavMeshGeometry.MoveVertices(file, moves);
         if (!_tiles.TryGetValue(tile, out var polygons))
             return file;
         var list = file.Polygons.ToList();
@@ -109,7 +133,9 @@ public sealed class NavMeshEdits
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     public string ToJson() => JsonSerializer.Serialize(new SavedEdits(Format, _tiles.ToDictionary(
-        t => t.Key, t => t.Value.OrderBy(p => p.Key).Select(p => new SavedPolygon(p.Key, p.Value.Flags0, p.Value.Flags1, p.Value.Flags2)).ToList())),
+        t => t.Key, t => t.Value.OrderBy(p => p.Key).Select(p => new SavedPolygon(p.Key, p.Value.Flags0, p.Value.Flags1, p.Value.Flags2)).ToList()),
+        _moves.Count == 0 ? null : _moves.ToDictionary(t => t.Key,
+            t => t.Value.OrderBy(v => v.Key).Select(v => new SavedVertex(v.Key, v.Value.X, v.Value.Y, v.Value.Z)).ToList())),
         JsonOptions);
 
     public static NavMeshEdits FromJson(string json)
@@ -123,10 +149,18 @@ public sealed class NavMeshEdits
             if (polygons is { Count: > 0 })
                 edits._tiles[tile] = polygons.ToDictionary(p => p.Polygon, p => new NavMeshPolygonFlags(p.Flags0, p.Flags1, p.Flags2));
         }
+        foreach (var (tile, vertices) in saved.Vertices ?? [])
+        {
+            if (vertices is { Count: > 0 })
+                edits._moves[tile] = vertices.ToDictionary(v => v.Vertex, v => new Vector3(v.X, v.Y, v.Z));
+        }
         return edits;
     }
 
-    private sealed record SavedEdits(int Format, Dictionary<string, List<SavedPolygon>>? Tiles);
+    private sealed record SavedEdits(int Format, Dictionary<string, List<SavedPolygon>>? Tiles,
+        Dictionary<string, List<SavedVertex>>? Vertices = null);
+
+    private sealed record SavedVertex(int Vertex, float X, float Y, float Z);
 
     private sealed record SavedPolygon(int Polygon, ushort Flags0, uint Flags1, uint Flags2);
 }

@@ -109,6 +109,7 @@ internal sealed class MainUi
         _presence = new PresenceOverlay(state);
         _roomGizmo = new RoomGizmo(state);
         _collisionGizmo = new CollisionGizmo(state, collisionLayer);
+        _navMeshGizmo = new NavMeshGizmo(state, navMeshLayer);
         _deleteWindow = new DeleteWindow(state);
         _interiorWindow = new InteriorWindow(state);
         _imagePropWindow = new ImagePropWindow(state);
@@ -326,6 +327,7 @@ internal sealed class MainUi
     private readonly PresenceOverlay _presence;
     private readonly RoomGizmo _roomGizmo;
     private readonly CollisionGizmo _collisionGizmo;
+    private readonly NavMeshGizmo _navMeshGizmo;
     private readonly DeleteWindow _deleteWindow;
     private readonly SettingsWindow _settingsWindow;
     private readonly InteriorWindow _interiorWindow;
@@ -586,9 +588,9 @@ internal sealed class MainUi
         _pieMenu.Open(mouse, slices, () => keys.Held(KeyAction.PieMenu));
     }
 
-    public bool IsGizmoHovered => _gizmo.IsHovered || _roomGizmo.IsHovered || _collisionGizmo.IsHovered;
+    public bool IsGizmoHovered => _gizmo.IsHovered || _roomGizmo.IsHovered || _collisionGizmo.IsHovered || _navMeshGizmo.IsHovered;
 
-    public bool IsGizmoDragging => _gizmo.IsDragging || _roomGizmo.IsDragging || _collisionGizmo.IsDragging;
+    public bool IsGizmoDragging => _gizmo.IsDragging || _roomGizmo.IsDragging || _collisionGizmo.IsDragging || _navMeshGizmo.IsDragging;
 
     public void Draw()
     {
@@ -637,6 +639,7 @@ internal sealed class MainUi
             _roomHover.Update(blocked: _searchPalette.IsOpen || IsGizmoHovered || IsGizmoDragging);
             _roomGizmo.Update(blocked: _searchPalette.IsOpen);
             _collisionGizmo.Update(blocked: _searchPalette.IsOpen);
+            _navMeshGizmo.Update(blocked: _searchPalette.IsOpen);
             _viewportOverlay.Draw();
         }
         _noticeToast.Draw();

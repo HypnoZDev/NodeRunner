@@ -211,6 +211,9 @@ internal sealed class StatusBar(AppState state, Action openErrors)
         string delete = K(Input.KeyAction.Delete);
         if (state.Tool == TransformTool.NavMesh)
         {
+            if (state.SelectedNavPolygons.Count > 0)
+                return [(L("Flèches / point du milieu"), L("déplacer")), (L("Clic sur un coin"), L("le déplacer seul")),
+                        (L("Ctrl"), L("par crans")), (L("Échap"), L("annuler / désélectionner"))];
             return [(L("Clic"), L("choisir un polygone")), (L("Ctrl+clic"), L("ajouter / retirer")), (L("Glisser"), L("rectangle")),
                     (K(Input.KeyAction.ToolSelect), L("revenir à la sélection"))];
         }

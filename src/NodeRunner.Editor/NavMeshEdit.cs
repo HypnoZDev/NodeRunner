@@ -56,3 +56,36 @@ public sealed class NavMeshFlagsEdit : IEdit
             _edits.SetFlags(p, flags);
     }
 }
+
+// Navmesh vertices moved (with the same vertices of the tiles next to them), undone as one step.
+public sealed class NavMeshMoveEdit : IEdit
+{
+    private readonly NavMeshEdits _edits;
+    private readonly List<(NavMeshVertexRef Vertex, System.Numerics.Vector3? Position)> _before = [];
+
+    public NavMeshMoveEdit(NavMeshEdits edits, string description,
+        IReadOnlyList<(NavMeshVertexRef Vertex, System.Numerics.Vector3? Position)> after)
+    {
+        _edits = edits;
+        Description = description;
+        After = after;
+        foreach (var (v, _) in after)
+            _before.Add((v, edits.PositionOf(v)));
+    }
+
+    public string Description { get; }
+    public MapEntity? Subject => null;
+    public IReadOnlyList<(NavMeshVertexRef Vertex, System.Numerics.Vector3? Position)> After { get; }
+
+    public void Redo()
+    {
+        foreach (var (v, position) in After)
+            _edits.SetPosition(v, position);
+    }
+
+    public void Undo()
+    {
+        foreach (var (v, position) in _before)
+            _edits.SetPosition(v, position);
+    }
+}

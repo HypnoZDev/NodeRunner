@@ -56,6 +56,9 @@ internal sealed class NavMeshProperties(AppState state, NavMeshLayer layer)
                 Widgets.Hint(L("Certains polygones sont dans des tuiles qui ne sont plus chargées (trop loin) : approche la caméra."), wrap: true);
         }
 
+        Widgets.Hint(L("Déplacer : flèches ou point du milieu dans la vue 3D (Ctrl : par crans). Clic sur un coin : le déplacer seul. ")
+            + L("Les polygones qui partagent un coin suivent, même dans la tuile voisine ; un coin au bord d'une tuile glisse seulement le long du bord."), wrap: true);
+
         if (Widgets.Section(L("Options du polygone"), "navmesh_flags"))
             DrawOptions(flags);
 
