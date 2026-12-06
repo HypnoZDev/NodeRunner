@@ -114,6 +114,7 @@ internal sealed class CollisionProperties(AppState state, CollisionLayer layer)
     // Drawing new surfaces with clicks in the 3D view (CollisionDrawTool).
     private void DrawAdding()
     {
+        DrawTarget();
         var drawing = state.CollisionDraw;
         if (drawing is null)
         {
@@ -140,6 +141,82 @@ internal sealed class CollisionProperties(AppState state, CollisionLayer layer)
                 : L($"Triangle : coin {drawing.Corners.Count + 1} sur 3. Échap : effacer les coins posés, puis arrêter."), wrap: true);
         if (Widgets.Button(L("Arrêter de dessiner")))
             state.CollisionDraw = null;
+    }
+
+    private string _newName = "";
+
+    // Which file the new surfaces go into: the one of the surface clicked, or a file made by NodeRunner.
+    private void DrawTarget()
+    {
+        if (CollisionDrawTool.Target is not null && CollisionDrawTool.TargetProject != state.Project)
+            CollisionDrawTool.Target = null;
+        string Label(string? path) => path is null ? L("Celui de la surface cliquée")
+            : state.CollisionEdits.IsCreated(path) ? Path.GetFileName(path) : L($"{Path.GetFileName(path)} (nouveau)");
+        if (!Widgets.BeginProperties("##collision_target"))
+            return;
+        Widgets.Property(L("Fichier"));
+        if (ImGui.BeginCombo("##target", Label(CollisionDrawTool.Target)))
+        {
+            if (ImGui.Selectable(Label(null), CollisionDrawTool.Target is null))
+                CollisionDrawTool.Target = null;
+            foreach (string path in state.CollisionEdits.CreatedFiles.Order(StringComparer.OrdinalIgnoreCase))
+            {
+                if (ImGui.Selectable(Label(path), string.Equals(path, CollisionDrawTool.Target, StringComparison.OrdinalIgnoreCase)))
+                    (CollisionDrawTool.Target, CollisionDrawTool.TargetProject) = (path, state.Project);
+            }
+            ImGui.EndCombo();
+        }
+        Widgets.EndProperties();
+
+        if (state.Project is null)
+        {
+            Widgets.Hint(L("Ouvre un projet pour créer un nouveau fichier de collision."), wrap: true);
+            return;
+        }
+        if (_newName.Length == 0)
+            _newName = FreeName();
+        ImGui.SetNextItemWidth(-ImGui.CalcTextSize(L("Nouveau fichier")).X - ImGui.GetStyle().FramePadding.X * 2 - ImGui.GetStyle().ItemSpacing.X - 4);
+        ImGui.InputText("##new_name", ref _newName, 60);
+        ImGui.SameLine();
+        string name = _newName.Trim().ToLowerInvariant();
+        string? problem = NameProblem(name);
+        ImGui.BeginDisabled(problem is not null);
+        if (Widgets.Button(L("Nouveau fichier"), L("Les surfaces ajoutées iront dans ce nouveau fichier .ybn du projet. Il est créé avec la 1re, et écrit au prochain Ctrl+S.")))
+        {
+            (CollisionDrawTool.Target, CollisionDrawTool.TargetProject) = ($@"{Data.FileSystem.GameContent.LooseFilesRoot}\{name}.ybn", state.Project);
+            _newName = "";
+        }
+        ImGui.EndDisabled();
+        if (problem is not null && name.Length > 0)
+            Widgets.Hint(problem, wrap: true);
+    }
+
+    // Why this name cannot be a new collision file, or null.
+    private string? NameProblem(string name)
+    {
+        if (name.Length < 3 || name.Any(c => c is not (>= 'a' and <= 'z' or >= '0' and <= '9' or '_')))
+            return L("Nom : au moins 3 caractères, lettres sans accent, chiffres et _ seulement.");
+        uint hash = Data.Hashing.Joaat.Hash(name);
+        bool taken = state.World.Collisions is { } catalog
+            && (catalog.Files.Any(f => Data.Hashing.Joaat.Hash(f.Name) == hash) || catalog.FindInteriorFile(hash) is not null);
+        string path = $@"{Data.FileSystem.GameContent.LooseFilesRoot}\{name}.ybn";
+        if (taken || state.CollisionEdits.IsCreated(path) || string.Equals(path, CollisionDrawTool.Target, StringComparison.OrdinalIgnoreCase))
+            return L("Ce nom est déjà pris par un fichier de collision.");
+        return null;
+    }
+
+    // <project>_col_<n>, the first one free.
+    private string FreeName()
+    {
+        var letters = new string([.. (state.Project?.Name ?? "").ToLowerInvariant().Select(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' ? c : '_')]).Trim('_');
+        string stem = letters.Length >= 2 ? letters[..Math.Min(letters.Length, 40)] : "projet";
+        for (int n = 1; n < 1000; n++)
+        {
+            string name = $"{stem}_col_{n:00}";
+            if (NameProblem(name) is null)
+                return name;
+        }
+        return stem;
     }
 
     // Sizes of the next box, sphere or capsule (kept for the following ones).

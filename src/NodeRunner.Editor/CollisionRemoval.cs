@@ -67,7 +67,8 @@ public static class CollisionRemoval
                 files.UnionWith(catalog.FilesIn(item.Min - new Vector3(CollisionCut.Margin), item.Max + new Vector3(CollisionCut.Margin), kind));
         }
         var meshes = new Dictionary<CollisionFile, CollisionMesh>();
-        foreach (var file in files.Where(f => !f.IsInterior))
+        // A file made by NodeRunner holds only shapes added by hand: they stay where they were put.
+        foreach (var file in files.Where(f => !f.IsInterior && !edits.IsCreated(f.Path)))
         {
             try
             {

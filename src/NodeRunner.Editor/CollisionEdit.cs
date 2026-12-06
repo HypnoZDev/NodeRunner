@@ -121,21 +121,23 @@ public sealed class CollisionFlagsEdit : IEdit
     }
 }
 
-// Triangles added by hand to one collision file (file space).
+// Triangles and shapes added by hand to one collision file (file space). Creates: the first ones of a file made by
+// NodeRunner (undone, the file is gone).
 public sealed class CollisionAddEdit(CollisionEdits edits, string description, string path, IReadOnlyList<CollisionTriangle> triangles) : IEdit
 {
     public string Description { get; } = description;
     public MapEntity? Subject => null;
     public string Path { get; } = path;
     public IReadOnlyList<CollisionTriangle> Triangles { get; } = triangles;
+    public bool Creates { get; init; }
 
     // Numbers the triangles get (after Redo): to select them.
     public IEnumerable<CollisionPolygon> Polygons(int firstIndex) =>
         Enumerable.Range(firstIndex, Triangles.Count).Select(i => new CollisionPolygon(Path, CollisionFileEdit.AddedBase + i));
 
-    public void Redo() => edits.AddTriangles(Path, Triangles);
+    public void Redo() => edits.AddTriangles(Path, Triangles, Creates);
 
-    public void Undo() => edits.RemoveLastTriangles(Path, Triangles.Count);
+    public void Undo() => edits.RemoveLastTriangles(Path, Triangles.Count, Creates);
 }
 
 // Door-sized openings cut through collision files (one per file, in the file's space).

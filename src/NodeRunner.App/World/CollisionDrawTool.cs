@@ -19,6 +19,13 @@ internal sealed class CollisionDrawTool(bool quad, CollisionShape shape = Collis
     public static float Length = 2f;       // Capsule, from end to end.
     public static bool Upright = true;     // Capsule standing, or lying towards the camera.
 
+    // File the new surfaces go into: null = the file of the surface clicked first; otherwise a file made by NodeRunner
+    // (world space), made with the first surface put into it.
+    public static string? Target;
+
+    // The project Target was chosen in (another project: back to null).
+    public static object? TargetProject;
+
     public bool Quad { get; } = quad && shape == CollisionShape.Triangle;
 
     public CollisionShape Shape { get; } = shape;
@@ -63,8 +70,8 @@ internal sealed class CollisionDrawTool(bool quad, CollisionShape shape = Collis
         {
             if (layer.RayHit(origin, direction) is not { } hit)
                 return false;
-            Path = hit.Path;
-            Placement = hit.Placement;
+            Path = Target ?? hit.Path;
+            Placement = Target is null ? hit.Placement : Matrix4x4.Identity;
             Material = hit.Material;
         }
         if (Next(layer, origin, direction) is not { } point)
@@ -85,7 +92,10 @@ internal sealed class CollisionDrawTool(bool quad, CollisionShape shape = Collis
             var solid = SolidAt(Corners[0], camera, Material);
             var points = solid.Points.Select(p => Vector3.Transform(p, toFile));
             Corners.Clear();
-            return new CollisionAddEdit(edits, description, Path!, [solid with { Corners = [.. points.SelectMany(p => new[] { p.X, p.Y, p.Z })] }]);
+            return new CollisionAddEdit(edits, description, Path!, [solid with { Corners = [.. points.SelectMany(p => new[] { p.X, p.Y, p.Z })] }])
+            {
+                Creates = Target is not null && !edits.IsCreated(Path!),
+            };
         }
         var c = Corners;
         List<(Vector3, Vector3, Vector3)> faces = Quad ? [(c[0], c[1], c[2]), (c[0], c[2], c[3])] : [(c[0], c[1], c[2])];
@@ -100,7 +110,7 @@ internal sealed class CollisionDrawTool(bool quad, CollisionShape shape = Collis
                 (b, d) = (d, b);
             triangles.Add(CollisionTriangle.Of(Vector3.Transform(a, toFile), Vector3.Transform(b, toFile), Vector3.Transform(d, toFile), Material, 0));
         }
-        var edit = new CollisionAddEdit(edits, description, Path!, triangles);
+        var edit = new CollisionAddEdit(edits, description, Path!, triangles) { Creates = Target is not null && !edits.IsCreated(Path!) };
         Corners.Clear();
         return edit;
     }

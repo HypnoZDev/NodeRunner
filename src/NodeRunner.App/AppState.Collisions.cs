@@ -138,7 +138,8 @@ internal sealed partial class AppState
         }
         Apply(edit);
         SelectCollision(edit.Polygons(first), CollisionSelectMode.Replace);
-        NotifyUndoable(L($"Surface de collision ajoutée à {Path.GetFileName(path)}"));
+        NotifyUndoable(edit.Creates ? L($"Nouveau fichier de collision {Path.GetFileName(path)} : écrit dans le projet au prochain Ctrl+S")
+            : L($"Surface de collision ajoutée à {Path.GetFileName(path)}"));
     }
 
     // Switches one option (CollisionFlags) on or off for the selected polygons. flags: their options as shown and the

@@ -43,6 +43,11 @@ internal sealed class CollisionLayer : IDisposable
     private CollisionEdits? _edits;
     private int _editsRevision = -1;
     private List<CollisionFile> _interiors = [];
+
+    // Files made by NodeRunner (CollisionFileEdit.Created), with a box around their shapes: shown from their edits
+    // only, saved or not.
+    private List<CollisionFile> _created = [];
+    private const float CreatedMargin = 50f;
     private int _interiorFrames;
 
     public CollisionLayer()
@@ -104,6 +109,7 @@ internal sealed class CollisionLayer : IDisposable
         if (edits.Revision != _editsRevision)
         {
             _editsRevision = edits.Revision;
+            FindCreated(edits);
             ApplyEdits(renderer, edits);
         }
 
@@ -164,10 +170,47 @@ internal sealed class CollisionLayer : IDisposable
         _interiors = found;
     }
 
+    // Box of each created file: kept while its shapes stay inside it, so that adding one does not read it again.
+    private void FindCreated(CollisionEdits edits)
+    {
+        var found = new List<CollisionFile>();
+        if (_kind == CollisionKind.Standard)
+        {
+            foreach (string path in edits.CreatedFiles)
+            {
+                var builder = new CollisionMeshBuilder();
+                foreach (var shape in edits.For(path)?.AddedNow() ?? [])
+                    shape.AddTo(builder);
+                if (builder.Build() is not { } mesh)
+                    continue;
+                var old = _created.FirstOrDefault(f => string.Equals(f.Path, path, StringComparison.OrdinalIgnoreCase));
+                if (old is not null && Vector3.Min(old.BoundsMin, mesh.BoundsMin) == old.BoundsMin && Vector3.Max(old.BoundsMax, mesh.BoundsMax) == old.BoundsMax)
+                    found.Add(old);
+                else
+                    found.Add(new CollisionFile(path, Path.GetFileNameWithoutExtension(path), mesh.BoundsMin - new Vector3(CreatedMargin),
+                        mesh.BoundsMax + new Vector3(CreatedMargin), CollisionKind.Standard));
+            }
+        }
+        var kept = found.ToHashSet();
+        foreach (var file in _loaded.Keys.Where(f => IsCreatedPath(f.Path) || _created.Contains(f)).Where(f => !kept.Contains(f)).ToList())
+        {
+            _loaded[file].Dispose();
+            _loaded.Remove(file);
+            _selectionShown = null;
+            _shownVersion++;
+        }
+        _pending.RemoveWhere(f => (IsCreatedPath(f.Path) || _created.Contains(f)) && !kept.Contains(f));
+        _created = found;
+    }
+
+    private bool IsCreatedPath(string path) => _edits?.IsCreated(path) == true;
+
     private void RequestFiles(Vector2 position, float radius)
     {
         var interiors = _interiors.Where(f => DistanceTo(f, position) <= radius).OrderBy(f => DistanceTo(f, position));
-        foreach (var file in _catalog!.FilesAround(position, radius, _kind).Concat(interiors))
+        var created = _created.Where(f => DistanceTo(f, position) <= radius);
+        // A created file already written in the project is in the catalog too, with an older box: its own box is used.
+        foreach (var file in _catalog!.FilesAround(position, radius, _kind).Where(f => !IsCreatedPath(f.Path)).Concat(interiors).Concat(created))
         {
             if (_pending.Count >= MaxPendingReads)
                 break;
@@ -270,7 +313,8 @@ internal sealed class CollisionLayer : IDisposable
                     // Moved polygons: read from the moved file (exactly what will be written). Changes are in the file's
                     // space: applied before an interior's file is placed.
                     IReadOnlyList<CollisionMove> moves = edit?.Moves ?? [];
-                    var mesh = moves.Count > 0 ? catalog.ReadMoved(file.Path, moves) : catalog.Read(file);
+                    var mesh = edit?.Created == true ? EmptyMesh
+                        : moves.Count > 0 ? catalog.ReadMoved(file.Path, moves) : catalog.Read(file);
                     var shown = mesh is null ? null : Placed(file, edit?.Apply(mesh, withMoves: false) ?? mesh);
                     _results.Enqueue((file, generation, mesh, shown, edit is not null, moves, shown is null ? null : BuildBatches(shown, catalog.Materials), null));
                 }
@@ -287,6 +331,9 @@ internal sealed class CollisionLayer : IDisposable
             // Application closing.
         }
     }
+
+    // A created file's own content: nothing but its added shapes.
+    private static readonly CollisionMesh EmptyMesh = new() { BoundsMin = Vector3.Zero, BoundsMax = Vector3.Zero, Vertices = [], Indices = [], Materials = [] };
 
     private static CollisionMesh Placed(CollisionFile file, CollisionMesh mesh) => file.IsInterior ? Placed(mesh, file.Transform) : mesh;
 
@@ -690,6 +737,8 @@ internal sealed class CollisionLayer : IDisposable
         _loaded.Clear();
         _pending.Clear();
         _interiors = [];
+        _created = [];
+        _editsRevision = -1;
         _interiorFrames = 0;
         Errors.Clear();
         _selectionShown = null;

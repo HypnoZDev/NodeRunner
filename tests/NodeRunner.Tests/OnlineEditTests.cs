@@ -247,6 +247,10 @@ public class OnlineEditTests
             [CollisionTriangle.Capsule(new(1, 2, 3), new(1, 2, 6), 0.4f, 9, 0), CollisionTriangle.Box(new(5, 5, 5), Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, 3, 0)]);
         shapesEdit.Redo();
         Share(shapesEdit);
+        var createEdit = new CollisionAddEdit(a.Collisions, "ajouter une boîte de collision", @"noderunner_project.rpf	est_col_01.ybn",
+            [CollisionTriangle.Box(new(9, 9, 1), Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, 3, 0)]) { Creates = true };
+        createEdit.Redo();
+        Share(createEdit);
         var collisionMove = new CollisionMoveEdit(a.Collisions, "déplacer des surfaces de collision",
             [("y.ybn", CollisionMove.Of([1, 2], Matrix4x4.CreateRotationZ(0.5f) * Matrix4x4.CreateTranslation(1, 2, 3)))]);
         collisionMove.Redo();

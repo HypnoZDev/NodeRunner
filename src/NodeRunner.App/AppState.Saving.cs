@@ -348,7 +348,7 @@ internal sealed partial class AppState
                 var before = Data.Collisions.CollisionEdits.FromJson(File.ReadAllText(file));
                 var projectFiles = World.ProjectFiles;
                 PlanCollisionRemovals(before.Files.Keys, p => CollisionEdits.For(p) is not null,
-                    p => projectFiles?.StreamFileOf(p), own => projectFiles!.OriginalOf(own), stream, batch);
+                    p => projectFiles?.StreamFileOf(p), own => projectFiles!.OriginalOf(own), stream, batch, before.IsCreated);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
@@ -417,12 +417,17 @@ internal sealed partial class AppState
 
     // The .ybn files saved before whose changes were all undone: a file of the imported mapping gets its first version
     // back (ownOf: its file in the project, originalOf: where that first version is kept); a game's file is no longer
-    // needed in the stream folder.
+    // needed in the stream folder; a file made by NodeRunner (wasCreated) goes.
     internal static void PlanCollisionRemovals(IEnumerable<string> savedBefore, Func<string, bool> stillEdited,
-        Func<string, string?> ownOf, Func<string, string> originalOf, string stream, FileBatch batch)
+        Func<string, string?> ownOf, Func<string, string> originalOf, string stream, FileBatch batch, Func<string, bool>? wasCreated = null)
     {
         foreach (var path in savedBefore.Where(p => !stillEdited(p)))
         {
+            if (wasCreated?.Invoke(path) == true)
+            {
+                batch.Delete(ownOf(path) ?? Path.Combine(stream, Path.GetFileName(path)));
+                continue;
+            }
             if (ownOf(path) is { } own)
             {
                 string original = originalOf(own);

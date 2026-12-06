@@ -170,6 +170,9 @@ public sealed class CollisionFileEdit
 
     public const int AddedBase = 1 << 30;
 
+    // A file made by NodeRunner (not in the game): only its added polygons, written again from nothing at every save.
+    public bool Created { get; set; }
+
     // The added polygons as they are now, without those removed. A corner moved alone takes along the corners of the
     // other added polygons at the same place.
     public IEnumerable<PlacedTriangle> AddedNow()
@@ -225,7 +228,7 @@ public sealed class CollisionFileEdit
     [JsonIgnore]
     public bool IsEmpty => Removed.Count == 0 && Materials.Count == 0 && Flags.Count == 0 && Moves.Count == 0 && Openings.Count == 0 && Added.Count == 0;
 
-    public CollisionFileEdit Copy() => new() { Removed = [.. Removed], Materials = new(Materials), Flags = new(Flags), Moves = [.. Moves], Openings = [.. Openings], Added = [.. Added] };
+    public CollisionFileEdit Copy() => new() { Removed = [.. Removed], Materials = new(Materials), Flags = new(Flags), Moves = [.. Moves], Openings = [.. Openings], Added = [.. Added], Created = Created };
 
     // The mesh as the game will see it: polygons moved, removed ones left out, new materials applied, openings cut (the
     // pieces left around them have no polygon number). withMoves false: the mesh is already moved (read from the moved
@@ -247,7 +250,8 @@ public sealed class CollisionFileEdit
         var materials = mesh.Materials.ToList();
         var flags = Enumerable.Range(0, mesh.TriangleCount).Select(mesh.FlagsOf).ToList();
         var polygons = mesh.Polygons.Count == mesh.TriangleCount ? mesh.Polygons.ToList() : Enumerable.Repeat(-1, mesh.TriangleCount).ToList();
-        var (min, max) = (mesh.BoundsMin, mesh.BoundsMax);
+        // A file with nothing else (made by NodeRunner): its box is the one of its shapes.
+        var (min, max) = mesh.TriangleCount > 0 ? (mesh.BoundsMin, mesh.BoundsMax) : (new Vector3(float.MaxValue), new Vector3(float.MinValue));
         var builder = new CollisionMeshBuilder();
         foreach (var t in added)
             t.AddTo(builder);
@@ -415,19 +419,31 @@ public sealed class CollisionEdits
         Changed(path);
     }
 
-    public void AddTriangles(string path, IEnumerable<CollisionTriangle> triangles)
+    // create: the file is made by NodeRunner (CollisionFileEdit.Created).
+    public void AddTriangles(string path, IEnumerable<CollisionTriangle> triangles, bool create = false)
     {
-        Get(path).Added.AddRange(triangles);
+        var edit = Get(path);
+        edit.Added.AddRange(triangles);
+        edit.Created |= create;
         Changed(path);
     }
 
-    // The last count triangles added to the file are taken back.
-    public void RemoveLastTriangles(string path, int count)
+    // The last count triangles added to the file are taken back; uncreate: those that made the file.
+    public void RemoveLastTriangles(string path, int count, bool uncreate = false)
     {
         if (_files.TryGetValue(path, out var edit))
+        {
             edit.Added.RemoveRange(Math.Max(0, edit.Added.Count - count), Math.Min(count, edit.Added.Count));
+            if (uncreate)
+                edit.Created = false;
+        }
         Changed(path);
     }
+
+    public bool IsCreated(string path) => _files.TryGetValue(path, out var edit) && edit.Created;
+
+    // The files made by NodeRunner.
+    public IEnumerable<string> CreatedFiles => _files.Where(f => f.Value.Created).Select(f => f.Key);
 
     public int AddedCount(string path) => _files.TryGetValue(path, out var edit) ? edit.Added.Count : 0;
 

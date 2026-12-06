@@ -136,6 +136,43 @@ public class YbnReaderTests
         Assert.True(ReadVector(data, Geometry + 0x30).X <= -2.5f + 0.01f);
     }
 
+    [Fact]
+    public void NewFile_HoldsTheShapesWithTheirMaterialsAndOptions()
+    {
+        var edit = new NodeRunner.Data.Collisions.CollisionFileEdit
+        {
+            Created = true,
+            Added =
+            [
+                NodeRunner.Data.Collisions.CollisionTriangle.Of(new(200, 300, 30), new(204, 300, 30), new(200, 305, 31), 12, 0),
+                NodeRunner.Data.Collisions.CollisionTriangle.Box(new Vector3(210, 300, 31), new Vector3(1, 0, 0), new Vector3(0, 2, 0), new Vector3(0, 0, 1), 40,
+                    NodeRunner.Data.Collisions.CollisionFlags.NotClimbable),
+                NodeRunner.Data.Collisions.CollisionTriangle.Sphere(new Vector3(195, 298, 30.5f), 0.5f, 41, 0),
+                NodeRunner.Data.Collisions.CollisionTriangle.Capsule(new Vector3(202, 310, 30.3f), new Vector3(202, 310, 34), 0.3f, 42, 0),
+            ],
+        };
+        var bytes = NewCollisionFile.Build(edit.AddedNow().ToList())!;
+        var (_, content) = NodeRunner.Data.Native.Resources.ResourceFile.Read(bytes);
+        var mesh = YbnReader.Read(content)!;
+        var expected = edit.Apply(new NodeRunner.Data.Collisions.CollisionMesh
+        {
+            BoundsMin = Vector3.Zero, BoundsMax = Vector3.Zero, Vertices = [], Indices = [], Materials = [],
+        });
+
+        Assert.Equal(expected.TriangleCount, mesh.TriangleCount);
+        foreach (byte material in new byte[] { 12, 40, 41, 42 })
+        {
+            var (min, max) = Extent(mesh, material);
+            var (expectedMin, expectedMax) = Extent(expected, material);
+            Assert.True(Vector3.Distance(min, expectedMin) < 0.01f && Vector3.Distance(max, expectedMax) < 0.01f, $"{material}: {min} {max} / {expectedMin} {expectedMax}");
+        }
+        int box = Enumerable.Range(0, mesh.TriangleCount).First(t => mesh.Materials[t] == 40);
+        Assert.Equal(NodeRunner.Data.Collisions.CollisionFlags.NotClimbable, mesh.FlagsOf(box));
+        // Its box is the one of its shapes only (not stretched to the origin).
+        Assert.True(expected.BoundsMin.X > 190f && expected.BoundsMin.Z > 29f);
+        Assert.Null(NewCollisionFile.Build([]));
+    }
+
     private static (Vector3 Min, Vector3 Max) Extent(NodeRunner.Data.Collisions.CollisionMesh mesh, byte material)
     {
         var min = new Vector3(float.MaxValue);

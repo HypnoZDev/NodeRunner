@@ -59,6 +59,11 @@ internal static class CollisionFileSaver
             string name = Path.GetFileName(path);
             try
             {
+                if (edits.IsCreated(path))
+                {
+                    PlanCreated(world, path, added, folder, batch, names);
+                    continue;
+                }
                 if (catalog.Edit(path, removed, materials, moves, openings, flags, added) is not { } bytes)
                 {
                     report.Errors.Add(L($"{name} : fichier du jeu introuvable"));
@@ -83,6 +88,24 @@ internal static class CollisionFileSaver
             }
         }
         return names;
+    }
+
+    // A file made by NodeRunner: written again from its shapes; none left, its last written copy goes.
+    private static void PlanCreated(WorldLoader world, string path, List<PlacedTriangle> added, string folder, FileBatch batch, List<string> names)
+    {
+        string name = Path.GetFileName(path);
+        string? own = world.ProjectFiles?.StreamFileOf(path) is { } file && IsInside(file, folder) ? file : null;
+        string target = own ?? Path.Combine(folder, name);
+        if (NewCollisionFile.Build(added) is not { } bytes)
+        {
+            if (File.Exists(target))
+                batch.Delete(target);
+            return;
+        }
+        var (_, content) = ResourceFile.Read(bytes);
+        _ = YbnReader.Read(content);
+        batch.Write(target, bytes);
+        names.Add(name);
     }
 
     private static bool IsInside(string file, string folder) =>

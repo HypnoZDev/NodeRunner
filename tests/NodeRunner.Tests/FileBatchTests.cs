@@ -94,6 +94,19 @@ public class FileBatchTests : IDisposable
     }
 
     [Fact]
+    public void A_ybn_made_by_NodeRunner_goes_when_all_its_shapes_are_undone()
+    {
+        Write("stream/made.ybn", "made v1");
+        string made = Path.Combine(_stream, "made.ybn");
+        var batch = new FileBatch();
+        AppState.PlanCollisionRemovals([@"x64\made.ybn"], _ => false, _ => made, _ => Path.Combine(_root, "originaux", "made.ybn"), _stream, batch,
+            _ => true);
+        batch.Commit();
+
+        Assert.False(File.Exists(made));
+    }
+
+    [Fact]
     public void A_failed_restore_of_an_imported_ybn_keeps_its_first_version_aside()
     {
         Write("stream/own.ybn", "own edited");

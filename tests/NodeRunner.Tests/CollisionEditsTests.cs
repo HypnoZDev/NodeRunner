@@ -155,6 +155,24 @@ public sealed class CollisionEditsTests
     }
 
     [Fact]
+    public void A_created_file_is_saved_and_gone_when_its_first_shapes_are_undone()
+    {
+        var edits = new CollisionEdits();
+        edits.AddTriangles("new.ybn", [CollisionTriangle.Sphere(new(0, 0, 1), 1f, 4, 0)], create: true);
+        edits.AddTriangles("new.ybn", [CollisionTriangle.Sphere(new(3, 0, 1), 1f, 4, 0)]);
+
+        var back = CollisionEdits.FromJson(edits.ToJson());
+        Assert.True(back.IsCreated("new.ybn"));
+        Assert.Equal(["new.ybn"], back.CreatedFiles);
+
+        edits.RemoveLastTriangles("new.ybn", 1);
+        Assert.True(edits.IsCreated("new.ybn"));
+        edits.RemoveLastTriangles("new.ybn", 1, uncreate: true);
+        Assert.False(edits.IsCreated("new.ybn"));
+        Assert.Null(edits.For("new.ybn"));
+    }
+
+    [Fact]
     public void A_corner_of_an_added_triangle_moves_the_added_corners_at_the_same_place()
     {
         var edits = new CollisionEdits();

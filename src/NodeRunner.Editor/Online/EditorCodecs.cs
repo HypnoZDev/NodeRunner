@@ -409,6 +409,7 @@ internal sealed class CollisionAddCodec : EditCodec<CollisionAddEdit>
     protected override void Write(CollisionAddEdit edit, EditWriter w)
     {
         w.Write(edit.Path);
+        w.Write(edit.Creates);
         w.WriteList(edit.Triangles, t =>
         {
             w.WriteList(t.Corners, w.Write);
@@ -422,6 +423,7 @@ internal sealed class CollisionAddCodec : EditCodec<CollisionAddEdit>
     public override IEdit Apply(EditReader r, string description)
     {
         string path = r.ReadString();
+        bool creates = r.ReadBool();
         var triangles = r.ReadList(() =>
         {
             var corners = r.ReadList(r.ReadFloat);
@@ -435,7 +437,7 @@ internal sealed class CollisionAddCodec : EditCodec<CollisionAddEdit>
             return added;
         });
         var edits = r.Context.Collisions ?? throw new InvalidOperationException("No collision edits here.");
-        var edit = new CollisionAddEdit(edits, description, path, triangles);
+        var edit = new CollisionAddEdit(edits, description, path, triangles) { Creates = creates };
         edit.Redo();
         return edit;
     }
