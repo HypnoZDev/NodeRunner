@@ -189,6 +189,55 @@ public class RenderTests(SoftwareDevice gpu)
     }
 
     [Fact]
+    public void Fur_GrowsOutOfTheSkinOnlyWhenAsked()
+    {
+        using var renderer = new ModelRenderer(gpu.Device, gpu.Context);
+        using var target = new RenderTarget(gpu.Device, gpu.Context);
+        var cube = Cube().Meshes[0];
+        var skin = new ModelMesh
+        {
+            Positions = cube.Positions,
+            Normals = cube.Normals,
+            TexCoords = cube.TexCoords,
+            Colors = cube.Colors,
+            Indices = cube.Indices,
+            Fur = new FurLook(0.6f, 1, 8, 1f, 0.5f, 1f, 1f, "pattern"),
+            FurLengths = Enumerable.Repeat(1f, cube.Positions.Length).ToArray(),
+        };
+        var white = new TextureData
+        {
+            NameHash = 0, Name = "white", Width = 4, Height = 4, MipLevels = 1, Format = TextureFormat.R8G8B8A8,
+            Data = Enumerable.Repeat((byte)255, 64).ToArray(),
+        };
+        using var texture = GpuTexture.Create(gpu.Device, white);
+        using var model = renderer.Upload(new ModelData { NameHash = 1, BoundsMin = -Vector3.One, BoundsMax = Vector3.One, Meshes = [skin] },
+            [[texture, null, null, texture]]);
+        Assert.NotNull(model);
+        Assert.True(model.HasFur);
+
+        int Covered(float fur)
+        {
+            target.Begin(Size, Size, new Vector4(0f, 0f, 0f, 1f));
+            renderer.CameraPosition = CameraPosition;
+            renderer.FurScale = fur;
+            renderer.Begin(ModelPass.Solid);
+            renderer.Draw(model, Matrix4x4.Identity, ViewProjection(), Vector3.One);
+            renderer.FurScale = 0f;
+            var pixels = target.ReadPixels();
+            int count = 0;
+            for (int i = 0; i < pixels.Length; i += 4)
+                if (pixels[i] + pixels[i + 1] + pixels[i + 2] > 30)
+                    count++;
+            return count;
+        }
+
+        int bare = Covered(0f);
+        int furry = Covered(1f);
+        Assert.True(bare > 100, $"{bare} pixels: the skin is not drawn");
+        Assert.True(furry > bare * 1.2f, $"{bare} pixels bare, {furry} with fur: the fur does not stand out");
+    }
+
+    [Fact]
     public void PulledShape_IsNotHiddenByASurfaceJustInFront()
     {
         using var renderer = new ModelRenderer(gpu.Device, gpu.Context);

@@ -176,6 +176,7 @@ internal sealed partial class PedStudio(AppState state)
         ImGui.SameLine(0, 2);
         if (Widgets.IconButton(Icons.Rotate, "ped_spin", L("Rotation automatique (vitrine)"), active: Viewer.AutoRotate))
             Viewer.AutoRotate = !Viewer.AutoRotate;
+        FurSlider.Draw(Viewer, "ped_fur");
         ImGui.SameLine();
         if (Widgets.ToolbarButton(Icons.Layers, L("Fond"), L("Couleur du fond (vert : pour l'incrustation dans une vidéo)")))
             ImGui.OpenPopup("##ped_background");

@@ -70,6 +70,11 @@ internal sealed class ModelViewer : IDisposable
 
     public ViewerShading Shading { get; set; }
     public bool Edges { get; set; }
+
+    // How long the fur of an animal is drawn (1 = as in the game, 0 = bare skin).
+    public float FurScale { get; set; } = 1f;
+
+    public bool HasFur => _model.Model?.HasFur == true;
     public bool ShowBounds { get; set; }
     public bool ShowGround { get; set; } = true;
     public bool AutoRotate { get; set; }
@@ -280,6 +285,7 @@ internal sealed class ModelViewer : IDisposable
         renderer.HiddenMeshes = HiddenMeshes.Count > 0 && !ShowsLod ? HiddenMeshes : null;
         renderer.HighlightedMesh = HighlightedMesh;
         renderer.BonePose = BonePose;
+        renderer.FurScale = FurScale;
         try
         {
             renderer.Wireframe = Shading == ViewerShading.Wireframe;
@@ -319,6 +325,7 @@ internal sealed class ModelViewer : IDisposable
             renderer.HiddenMeshes = null;
             renderer.HighlightedMesh = -1;
             renderer.BonePose = null;
+            renderer.FurScale = 0f;
             renderer.Lighting = sceneLighting;
             renderer.Shadows = sceneShadows;
         }

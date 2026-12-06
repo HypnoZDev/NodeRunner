@@ -937,6 +937,7 @@ internal sealed unsafe partial class ViewerPanel(AppState state)
             state.SaveSettings();
         }
         Viewer.VehicleFinish = state.Settings.VehicleFinish;
+        FurSlider.Draw(Viewer, "viewer_fur");
         ImGui.SameLine(0, 2);
         if (Widgets.IconButton(Icons.Sun, "viewer_light", L("Lumière : réglages"), active: !Viewer.LightFollowsCamera))
             ImGui.OpenPopup("##viewer_light_popup");

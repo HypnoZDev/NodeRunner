@@ -80,6 +80,8 @@ public sealed class ModelMesh
             ClassicPrelit = ClassicPrelit,
             NightColors = PickOrNull(NightColors, vertices),
             GroundTint = PickOrNull(GroundTint, vertices),
+            Fur = Fur,
+            FurLengths = PickOrNull(FurLengths, vertices),
             DarkeningDecal = DarkeningDecal,
             Terrain = Terrain is { } t ? new TerrainBlend
             {
@@ -122,6 +124,12 @@ public sealed class ModelMesh
     // Grass drawn in batches (GTA V grass_batch shaders): how much of each vertex takes the colour of the ground under
     // the tuft (red of the second vertex colour, 0 to 1).
     public float[]? GroundTint { get; init; }
+
+    // Fur of animals (GTA V ped_fur): the mesh drawn again as see-through shells pushed out along the normals.
+    // FurLengths: how long the fur is at each vertex (0 = no fur there).
+    public FurLook? Fur { get; init; }
+
+    public float[]? FurLengths { get; init; }
 
     // Shadow or grime laid over a surface by the brightness of its texture: white darkens fully, black leaves the
     // surface as it is (GTA IV "gta_decal_dirt", e.g. shadows painted on interior floors). Drawn translucent.
@@ -205,7 +213,8 @@ public sealed class ModelMesh
         ? HasPalette ? [DiffuseTextureName, .. Terrain.TextureNames, PaletteTextureName] : [DiffuseTextureName, .. Terrain.TextureNames]
         : OcclusionTextureName is not null ? [DiffuseTextureName, TintTextureName, OcclusionTextureName]
         : TintTextureName is not null ? [DiffuseTextureName, TintTextureName]
-        : IsCharacter ? [DiffuseTextureName, NormalTextureName, SpecularTextureName]
+        : IsCharacter ? Fur is not null ? [DiffuseTextureName, NormalTextureName, SpecularTextureName, Fur.NoiseTextureName]
+            : [DiffuseTextureName, NormalTextureName, SpecularTextureName]
         : HasPalette ? [DiffuseTextureName, PaletteTextureName]
         : [DiffuseTextureName];
 
@@ -229,6 +238,10 @@ public sealed class ModelMesh
     private static readonly uint BumpSampler = Joaat.Hash("BumpSampler");
     private static readonly uint SpecSampler = Joaat.Hash("SpecSampler");
 }
+
+// Settings of a fur shader (ped_fur), as stored in the model.
+public sealed record FurLook(float Length, int MinLayers, int MaxLayers, float NoiseScale, float SelfShadowMin, float Stiffness,
+    float AoBlend, string? NoiseTextureName);
 
 // Ground made of four textures (grass, dirt, rock...) blended per pixel.
 public sealed class TerrainBlend

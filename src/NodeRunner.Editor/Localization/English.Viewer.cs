@@ -115,6 +115,8 @@ public static partial class English
         ("Remorque", "Trailer"),
         ("Revenir à la première combinaison prévue par le jeu", "Go back to the first combination planned by the game"),
         ("Rotation automatique (vitrine)", "Auto rotation (showcase)"),
+        ("Fourrure", "Fur"),
+        ("Longueur des poils : 100 % = comme dans le jeu, 0 % = peau seule (clic droit pour revenir à 100 %)", "Hair length: 100% = as in the game, 0% = bare skin (right-click to go back to 100%)"),
         ("Carrosserie réaliste : vernis, chrome et vitres qui reflètent le studio (aussi pour la voiture du test des nœuds de route)",
             "Realistic car body: clear coat, chrome and glass mirroring the studio (also for the road node test car)"),
         ("Réglage des feux", "Light settings"),

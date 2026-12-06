@@ -61,6 +61,9 @@ cbuffer Object : register(b2)
                        // tight.
     float4 Finish;     // Vehicles (VehicleSurface): x = 1 paint under a clear coat, 2 chrome, 3 glass; y = 1: mirrors a
                        // photo studio instead of the sky (model viewers).
+    float4 FurShell;   // Fur shell (x > 0): x = how far out (m, times the vertex's fur length in weights.x), y = shade,
+                       // z = share of the hairs ending below it, w = how much the hairs droop.
+    float4 FurNoise;   // x: how many times the hair pattern repeats over the texture.
 };
 Texture2D ColorTexture : register(t0);
 Texture2D Layer1 : register(t1);
@@ -74,6 +77,7 @@ Texture2D Layer4 : register(t9);
 Texture2D Layer5 : register(t10);
 Texture2D BlendMask2 : register(t11);
 Texture2D Cliff : register(t12);
+Texture2D FurPattern : register(t13);
 SamplerState ColorSampler : register(s0);
 
 // Sun shadows (see ShadowMaps): one depth image per slice of the view, seen from the sun.
@@ -100,6 +104,12 @@ struct PS_INPUT
 PS_INPUT VS(VS_INPUT input)
 {
     PS_INPUT output;
+    if (FurShell.x > 0.0f)
+    {
+        // Pushed out along the normal, bent down a little towards the tips (as the game's ped_fur).
+        float3 outward = normalize(lerp(input.normal, float3(0.0f, 0.0f, -1.0f), FurShell.w));
+        input.pos += outward * (FurShell.x * input.weights.x);
+    }
     float4 world = mul(World, float4(input.pos, 1.0f));
     output.pos = mul(ViewProjection, world);
     output.world = world.xyz;
@@ -632,6 +642,17 @@ float4 PSCutout(PS_INPUT input) : SV_Target
     return float4(color.rgb, 1.0f);
 }
 
+// A fur shell: a hair where the pattern is longer than this shell is high, none where the model has no fur.
+float4 PSFur(PS_INPUT input) : SV_Target
+{
+    float4 color = ColorTexture.Sample(ColorSampler, input.uv);
+    float hair = FurPattern.Sample(ColorSampler, input.uv * FurNoise.x).r;
+    clip(input.weights.x - 0.001f);
+    clip(color.a * hair - FurShell.z - 0.125f);
+    color.rgb *= FurShell.y;
+    return float4(Shade(input, float4(color.rgb, 1.0f)).rgb, 1.0f);
+}
+
 // The vertex alpha fades decals in and out (e.g. grime fading towards the top of a wall).
 float4 PSTranslucent(PS_INPUT input) : SV_Target
 {
@@ -673,6 +694,11 @@ PS_TWO PSTerrainNormal(PS_INPUT input)
 PS_TWO PSCutoutNormal(PS_INPUT input)
 {
     return WithNormal(PSCutout(input));
+}
+
+PS_TWO PSFurNormal(PS_INPUT input)
+{
+    return WithNormal(PSFur(input));
 }
 
 // Shadow images: depth only, with the holes of foliage and fences. Only the position and the texture coordinates of
@@ -751,6 +777,8 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
         public Vector4 Terrain;
         public Vector4 Surface;
         public Vector4 Finish;
+        public Vector4 FurShell;
+        public Vector4 FurNoise;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -853,6 +881,8 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
     private readonly ID3D11PixelShader _terrainNormalPixelShader;
     private readonly ID3D11PixelShader _cutoutNormalPixelShader;
     private readonly ID3D11PixelShader _cutoutPixelShader;
+    private readonly ID3D11PixelShader _furPixelShader;
+    private readonly ID3D11PixelShader _furNormalPixelShader;
     private readonly ID3D11PixelShader _translucentPixelShader;
     private readonly ID3D11PixelShader _shadowCutoutPixelShader;
     private readonly ID3D11PixelShader _shadowSkinnedCutoutPixelShader;
@@ -909,6 +939,8 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
         _terrainNormalPixelShader = device.CreatePixelShader(Compiler.Compile(ShaderSource, "PSTerrainNormal", "models", "ps_5_0").Span);
         _cutoutNormalPixelShader = device.CreatePixelShader(Compiler.Compile(ShaderSource, "PSCutoutNormal", "models", "ps_5_0").Span);
         _cutoutPixelShader = device.CreatePixelShader(Compiler.Compile(ShaderSource, "PSCutout", "models", "ps_5_0").Span);
+        _furPixelShader = device.CreatePixelShader(Compiler.Compile(ShaderSource, "PSFur", "models", "ps_5_0").Span);
+        _furNormalPixelShader = device.CreatePixelShader(Compiler.Compile(ShaderSource, "PSFurNormal", "models", "ps_5_0").Span);
         _translucentPixelShader = device.CreatePixelShader(Compiler.Compile(ShaderSource, "PSTranslucent", "models", "ps_5_0").Span);
         _shadowCutoutPixelShader = device.CreatePixelShader(Compiler.Compile(ShaderSource, "PSShadowCutout", "models", "ps_5_0").Span);
         _shadowSkinnedCutoutPixelShader = device.CreatePixelShader(Compiler.Compile(ShaderSource, "PSShadowSkinnedCutout", "models", "ps_5_0").Span);
@@ -1133,13 +1165,15 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
                 terrain?.Mode ?? TerrainBlendMode.VertexOnly, mesh.VertexColored, VehiclePaints.SlotOf(mesh.DiffuseColor),
                 terrain is null && mesh.TintTextureName is not null, mesh.ClassicPrelit ? 2 : mesh.BakedLighting ? 1 : 0, mesh.DarkeningDecal, mesh.IsCharacter,
                 new Vector2(mesh.SpecularIntensity, mesh.SpecularFalloff), mesh.HasPalette, terrain?.DetailScale ?? 1f,
-                terrain is null && mesh.TintOverlay, terrain is null && mesh.OcclusionTextureName is not null, mesh.VehicleSurface));
+                terrain is null && mesh.TintOverlay, terrain is null && mesh.OcclusionTextureName is not null, mesh.VehicleSurface,
+                mesh.FurLengths is null ? null : mesh.Fur));
             for (int i = 0; i < mesh.Positions.Length; i++)
             {
                 vertices[v++] = new ModelVertex(mesh.Positions[i], mesh.Normals[i], mesh.TexCoords[i], mesh.Colors[i],
                     terrain?.Weights[i] ?? (mesh.ClassicPrelit ? mesh.NightColors?[i] ?? mesh.Colors[i]
                         : mesh.OcclusionTexCoords is { } occlusion ? Split(occlusion[i])
-                        : mesh.GroundTint is { } ground ? new Vector4(ground[i], 0f, 0f, 0f) : Vector4.Zero),
+                        : mesh.GroundTint is { } ground ? new Vector4(ground[i], 0f, 0f, 0f)
+                        : mesh.FurLengths is { } fur ? new Vector4(fur[i], 0f, 0f, 0f) : Vector4.Zero),
                     terrain?.MaskTexCoords[i] ?? mesh.TintTexCoords?[i] ?? Vector2.Zero);
             }
             mesh.Indices.CopyTo(indices, x);
@@ -1257,7 +1291,8 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
                 r.TerrainMode, r.VertexColored, r.PaintSlot, r.Mesh, r.Tinted && textures.Length > 1 ? textures[1] : null, r.BakedLighting,
                 r.DarkeningDecal, r.Character, surface && textures.Length > 1 ? textures[1] : null,
                 surface && textures.Length > 2 ? textures[2] : null, r.Shine, palette, r.DetailScale,
-                r.Occluded && textures.Length > 2 ? textures[2] : null, r.TintOverlay, r.Finish);
+                r.Occluded && textures.Length > 2 ? textures[2] : null, r.TintOverlay, r.Finish, r.Fur,
+                r.Fur is not null && textures.Length > 3 ? textures[3] : null);
         }
         return new GpuModel(prepared.TakeVertexBuffer(), prepared.TakeIndexBuffer(), parts, prepared.TriangleCount, prepared.ByteSize)
         {
@@ -1502,7 +1537,36 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
             SetColorTexture(baseTexture);
             FlushConstants();
             _context.DrawIndexed((uint)part.IndexCount, (uint)part.FirstIndex, part.BaseVertex);
+            if (part.Fur is { } fur && part.FurPattern is { } pattern && FurScale > 0f && !Wireframe && !Untextured
+                && _pass == ModelPass.Solid)
+                DrawFur(part, fur, pattern);
         }
+    }
+
+    // How long the fur of animals is drawn (1 = as in the game, 0 = none: only the skin under it).
+    public float FurScale { get; set; }
+
+    // The game's ped_fur: the part drawn again as shells further and further out, each keeping only the hairs longer
+    // than its height (pattern texture), darker towards the skin.
+    private void DrawFur(GpuModel.Part part, FurLook fur, GpuTexture pattern)
+    {
+        int layers = Math.Clamp(fur.MaxLayers, 1, 32);
+        float length = fur.Length * FurScale;
+        SetPixelShader(NormalsOutput ? _furNormalPixelShader : _furPixelShader);
+        SetRasterizer(_rasterizerState);
+        _context.PSSetShaderResource(13, pattern.View);
+        _constants.FurNoise = new Vector4(fur.NoiseScale, 0f, 0f, 0f);
+        for (int layer = 1; layer <= layers; layer++)
+        {
+            float t = (float)layer / layers;
+            _constants.FurShell = new Vector4(length * t, float.Lerp(float.Lerp(fur.SelfShadowMin, 1f, 0.5f), 1f, MathF.Sqrt(t)), t,
+                (1f - Math.Clamp(fur.Stiffness, 0f, 1f)) * t * t * 0.5f);
+            _constantsDirty = true;
+            FlushConstants();
+            _context.DrawIndexed((uint)part.IndexCount, (uint)part.FirstIndex, part.BaseVertex);
+        }
+        _constants.FurShell = Vector4.Zero;
+        _constantsDirty = true;
     }
 
     // A copy of the tufts of a grass batch on the GPU (safe on any thread). Null when the batch has none.
@@ -1757,6 +1821,8 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
         _pickOpaquePixelShader.Dispose();
         _translucentPixelShader.Dispose();
         _cutoutPixelShader.Dispose();
+        _furPixelShader.Dispose();
+        _furNormalPixelShader.Dispose();
         _opaquePixelShader.Dispose();
         _terrainPixelShader.Dispose();
         _opaqueNormalPixelShader.Dispose();
@@ -1797,7 +1863,8 @@ public sealed class GpuModel : IDisposable
         MeshEmission Emission, GpuTexture?[]? Layers, TerrainBlendMode TerrainMode, bool VertexColored, VehiclePaintSlot PaintSlot,
         int Mesh, GpuTexture? TintTexture, int BakedLighting, bool DarkeningDecal, bool Character, GpuTexture? NormalTexture = null,
         GpuTexture? SpecularTexture = null, Vector2 Shine = default, GpuTexture? Palette = null, float DetailScale = 1f,
-        GpuTexture? Occlusion = null, bool TintOverlay = false, VehicleSurface Finish = VehicleSurface.None);
+        GpuTexture? Occlusion = null, bool TintOverlay = false, VehicleSurface Finish = VehicleSurface.None, FurLook? Fur = null,
+        GpuTexture? FurPattern = null);
 
     internal GpuModel(ID3D11Buffer vertexBuffer, ID3D11Buffer indexBuffer, Part[] parts, int triangleCount, long byteSize)
     {
@@ -1807,6 +1874,7 @@ public sealed class GpuModel : IDisposable
         HasTranslucentParts = parts.Any(p => p.BlendMode == MeshBlendMode.Translucent);
         IsOverlay = parts.Length > 0 && parts.All(p => p.BlendMode == MeshBlendMode.Translucent);
         HasWaterParts = parts.Any(p => p.BlendMode == MeshBlendMode.Water);
+        HasFur = parts.Any(p => p.Fur is not null && p.FurPattern is not null);
         TriangleCount = triangleCount;
         ByteSize = byteSize;
     }
@@ -1825,6 +1893,9 @@ public sealed class GpuModel : IDisposable
     internal bool HasTranslucentParts { get; }
 
     public bool HasWaterParts { get; }
+
+    // Has animal fur (ped_fur) drawn as shells when ModelRenderer.FurScale is above 0.
+    public bool HasFur { get; }
 
     public int TriangleCount { get; }
 
@@ -1861,7 +1932,7 @@ public sealed class PreparedModel : IDisposable
     internal readonly record struct Range(int Mesh, int FirstIndex, int IndexCount, int BaseVertex, MeshBlendMode BlendMode,
         MeshEmission Emission, bool Terrain, TerrainBlendMode TerrainMode, bool VertexColored, VehiclePaintSlot PaintSlot, bool Tinted,
         int BakedLighting, bool DarkeningDecal, bool Character, Vector2 Shine, bool Palette = false, float DetailScale = 1f,
-        bool TintOverlay = false, bool Occluded = false, VehicleSurface Finish = VehicleSurface.None);
+        bool TintOverlay = false, bool Occluded = false, VehicleSurface Finish = VehicleSurface.None, FurLook? Fur = null);
 
     private ID3D11Buffer? _vertexBuffer;
     private ID3D11Buffer? _indexBuffer;

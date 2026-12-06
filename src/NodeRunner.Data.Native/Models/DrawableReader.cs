@@ -575,6 +575,8 @@ public sealed class DrawableReader : IModelReader
         DiffuseColor = mesh.DiffuseColor,
         SpecularIntensity = mesh.SpecularIntensity,
         SpecularFalloff = mesh.SpecularFalloff,
+        Fur = mesh.Fur,
+        FurLengths = mesh.FurLengths,
     };
 
     // The models of the first level of detail present (high, medium, low, very low): a list header (pointer, count,
@@ -796,6 +798,17 @@ public sealed class DrawableReader : IModelReader
         "mirror_default", "mirror_decal", "mirror_crack", "trees_shadow_proxy", "decal_normal_only", "grass_fur", "grass_fur_mask",
     }.Select(Joaat.Hash).ToHashSet();
 
+    private static readonly uint FurShader = Joaat.Hash("ped_fur");
+    private static readonly uint FurNoiseSampler = Joaat.Hash("NoiseSampler");
+
+    private static FurLook Fur(Shader shader)
+    {
+        float Value(string name, float otherwise) => shader.Vectors.TryGetValue(Joaat.Hash(name), out var v) ? v.X : otherwise;
+        return new FurLook(Value("furLength", 0.05f), (int)Value("furMinLayers", 4f), (int)Value("furMaxLayers", 16f),
+            Value("furNoiseUVScale", 1f), Value("furSelfShadowMin", 0.5f), Value("furStiffness", 1f), Value("furAOBlend", 0.5f),
+            shader.Textures.GetValueOrDefault(FurNoiseSampler));
+    }
+
     // Shaders without texture, coloured by the vertex colours.
     private static readonly uint VertexColorShader = Joaat.Hash("cpv_only");
     private static readonly HashSet<uint> GrassBatchShaders =
@@ -943,6 +956,16 @@ public sealed class DrawableReader : IModelReader
                 groundTint[v] = hasSecond ? declaration.Read(bytes, v * stride, SecondColorComponent).X : 1f;
         }
 
+        // ped_fur: the fur length of each vertex is the alpha of the second vertex colour.
+        FurLook? fur = shader is not null && shader.Name == FurShader ? Fur(shader) : null;
+        float[]? furLengths = null;
+        if (fur is not null && declaration.Has(SecondColorComponent))
+        {
+            furLengths = new float[count];
+            for (int v = 0; v < count; v++)
+                furLengths[v] = declaration.Read(bytes, v * stride, SecondColorComponent).W;
+        }
+
         // grass_fur: large-scale colour of the patch, multiplied over the tiled grass (without it, far too light).
         string? tintName = shader?.Textures.GetValueOrDefault(TintSampler);
         Vector2[]? tintCoords = null;
@@ -993,6 +1016,8 @@ public sealed class DrawableReader : IModelReader
             Terrain = Terrain(shader, declaration, bytes, count),
             VertexColored = hasColors && shader?.Name == VertexColorShader,
             GroundTint = groundTint,
+            Fur = furLengths is null ? null : fur,
+            FurLengths = furLengths,
             TintTextureName = tintName,
             TintTexCoords = tintCoords,
             PaletteTextureName = shader?.Textures.GetValueOrDefault(PaletteSampler),
@@ -1443,6 +1468,8 @@ public sealed class DrawableReader : IModelReader
         DiffuseColor = mesh.DiffuseColor,
         SpecularIntensity = mesh.SpecularIntensity,
         SpecularFalloff = mesh.SpecularFalloff,
+        Fur = mesh.Fur,
+        FurLengths = mesh.FurLengths,
     };
 
     private static Vector3 Xyz(Vector4 v) => new(v.X, v.Y, v.Z);
