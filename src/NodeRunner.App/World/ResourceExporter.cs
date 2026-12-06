@@ -53,7 +53,7 @@ internal static class ResourceExporter
     public static MapFileSaver.Report Export(WorldLoader world, IReadOnlyList<MapData> maps, IReadOnlyList<int> pathAreas, string resourceFolder,
         IReadOnlyList<CollisionFileCut> collisionCuts, IReadOnlyList<OccluderFileCut> occlusionCuts, CollisionEdits collisionEdits,
         string occluderFileName, IReadOnlyList<string> interiorFiles, string? projectStream, out List<string> copied, out List<string> fromLibrary,
-        NavMeshEdits? navMeshEdits = null, NavMeshSource? navMeshSource = null)
+        NavMeshEdits? navMeshEdits = null, NavMeshSource? navMeshSource = null, GrassEdits? grassEdits = null, string? grassFileName = null)
     {
         copied = [];
         fromLibrary = [];
@@ -89,7 +89,7 @@ internal static class ResourceExporter
             try
             {
                 report = Write(world, maps, pathAreas, staging, collisionCuts, occlusionCuts, collisionEdits, occluderFileName,
-                    interiorFiles, projectStream, copied, out fromLibrary, navMeshEdits, navMeshSource);
+                    interiorFiles, projectStream, copied, out fromLibrary, navMeshEdits, navMeshSource, grassEdits, grassFileName);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -423,7 +423,7 @@ internal static class ResourceExporter
     private static MapFileSaver.Report Write(WorldLoader world, IReadOnlyList<MapData> maps, IReadOnlyList<int> pathAreas, string resourceFolder,
         IReadOnlyList<CollisionFileCut> collisionCuts, IReadOnlyList<OccluderFileCut> occlusionCuts, CollisionEdits collisionEdits,
         string occluderFileName, IReadOnlyList<string> interiorFiles, string? projectStream, List<string> copied, out List<string> fromLibrary,
-        NavMeshEdits? navMeshEdits, NavMeshSource? navMeshSource)
+        NavMeshEdits? navMeshEdits, NavMeshSource? navMeshSource, GrassEdits? grassEdits, string? grassFileName)
     {
         fromLibrary = [];
         string stream = Path.Combine(resourceFolder, FiveMResource.StreamFolderName);
@@ -445,8 +445,15 @@ internal static class ResourceExporter
         InteriorFileSaver.Save(world, interiorFiles, stream, report);
         var own = ProjectFiles(projectStream);
         bool navMesh = navMeshEdits is { IsEmpty: false };
-        if (report.Saved.Count == 0 && collisionEdits.Files.Count == 0 && OccluderMaps.Capture(world, occluderFileName).IsEmpty && own.Count == 0 && !navMesh)
+        bool grass = grassEdits is { IsEmpty: false };
+        if (report.Saved.Count == 0 && collisionEdits.Files.Count == 0 && OccluderMaps.Capture(world, occluderFileName).IsEmpty && own.Count == 0 && !navMesh
+            && !grass)
             return report;
+        if (grass)
+        {
+            Directory.CreateDirectory(stream);
+            GrassFileSaver.Save(world, grassEdits!, grassFileName ?? $"{FiveMResource.DefaultName}_grass.ymap", stream, report);
+        }
         CollisionFileSaver.Save(world, collisionEdits, collisionCuts, stream, report);
         if (navMesh)
             NavMeshFileSaver.Save(world, navMeshEdits!, navMeshSource ?? NavMeshSource.Game, stream, report);

@@ -1529,3 +1529,39 @@ internal sealed class CarGeneratorDeleteCodec : EditCodec<CarGeneratorDeleteEdit
         return CarGeneratorDeleteEdit.Apply(map, r.ReadInt(), description);
     }
 }
+
+internal sealed class GrassPaintCodec : EditCodec<GrassPaintEdit>
+{
+    public override string Tag => "grass-paint";
+
+    protected override void Write(GrassPaintEdit edit, EditWriter w)
+    {
+        w.WriteList(edit.Kinds, k =>
+        {
+            w.Write(k.Archetype);
+            w.Write(k.ScaleRange);
+            w.Write(k.LodDistance);
+            w.Write(k.FadeStart);
+            w.Write(k.InstanceFadeRange);
+            w.Write(k.OrientToTerrain);
+        });
+        w.WriteList(edit.Changes, c =>
+        {
+            w.Write(c.File);
+            w.WriteBytes(GrassEdits.Pack(c.Added));
+            w.WriteBytes(GrassEdits.Pack(c.Erased));
+            w.WriteList(c.ErasedOriginals, w.Write);
+        });
+    }
+
+    public override IEdit Apply(EditReader r, string description)
+    {
+        var kinds = r.ReadList(() => new GrassKind(r.ReadUInt(), r.ReadVector3(), r.ReadFloat(), r.ReadFloat(), r.ReadFloat(), r.ReadFloat()));
+        var changes = r.ReadList(() => new GrassFileChange(r.ReadString(), GrassEdits.Unpack(r.ReadBytes()), GrassEdits.Unpack(r.ReadBytes()),
+            r.ReadList(r.ReadLong)));
+        var edits = r.Context.Grass ?? throw new InvalidOperationException("No grass edits here.");
+        var edit = new GrassPaintEdit(edits, description, kinds, changes);
+        edit.Redo();
+        return edit;
+    }
+}

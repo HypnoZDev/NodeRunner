@@ -23,6 +23,8 @@ internal sealed unsafe partial class MainForm
             {
                 if (_state.Placing.IsActive)
                     _placeClick = true;
+                else if (_state.Tool == TransformTool.Grass && !_state.IsOtherGame)
+                    _grassDown = true;
                 else if (_state.Tool is TransformTool.Collision or TransformTool.NavMesh)
                     _collisionDragStart = _collisionDragCurrent = e.Location;
                 else if (e.Clicks == 2 && !AddsToSelection)
@@ -58,6 +60,8 @@ internal sealed unsafe partial class MainForm
                 _collisionPickRequest = (start, e.Location, AddsToSelection);
                 _collisionDragStart = null;
             }
+            if (e.Button == MouseButtons.Left)
+                _grassDown = false;
             // Released where it was pressed: a click; further away: everything in the rectangle.
             if (e.Button == MouseButtons.Left && _selectDragStart is { } from)
             {

@@ -211,7 +211,8 @@ internal sealed partial class AppState
 
     public int PendingSaveCount => MapsToSave.Count + PathAreasToSave.Count + ScenarioRegionsToSave.Count + InteriorFilesToSave.Count + (CollisionsPending ? Math.Max(1, CollisionEdits.Files.Count) : 0)
         + (OccludersPending ? Math.Max(1, OccluderEdits.StreamFileNames.Count()) : 0)
-        + (NavMeshPending ? Math.Max(1, NavMeshEdits.Tiles.Count) : 0);
+        + (NavMeshPending ? Math.Max(1, NavMeshEdits.Tiles.Count) : 0)
+        + (GrassPending ? Math.Max(1, GrassEdits.Files.Count) : 0);
 
     // Occluder changes not written to the project yet.
     public bool OccludersPending => OccluderMaps.HasUnsavedChanges(World);
@@ -302,6 +303,7 @@ internal sealed partial class AppState
     {
         LoadOccluderEdits();
         LoadNavMeshEdits();
+        LoadGrassEdits();
         CollisionEdits = new Data.Collisions.CollisionEdits();
         if (Project is { } project && Path.Combine(project.Folder, CollisionEditsFileName) is var file && File.Exists(file))
         {
@@ -414,6 +416,8 @@ internal sealed partial class AppState
             PlanCollisionEdits(folder, report, batch);
         if (NavMeshPending)
             PlanNavMeshEdits(folder, report, batch);
+        if (GrassPending)
+            PlanGrassEdits(folder, report, batch);
         if (OccludersPending)
             PlanOccluderEdits(folder, report, batch);
         return report.Errors.Count > errors ? null : batch;
@@ -449,7 +453,8 @@ internal sealed partial class AppState
         + (ScenarioRegionsToSave.Count is var scenarios and > 0 ? L($", {scenarios} YMT") : "")
         + (CollisionsPending ? L($", {CollisionEdits.Files.Count} YBN") : "")
         + (OccludersPending ? L($", {OccluderEdits.StreamFileNames.Count()} YMAP d'occlusion") : "")
-        + (NavMeshPending ? L($", {NavMeshEdits.Tiles.Count} YNV") : "");
+        + (NavMeshPending ? L($", {NavMeshEdits.Tiles.Count} YNV") : "")
+        + (GrassPending ? L($", {GrassEdits.Files.Count} YMAP d'herbe") : "");
 
     public static string FilesText(int maps, int paths) =>
         paths == 0 ? $"{maps} YMAP" : maps == 0 ? $"{paths} YND" : L($"{maps} YMAP, {paths} YND");
@@ -469,8 +474,9 @@ internal sealed partial class AppState
         bool collisions = CollisionsPending;
         bool occluders = OccludersPending;
         bool navMesh = NavMeshPending;
+        bool grass = GrassPending;
         var interiorFiles = InteriorFilesToSave;
-        if (maps.Count == 0 && paths.Count == 0 && scenarioRegions.Count == 0 && !collisions && !occluders && !navMesh && interiorFiles.Count == 0)
+        if (maps.Count == 0 && paths.Count == 0 && scenarioRegions.Count == 0 && !collisions && !occluders && !navMesh && !grass && interiorFiles.Count == 0)
             return;
         // Each file goes back to the open project it was loaded from.
         var report = new MapFileSaver.Report([], []);
@@ -497,6 +503,8 @@ internal sealed partial class AppState
                 SaveOccluderEdits(folder, report);
             if (navMesh)
                 SaveNavMeshEdits(folder, report);
+            if (grass)
+                SaveGrassEdits(folder, report);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -508,6 +516,7 @@ internal sealed partial class AppState
         {
             _savedCollisionRevision = CollisionEdits.Revision;
             _savedNavMeshRevision = NavMeshEdits.Revision;
+            _savedGrassRevision = GrassEdits.Revision;
             History.MarkSaved();
             int pathFiles = report.Saved.Count(f => f.EndsWith(".ynd", StringComparison.OrdinalIgnoreCase));
             int typeFiles = report.Saved.Count(f => f.EndsWith(".ytyp", StringComparison.OrdinalIgnoreCase));

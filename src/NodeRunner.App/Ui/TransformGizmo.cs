@@ -114,7 +114,7 @@ internal sealed class TransformGizmo(AppState state)
 
         _spotMode = spot is not null;
         _boxMode = occluder is not null || _spotMode || zone is not null;
-        if (tool is TransformTool.Collision or TransformTool.NavMesh)
+        if (tool is TransformTool.Collision or TransformTool.NavMesh or TransformTool.Grass)
             return;
         if (node is not null)
         {

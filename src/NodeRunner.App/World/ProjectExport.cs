@@ -41,7 +41,8 @@ internal static class ProjectExport
             ? SoloPackExporter.Export(state.World, maps, pathAreas, request.Name, request.Target, cuts, occlusion, state.CollisionEdits,
                 state.OccluderFileName, state.InteriorFilesToExport, state.SaveFolder, out var copied, out var fromLibrary)
             : ResourceExporter.Export(state.World, maps, pathAreas, request.Target, cuts, occlusion, state.CollisionEdits,
-                state.OccluderFileName, state.InteriorFilesToExport, state.SaveFolder, out copied, out fromLibrary, state.NavMeshEdits, state.NavMeshSource);
+                state.OccluderFileName, state.InteriorFilesToExport, state.SaveFolder, out copied, out fromLibrary, state.NavMeshEdits, state.NavMeshSource,
+                state.GrassEdits, state.GrassFileName);
 
         var occluderNames = state.OccluderEdits.StreamFileNames.Concat(occlusion.Select(c => c.FileName)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         int collisionFiles = report.Saved.Count(f => f.EndsWith(".ybn", StringComparison.OrdinalIgnoreCase));

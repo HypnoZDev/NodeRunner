@@ -30,6 +30,15 @@ public sealed class EditReader : IDisposable
     public ushort ReadUShort() => _reader.ReadUInt16();
     public float ReadFloat() => _reader.ReadSingle();
     public string ReadString() => _reader.ReadString();
+    public long ReadLong() => _reader.ReadInt64();
+
+    public byte[] ReadBytes()
+    {
+        int length = _reader.ReadInt32();
+        if (length < 0 || length > 256 << 20)
+            throw new InvalidDataException("Invalid byte count.");
+        return _reader.ReadBytes(length);
+    }
 
     public Vector3 ReadVector3() => new(_reader.ReadSingle(), _reader.ReadSingle(), _reader.ReadSingle());
 

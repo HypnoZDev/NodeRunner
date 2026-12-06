@@ -155,7 +155,7 @@ internal sealed unsafe partial class MainForm
         else
         {
             _modelLayer.Update(_state.World, _modelRenderer, camera.Position, settings.ViewDistanceMultiplier, hour, modelsEnabled);
-            _grassLayer.Update(_state.World, _modelRenderer, camera.Position, modelsEnabled && _state.IsLayerVisible(GrassLayer.LayerName));
+            _grassLayer.Update(_state.World, _modelRenderer, camera.Position, modelsEnabled && _state.IsLayerVisible(GrassLayer.LayerName), _state.GrassEdits);
             _state.OpenDoors.Update(_state.World.Maps);
             _modelLayer.Doors = _state.OpenDoors;
         }

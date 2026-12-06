@@ -39,6 +39,13 @@ public sealed class EditWriter : IDisposable
     public void Write(ushort value) => _writer.Write(value);
     public void Write(float value) => _writer.Write(value);
     public void Write(string value) => _writer.Write(value);
+    public void Write(long value) => _writer.Write(value);
+
+    public void WriteBytes(byte[] bytes)
+    {
+        _writer.Write(bytes.Length);
+        _writer.Write(bytes);
+    }
 
     public void Write(Vector3 v)
     {

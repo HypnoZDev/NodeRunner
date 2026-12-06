@@ -14,6 +14,7 @@ public sealed class EditContext
     public PathNetwork? Paths { get; init; }
     public CollisionEdits? Collisions { get; init; }
     public NodeRunner.Data.NavMeshes.NavMeshEdits? NavMeshes { get; init; }
+    public GrassEdits? Grass { get; init; }
     public NodeRunner.Data.Scenarios.ScenarioSet? Scenarios { get; init; }
 }
 
@@ -82,6 +83,7 @@ public sealed class EditCodecs
         .Add(new NavMeshFlagsCodec())
         .Add(new NavMeshMoveCodec())
         .Add(new NavMeshShapeCodec())
+        .Add(new GrassPaintCodec())
         .Add(new PathNodeMoveCodec())
         .Add(new PathNodeValuesCodec())
         .Add(new PathNodeDeleteCodec())

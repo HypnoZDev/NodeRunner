@@ -191,7 +191,7 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
             DrawModsAssistant();
 
         ImGui.Dummy(new Vector2(0, 4));
-        bool hasChanges = maps.Count > 0 || pathAreas.Count > 0 || scenarioRegions.Count > 0 || state.InteriorFilesToExport.Count > 0 || state.CollisionEdits.Files.Count > 0 || !state.NavMeshEdits.IsEmpty || !state.OccluderEdits.IsEmpty || state.ProjectFileCount > 0;
+        bool hasChanges = maps.Count > 0 || pathAreas.Count > 0 || scenarioRegions.Count > 0 || state.InteriorFilesToExport.Count > 0 || state.CollisionEdits.Files.Count > 0 || !state.NavMeshEdits.IsEmpty || !state.GrassEdits.IsEmpty || !state.OccluderEdits.IsEmpty || state.ProjectFileCount > 0;
         bool checkReady = maps.Count == 0 || CheckIsCurrent;
         if (_solo)
         {
@@ -831,7 +831,7 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
     }
 
     public bool HasChanges => state.MapsToExport.Count > 0 || state.PathAreasToSave.Count > 0 || state.ScenarioRegionsToSave.Count > 0
-        || state.InteriorFilesToExport.Count > 0 || state.CollisionEdits.Files.Count > 0 || !state.NavMeshEdits.IsEmpty || !state.OccluderEdits.IsEmpty || state.ProjectFileCount > 0;
+        || state.InteriorFilesToExport.Count > 0 || state.CollisionEdits.Files.Count > 0 || !state.NavMeshEdits.IsEmpty || !state.GrassEdits.IsEmpty || !state.OccluderEdits.IsEmpty || state.ProjectFileCount > 0;
 
     // The FiveM export, straight into a resource folder of the live-link server, with a fresh check (the collision and
     // occluder files unticked here stay out). Text: what was exported, or why it failed.

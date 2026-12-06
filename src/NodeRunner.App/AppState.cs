@@ -1721,6 +1721,7 @@ public enum TransformTool
     Scale,
     Collision,
     NavMesh,
+    Grass,
 }
 
 internal enum LibraryAction { None, AddFolder, AddZip, ChooseFolder, Default, Reload }

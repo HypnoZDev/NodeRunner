@@ -10,8 +10,9 @@ namespace NodeRunner.App.Ui;
 // Properties panel (docked on the right) of the selected object: name and quick actions, then a label / value grid in
 // sections: placement (editable, each change can be undone), files, level of detail (parent and children can be
 // selected in turn), entity sets of an interior (shown or hidden live), render settings.
-internal sealed partial class PropertiesPanel(AppState state, Action<uint> showModel, CollisionLayer collisionLayer, NavMeshLayer navMeshLayer)
+internal sealed partial class PropertiesPanel(AppState state, Action<uint> showModel, CollisionLayer collisionLayer, NavMeshLayer navMeshLayer, GrassLayer grassLayer)
 {
+    private readonly GrassProperties _grass = new(state, grassLayer);
     private readonly CollisionProperties _collision = new(state, collisionLayer);
     private readonly NavMeshProperties _navMesh = new(state, navMeshLayer);
 
@@ -85,6 +86,12 @@ internal sealed partial class PropertiesPanel(AppState state, Action<uint> showM
         if (state.Tool == TransformTool.NavMesh)
         {
             _navMesh.Draw();
+            ImGui.End();
+            return;
+        }
+        if (state.Tool == TransformTool.Grass)
+        {
+            _grass.Draw();
             ImGui.End();
             return;
         }
