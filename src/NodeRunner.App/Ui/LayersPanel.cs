@@ -6,7 +6,7 @@ namespace NodeRunner.App.Ui;
 
 // Layers (tab of the side panel): one section per family with an eye for the whole group, one row per category
 // (click: show or hide), the related settings, and the list of the maps loaded by scripts.
-internal sealed class LayersPanel(AppState state, PathNodeLayer pathNodeLayer, ScenarioLayer scenarioLayer, EntityBoxLayer entityBoxLayer, RoomLayer roomLayer, OcclusionLayer occlusionLayer, OcclusionCuller occlusionCuller, CarGeneratorLayer carGeneratorLayer, TimecycleLayer timecycleLayer, LodLightLayer lodLightLayer, AudioZoneLayer audioZoneLayer)
+internal sealed class LayersPanel(AppState state, PathNodeLayer pathNodeLayer, ScenarioLayer scenarioLayer, EntityBoxLayer entityBoxLayer, RoomLayer roomLayer, OcclusionLayer occlusionLayer, OcclusionCuller occlusionCuller, CarGeneratorLayer carGeneratorLayer, TimecycleLayer timecycleLayer, LodLightLayer lodLightLayer, AudioZoneLayer audioZoneLayer, GrassLayer grassLayer)
 {
     private const int MaxScriptedMapsListed = 300;
 
@@ -21,7 +21,7 @@ internal sealed class LayersPanel(AppState state, PathNodeLayer pathNodeLayer, S
     private static IEnumerable<string> EntityLayers => EntityBoxLayer.Categories.Select(EntityBoxLayer.LayerName);
     private static IEnumerable<string> RoomLayers => RoomLayer.Parts.Select(RoomLayer.LayerName);
     private static IEnumerable<string> OcclusionLayers => OcclusionLayer.Parts.Select(OcclusionLayer.LayerName);
-    private static readonly string[] MapLayers = [ModelLayer.LayerName, WaterLayer.LayerName];
+    private static readonly string[] MapLayers = [ModelLayer.LayerName, WaterLayer.LayerName, GrassLayer.LayerName];
 
     private static IEnumerable<string> AllLayers => MapLayers.Concat(PathLayers).Concat(ScenarioLayers).Concat(NavMeshLayers)
         .Concat(CollisionLayers).Concat(EntityLayers).Concat(RoomLayers).Concat(OcclusionLayers).Append(CarGeneratorLayer.LayerName).Append(TimecycleLayer.LayerName).Append(LodLightLayer.LayerName)
@@ -75,6 +75,12 @@ internal sealed class LayersPanel(AppState state, PathNodeLayer pathNodeLayer, S
 
         if (LayerSection(L("Eau"), "water", [WaterLayer.LayerName]))
             LayerRow(WaterLayer.LayerName, new Vector4(0.25f, 0.55f, 0.80f, 1f), L("Mer, lacs et rivières"));
+
+        if (!state.IsOtherGame && LayerSection(L("Herbe"), "grass", [GrassLayer.LayerName]))
+        {
+            LayerRow(GrassLayer.LayerName, new Vector4(0.45f, 0.65f, 0.3f, 1f), L("Herbe du jeu"), Widgets.Count(grassLayer.LoadedTufts));
+            Widgets.Hint(L($"Touffes d'herbe à moins de {GrassLayer.Reach:0} m de la caméra, comme dans le jeu (fichiers d'herbe des YMAP)."), wrap: true);
+        }
 
         if (LayerSection(L("Pathnodes"), "paths", PathNodeLayer.Categories.Select(PathNodeLayer.LayerName)))
         {

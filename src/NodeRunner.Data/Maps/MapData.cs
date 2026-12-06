@@ -17,6 +17,10 @@ public sealed class MapData
     // special reflection models...
     public bool IsScripted => (Flags & 1) != 0;
 
+    // Holds grass (content flag 1024): its tufts are read on demand (GrassBatch), not with the map.
+    public bool HasGrass => (ContentFlags & GrassContentFlag) != 0;
+    public const uint GrassContentFlag = 1024;
+
     public Vector3 StreamingExtentsMin { get; init; }
     public Vector3 StreamingExtentsMax { get; init; }
 

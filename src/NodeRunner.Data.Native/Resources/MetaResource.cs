@@ -21,9 +21,10 @@ internal readonly ref struct MetaResource
 
     public ResourceData Data { get; }
 
-    public MetaResource(ReadOnlySpan<byte> data)
+    // graphicsStart: where the graphics pages begin (grass instances are stored there), -1 when unknown.
+    public MetaResource(ReadOnlySpan<byte> data, int graphicsStart = -1)
     {
-        Data = new ResourceData(data);
+        Data = new ResourceData(data, graphicsStart);
         if (Data.Length < HeaderSize)
             throw new InvalidDataException("Fichier Meta trop court.");
 

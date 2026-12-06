@@ -798,6 +798,8 @@ public sealed class DrawableReader : IModelReader
 
     // Shaders without texture, coloured by the vertex colours.
     private static readonly uint VertexColorShader = Joaat.Hash("cpv_only");
+    private static readonly HashSet<uint> GrassBatchShaders =
+        [Joaat.Hash("grass_batch"), Joaat.Hash("grass_batch_camera_aligned"), Joaat.Hash("grass_batch_camera_facing")];
     private static readonly uint TintSampler = Joaat.Hash("DiffuseHfSampler");
     private static readonly uint PaletteSampler = Joaat.Hash("TintPaletteSampler");
 
@@ -932,6 +934,15 @@ public sealed class DrawableReader : IModelReader
             colors[v] = hasColors ? declaration.Read(bytes, start, ColorComponent) : Vector4.One;
         }
 
+        float[]? groundTint = null;
+        if (shader is not null && GrassBatchShaders.Contains(shader.Name))
+        {
+            bool hasSecond = declaration.Has(SecondColorComponent);
+            groundTint = new float[count];
+            for (int v = 0; v < count; v++)
+                groundTint[v] = hasSecond ? declaration.Read(bytes, v * stride, SecondColorComponent).X : 1f;
+        }
+
         // grass_fur: large-scale colour of the patch, multiplied over the tiled grass (without it, far too light).
         string? tintName = shader?.Textures.GetValueOrDefault(TintSampler);
         Vector2[]? tintCoords = null;
@@ -981,6 +992,7 @@ public sealed class DrawableReader : IModelReader
                 : MeshEmission.None,
             Terrain = Terrain(shader, declaration, bytes, count),
             VertexColored = hasColors && shader?.Name == VertexColorShader,
+            GroundTint = groundTint,
             TintTextureName = tintName,
             TintTexCoords = tintCoords,
             PaletteTextureName = shader?.Textures.GetValueOrDefault(PaletteSampler),

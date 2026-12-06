@@ -124,6 +124,71 @@ public class RenderTests(SoftwareDevice gpu)
     }
 
     [Fact]
+    public void Grass_IsDrawnAtEachTuftInTheColourOfItsGround()
+    {
+        using var renderer = new ModelRenderer(gpu.Device, gpu.Context);
+        using var target = new RenderTarget(gpu.Device, gpu.Context);
+        var cube = Cube().Meshes[0];
+        var tuft = new ModelMesh
+        {
+            Positions = cube.Positions,
+            Normals = cube.Normals,
+            TexCoords = cube.TexCoords,
+            Colors = cube.Colors,
+            Indices = cube.Indices,
+            GroundTint = Enumerable.Repeat(1f, cube.Positions.Length).ToArray(),
+        };
+        using var model = renderer.Upload(new ModelData { NameHash = 1, BoundsMin = -Vector3.One, BoundsMax = Vector3.One, Meshes = [tuft] }, [[]]);
+        Assert.NotNull(model);
+
+        // Two tufts in a 1 x 6 x 1 m box, 1.5 m each side of the middle: red ground, then green.
+        static byte[] Tuft(float y, byte r, byte g)
+        {
+            var tuft = new byte[16];
+            BitConverter.TryWriteBytes(tuft.AsSpan(0), (ushort)32768);
+            BitConverter.TryWriteBytes(tuft.AsSpan(2), (ushort)(y * 65535f));
+            BitConverter.TryWriteBytes(tuft.AsSpan(4), (ushort)32768);
+            tuft[6] = 128; tuft[7] = 128; // Flat ground.
+            tuft[8] = r; tuft[9] = g; tuft[10] = 0;
+            tuft[12] = 255;
+            return tuft;
+        }
+        using var tufts = renderer.UploadGrass([.. Tuft(0.25f, 255, 0), .. Tuft(0.75f, 0, 255)]);
+        Assert.NotNull(tufts);
+
+        byte[] Draw(int count)
+        {
+            target.Begin(Size, Size, new Vector4(0f, 0f, 0f, 1f));
+            renderer.CameraPosition = CameraPosition;
+            renderer.Begin(ModelPass.Solid);
+            renderer.DrawGrass(model, tufts, new Vector3(-0.5f, -3f, -0.5f), new Vector3(1f, 6f, 1f), new Vector3(0.5f, 0.5f, 0f), 1f,
+                1000f, 500f, 0f, count, ViewProjection());
+            return target.ReadPixels();
+        }
+
+        static (int Red, int Green) Count(byte[] pixels)
+        {
+            int red = 0, green = 0;
+            for (int i = 0; i < pixels.Length; i += 4)
+            {
+                if (pixels[i + 2] > 40 && pixels[i + 1] < 10)
+                    red++;
+                if (pixels[i + 1] > 40 && pixels[i + 2] < 10)
+                    green++;
+            }
+            return (red, green);
+        }
+
+        var both = Count(Draw(2));
+        Assert.True(both.Red > 10 && both.Green > 10, $"red {both.Red}, green {both.Green}: a tuft is missing or not tinted");
+        var centre = Pixel(Draw(2), Size / 2, Size / 2);
+        Assert.Equal((0, 0, 0), (centre.B, centre.G, centre.R));
+        // Only the first tufts are drawn when fewer are asked for.
+        var first = Count(Draw(1));
+        Assert.True(first.Red > 10 && first.Green == 0, $"red {first.Red}, green {first.Green}");
+    }
+
+    [Fact]
     public void PulledShape_IsNotHiddenByASurfaceJustInFront()
     {
         using var renderer = new ModelRenderer(gpu.Device, gpu.Context);

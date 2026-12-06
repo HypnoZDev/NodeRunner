@@ -751,12 +751,29 @@ internal sealed class ModelLayer : IDisposable
         }
     }
 
-    private void Request(VisibleEntity entity)
+    private void Request(VisibleEntity entity) =>
+        Request(SlotOf(entity, _clock.Elapsed.TotalSeconds), _library?.GetArchetype(entity.Entity.ArchetypeHash));
+
+    // The model of an archetype, for what draws it by itself (grass): read like those of the objects and kept as
+    // long as it is asked for; null until it is loaded (or if it has none).
+    public GpuModel? SharedModel(uint archetypeHash)
     {
-        var slot = SlotOf(entity, _clock.Elapsed.TotalSeconds);
+        if (_library?.GetArchetype(archetypeHash) is not { } archetype || _catalog?.Locate(archetype) is not { } location)
+            return null;
+        double now = _clock.Elapsed.TotalSeconds;
+        var slot = SlotAt(location, now);
+        slot.LastUsed = now;
+        if (slot.Loaded)
+            return slot.Model;
+        if (_pendingCount < MaxPendingReads)
+            Request(slot, archetype);
+        return null;
+    }
+
+    private void Request(ModelSlot slot, Archetype? archetype)
+    {
         if (slot.Loaded || slot.Pending || _requests.Reader.Count >= MaxQueuedRequests)
             return;
-        var archetype = _library?.GetArchetype(entity.Entity.ArchetypeHash);
         int ticket = Volatile.Read(ref slot.Ticket) + 1;
         Volatile.Write(ref slot.Ticket, ticket);
         if (!_requests.Writer.TryWrite((slot, ticket, _generation, archetype?.BoundsMin ?? Vector3.Zero, archetype?.BoundsMax ?? Vector3.Zero)))

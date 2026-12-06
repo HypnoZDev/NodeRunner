@@ -58,6 +58,7 @@ internal sealed unsafe partial class MainForm : Form
     private readonly FolderWatch _folderWatch = new();
     private readonly TimecycleLayer _timecycleLayer = new();
     private readonly LodLightLayer _lodLightLayer = new();
+    private readonly GrassLayer _grassLayer = new();
     private readonly AudioZoneLayer _audioZoneLayer = new();
     private readonly OcclusionCuller _occlusionCuller = new();
     private readonly ModelLayer _modelLayer = new();
@@ -71,7 +72,7 @@ internal sealed unsafe partial class MainForm : Form
     public MainForm(AppState state)
     {
         _state = state;
-        _ui = new MainUi(state, _cameraController, _pathNodeLayer, _scenarioLayer, _navMeshLayer, _collisionLayer, _entityBoxLayer, _roomLayer, _occlusionLayer, _occlusionCuller, _modelLayer, _carGeneratorLayer, _timecycleLayer, _lodLightLayer, _audioZoneLayer);
+        _ui = new MainUi(state, _cameraController, _pathNodeLayer, _scenarioLayer, _navMeshLayer, _collisionLayer, _entityBoxLayer, _roomLayer, _occlusionLayer, _occlusionCuller, _modelLayer, _carGeneratorLayer, _timecycleLayer, _lodLightLayer, _audioZoneLayer, _grassLayer);
 
         Text = Program.Name; // Credit and version are in the menu bar and the About window.
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -234,6 +235,7 @@ internal sealed unsafe partial class MainForm : Form
         SaveCamera();
         // Its reading threads use the archives and the renderer: stopped first.
         _modelLayer.Dispose();
+        _grassLayer.Dispose();
         _state.World.Dispose();
         _state.Rdr.Dispose();
         _state.Sound.Dispose();

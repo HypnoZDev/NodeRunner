@@ -79,6 +79,7 @@ public sealed class ModelMesh
             BakedLighting = BakedLighting,
             ClassicPrelit = ClassicPrelit,
             NightColors = PickOrNull(NightColors, vertices),
+            GroundTint = PickOrNull(GroundTint, vertices),
             DarkeningDecal = DarkeningDecal,
             Terrain = Terrain is { } t ? new TerrainBlend
             {
@@ -117,6 +118,10 @@ public sealed class ModelMesh
     public bool ClassicPrelit { get; init; }
 
     public Vector4[]? NightColors { get; init; }
+
+    // Grass drawn in batches (GTA V grass_batch shaders): how much of each vertex takes the colour of the ground under
+    // the tuft (red of the second vertex colour, 0 to 1).
+    public float[]? GroundTint { get; init; }
 
     // Shadow or grime laid over a surface by the brightness of its texture: white darkens fully, black leaves the
     // surface as it is (GTA IV "gta_decal_dirt", e.g. shadows painted on interior floors). Drawn translucent.

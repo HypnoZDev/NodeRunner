@@ -150,6 +150,57 @@ PS_INPUT VSSkinned(VS_SKIN_INPUT input)
     return VS(v);
 }
 
+// Grass batches (GrassBatch): the model of a tuft drawn once per tuft, each placed from the bytes of the map file.
+cbuffer Grass : register(b4)
+{
+    float4 GrassMin;    // xyz: corner of the batch's box, w: how much the tufts lean with the ground (0 to 1).
+    float4 GrassSize;   // xyz: size of the box, w: distance beyond which no tuft is drawn.
+    float4 GrassScale;  // x: smallest size, y: largest, z: random change of size (share of y).
+    float4 GrassFade;   // Fewer tufts far away: x: distance where it starts, y: share gone at GrassSize.w, z: number of tufts.
+};
+
+PS_INPUT VSGrass(VS_INPUT input, uint4 place : TEXCOORD2, float4 ground : COLOR2, uint id : SV_InstanceID)
+{
+    // Position: 3 fractions of the box; slope of the ground: normal x and y in 8 bits each.
+    float3 origin = GrassMin.xyz + GrassSize.xyz * (float3(place.xyz) / 65535.0f);
+    float2 slope = float2(place.w & 255u, place.w >> 8) / 127.5f - 1.0f;
+    float3 n = normalize(lerp(float3(0.0f, 0.0f, 1.0f), float3(slope, sqrt(saturate(1.0f - dot(slope, slope)))), GrassMin.w));
+
+    // Turned and sized at random (the same for the same tuft every frame), shrunk away near the far end.
+    float random = frac(sin(dot(origin.xy, float2(12.9898f, 78.233f))) * 43758.5453f);
+    float s, c;
+    sincos(random * 6.2831853f, s, c);
+    float size = lerp(GrassScale.x, GrassScale.y, ground.a) + GrassScale.y * GrassScale.z * (2.0f * frac(random * 91.7f) - 1.0f);
+    float far = distance(origin, CameraFog.xyz);
+    size = max(size, 0.0f) * saturate((GrassSize.w - far) / (0.2f * GrassSize.w));
+    // The order of the tufts is random: the first ones are kept.
+    float kept = 1.0f - GrassFade.y * saturate((far - GrassFade.x) / max(GrassSize.w - GrassFade.x, 1.0f));
+    if ((float)id >= kept * GrassFade.z)
+        size = 0.0f;
+
+    // Up turned towards n (about the axis up x n).
+    float k = 1.0f / (1.0f + n.z);
+    float3x3 lean = float3x3(
+        n.z + n.y * n.y * k, -n.x * n.y * k, n.x,
+        -n.x * n.y * k, n.z + n.x * n.x * k, n.y,
+        -n.x, -n.y, n.z);
+    float3 p = float3(c * input.pos.x - s * input.pos.y, s * input.pos.x + c * input.pos.y, input.pos.z);
+    float3 normal = float3(c * input.normal.x - s * input.normal.y, s * input.normal.x + c * input.normal.y, input.normal.z);
+
+    PS_INPUT output;
+    float3 world = origin + mul(lean, p * size);
+    output.pos = mul(ViewProjection, float4(world, 1.0f));
+    output.world = world;
+    output.normal = mul(lean, normal);
+    output.uv = input.uv;
+    output.color = input.color;
+    output.weights = input.weights;
+    output.maskUv = input.maskUv;
+    // The colour of the ground under the tuft, on the parts of it the model says (red of the second vertex colour).
+    output.palette = lerp(1.0f, ground.rgb, input.weights.r);
+    return output;
+}
+
 // 1 in the sun, 0 in the shade of something closer to the sun; 1 beyond the shadow distance (faded in).
 float SunShadow(float3 world, float3 n)
 {
@@ -703,6 +754,15 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct GrassConstants
+    {
+        public Vector4 Min;
+        public Vector4 Size;
+        public Vector4 Scale;
+        public Vector4 Fade;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct ShadowConstants
     {
         public Matrix4x4 Cascade0, Cascade1, Cascade2;
@@ -805,6 +865,10 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
     private readonly ID3D11VertexShader _skinnedVertexShader;
     private readonly ID3D11InputLayout _skinnedInputLayout;
     private readonly ID3D11Buffer _boneBuffer;
+    private readonly ID3D11VertexShader _grassVertexShader;
+    private readonly ID3D11InputLayout _grassInputLayout;
+    private readonly ID3D11Buffer _grassBuffer;
+    private bool _grassDraw;
     private readonly float[] _boneRows = new float[MaxBones * 12];
     private VertexMode _vertexMode;
     private bool _shadowPass;
@@ -878,6 +942,18 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
         _skinnedInputLayout = device.CreateInputLayout(skinnedLayout, skinnedBytecode.Span);
         _boneBuffer = device.CreateBuffer(new BufferDescription(
             (uint)(MaxBones * 48), BindFlags.ConstantBuffer, ResourceUsage.Dynamic, CpuAccessFlags.Write));
+
+        ReadOnlyMemory<byte> grassBytecode = Compiler.Compile(ShaderSource, "VSGrass", "models", "vs_5_0");
+        _grassVertexShader = device.CreateVertexShader(grassBytecode.Span);
+        InputElementDescription[] grassLayout =
+        [
+            .. layout,
+            new("TEXCOORD", 2, Format.R16G16B16A16_UInt, 0, 1, InputClassification.PerInstanceData, 1),
+            new("COLOR", 2, Format.R8G8B8A8_UNorm, 8, 1, InputClassification.PerInstanceData, 1),
+        ];
+        _grassInputLayout = device.CreateInputLayout(grassLayout, grassBytecode.Span);
+        _grassBuffer = device.CreateBuffer(new BufferDescription(
+            (uint)sizeof(GrassConstants), BindFlags.ConstantBuffer, ResourceUsage.Dynamic, CpuAccessFlags.Write));
 
         _frameBuffer = device.CreateBuffer(new BufferDescription(
             (uint)sizeof(FrameConstants), BindFlags.ConstantBuffer, ResourceUsage.Dynamic, CpuAccessFlags.Write));
@@ -1062,7 +1138,8 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
             {
                 vertices[v++] = new ModelVertex(mesh.Positions[i], mesh.Normals[i], mesh.TexCoords[i], mesh.Colors[i],
                     terrain?.Weights[i] ?? (mesh.ClassicPrelit ? mesh.NightColors?[i] ?? mesh.Colors[i]
-                        : mesh.OcclusionTexCoords is { } occlusion ? Split(occlusion[i]) : Vector4.Zero),
+                        : mesh.OcclusionTexCoords is { } occlusion ? Split(occlusion[i])
+                        : mesh.GroundTint is { } ground ? new Vector4(ground[i], 0f, 0f, 0f) : Vector4.Zero),
                     terrain?.MaskTexCoords[i] ?? mesh.TintTexCoords?[i] ?? Vector2.Zero);
             }
             mesh.Indices.CopyTo(indices, x);
@@ -1259,13 +1336,26 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
         Plain,
         Skinned,
         Shadow,
+        Grass,
     }
 
     private void BindVertexMode(VertexMode mode)
     {
         _vertexMode = mode;
-        _context.IASetInputLayout(mode switch { VertexMode.Skinned => _skinnedInputLayout, VertexMode.Shadow => _shadowInputLayout, _ => _inputLayout });
-        _context.VSSetShader(mode switch { VertexMode.Skinned => _skinnedVertexShader, VertexMode.Shadow => _shadowVertexShader, _ => _vertexShader });
+        _context.IASetInputLayout(mode switch
+        {
+            VertexMode.Skinned => _skinnedInputLayout,
+            VertexMode.Shadow => _shadowInputLayout,
+            VertexMode.Grass => _grassInputLayout,
+            _ => _inputLayout,
+        });
+        _context.VSSetShader(mode switch
+        {
+            VertexMode.Skinned => _skinnedVertexShader,
+            VertexMode.Shadow => _shadowVertexShader,
+            VertexMode.Grass => _grassVertexShader,
+            _ => _vertexShader,
+        });
     }
 
     private void SetShadows(ShadowMaps? shadows)
@@ -1415,6 +1505,62 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
         }
     }
 
+    // A copy of the tufts of a grass batch on the GPU (safe on any thread). Null when the batch has none.
+    public GrassInstances? UploadGrass(byte[] instances)
+    {
+        int count = instances.Length / GrassInstances.Stride;
+        if (count == 0)
+            return null;
+        var buffer = _device.CreateBuffer(instances.AsSpan(0, count * GrassInstances.Stride),
+            new BufferDescription((uint)(count * GrassInstances.Stride), BindFlags.VertexBuffer, ResourceUsage.Immutable));
+        return new GrassInstances(buffer, count);
+    }
+
+    // Draws the model of a tuft once per tuft of a batch (solid pass only: grass is cut out, never translucent).
+    // min, size: the batch's box; scale: smallest size, largest, random change; lodDistance: no tuft beyond it;
+    // beyond fadeStart, fewer tufts, fadeRange of them gone at lodDistance; count: the first tufts drawn.
+    public void DrawGrass(GpuModel model, GrassInstances instances, Vector3 min, Vector3 size, Vector3 scale, float orientToTerrain,
+        float lodDistance, float fadeStart, float fadeRange, int count, Matrix4x4 viewProjection)
+    {
+        count = Math.Min(count, instances.Count);
+        if (count <= 0)
+            return;
+        if (_pass != ModelPass.Solid || _shadowPass)
+            return;
+        _grassDraw = true;
+        SetModel(model, Matrix4x4.Identity, viewProjection, Vector3.One, pickId: 0);
+        _grassDraw = false;
+        var constants = new GrassConstants
+        {
+            Min = new Vector4(min, orientToTerrain),
+            Size = new Vector4(size, lodDistance),
+            Scale = new Vector4(scale, 0f),
+            Fade = new Vector4(fadeStart, fadeRange, instances.Count, 0f),
+        };
+        var map = _context.Map(_grassBuffer, 0, MapMode.WriteDiscard);
+        Unsafe.Write((void*)map.DataPointer, constants);
+        _context.Unmap(_grassBuffer, 0);
+        _context.VSSetConstantBuffer(4, _grassBuffer);
+        _context.IASetVertexBuffer(1, instances.Buffer, (uint)GrassInstances.Stride);
+        foreach (var part in model.Parts)
+        {
+            if (part.BlendMode is MeshBlendMode.Translucent or MeshBlendMode.Water)
+                continue;
+            bool cutout = part.BlendMode == MeshBlendMode.Cutout;
+            SetPixelShader(cutout ? NormalsOutput ? _cutoutNormalPixelShader : _cutoutPixelShader
+                : NormalsOutput ? _opaqueNormalPixelShader : _opaquePixelShader);
+            SetRasterizer(Wireframe ? _wireframeRasterizerState : _doubleSidedRasterizerState);
+            SetTint(Vector3.One);
+            // Terrain.w = 2: times the colour worked out by VSGrass (the ground under the tuft).
+            SetMesh(0f, 0, false, false, new Vector4(0f, 0f, 0f, 2f));
+            SetSurface(part.NormalTexture, part.SpecularTexture, part.Shine, false);
+            SetFinish(VehicleSurface.None);
+            SetColorTexture(Untextured ? _white : part.Texture ?? _untextured);
+            FlushConstants();
+            _context.DrawIndexedInstanced((uint)part.IndexCount, (uint)count, (uint)part.FirstIndex, part.BaseVertex, 0);
+        }
+    }
+
     // Relief and shine textures of a part (characters, and the other meshes when loaded with them).
     private void SetSurface(GpuTexture? normal, GpuTexture? specular, Vector2 shine, bool character)
     {
@@ -1506,7 +1652,7 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
         _constantsDirty = true;
 
         bool skinned = model.SkinBuffer is not null && BonePose is not null;
-        var mode = skinned ? VertexMode.Skinned : _shadowPass ? VertexMode.Shadow : VertexMode.Plain;
+        var mode = _grassDraw ? VertexMode.Grass : skinned ? VertexMode.Skinned : _shadowPass ? VertexMode.Shadow : VertexMode.Plain;
         if (mode != _vertexMode)
             BindVertexMode(mode);
         if (skinned)
@@ -1603,6 +1749,9 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
         _skinnedInputLayout.Dispose();
         _skinnedVertexShader.Dispose();
         _boneBuffer.Dispose();
+        _grassBuffer.Dispose();
+        _grassInputLayout.Dispose();
+        _grassVertexShader.Dispose();
         _pickTranslucentPixelShader.Dispose();
         _pickCutoutPixelShader.Dispose();
         _pickOpaquePixelShader.Dispose();
@@ -1615,6 +1764,18 @@ uint PSPickTranslucent(PS_INPUT input) : SV_Target
         _cutoutNormalPixelShader.Dispose();
         _vertexShader.Dispose();
     }
+}
+
+// The tufts of a grass batch on the GPU, as the map file stores them (GrassBatch.InstanceSize bytes each).
+public sealed class GrassInstances(ID3D11Buffer buffer, int count) : IDisposable
+{
+    public const int Stride = 16;
+
+    internal ID3D11Buffer Buffer { get; } = buffer;
+    public int Count { get; } = count;
+    public long ByteSize => Count * (long)Stride;
+
+    public void Dispose() => Buffer.Dispose();
 }
 
 // The two passes of ModelRenderer, in drawing order.

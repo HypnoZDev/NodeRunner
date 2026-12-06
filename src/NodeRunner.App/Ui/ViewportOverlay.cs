@@ -21,6 +21,7 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
     [
         (L("Modèles 3D"), Icons.Box, [ModelLayer.LayerName]),
         (L("Eau"), Icons.Waves, [WaterLayer.LayerName]),
+        (L("Herbe"), Icons.TreePine, [GrassLayer.LayerName]),
         (L("Boîtes des objets"), Icons.Boxes, EntityBoxLayer.Categories.Select(EntityBoxLayer.LayerName).ToArray()),
         (L("Pathnodes (routes)"), Icons.Route, PathNodeLayer.Categories.Select(PathNodeLayer.LayerName).ToArray()),
         (L("Points de scénario"), Icons.Drama, ScenarioLayer.Categories.Select(ScenarioLayer.LayerName).ToArray()),

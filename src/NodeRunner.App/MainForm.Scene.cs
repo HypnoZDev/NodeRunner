@@ -155,6 +155,7 @@ internal sealed unsafe partial class MainForm
         else
         {
             _modelLayer.Update(_state.World, _modelRenderer, camera.Position, settings.ViewDistanceMultiplier, hour, modelsEnabled);
+            _grassLayer.Update(_state.World, _modelRenderer, camera.Position, modelsEnabled && _state.IsLayerVisible(GrassLayer.LayerName));
             _state.OpenDoors.Update(_state.World.Maps);
             _modelLayer.Doors = _state.OpenDoors;
         }
@@ -245,9 +246,16 @@ internal sealed unsafe partial class MainForm
                 image!.Bind(normals: false);
             DrawWater(sceneViewProjection, lighting, scene, image, traced);
         }
+        // The grass with the solid models (it gives its normals too), before the water.
+        bool grass = _state.Other is null && _state.IsLayerVisible(GrassLayer.LayerName);
         if (modelsEnabled)
             _modelLayer.Draw(_modelRenderer, sceneViewProjection, SelectedForDrawing, camera.Position, fogDistance > 0f ? fogDistance : float.PositiveInfinity,
-                PlayerAndWater, occlusionPreview ? _occlusionCuller : null);
+                () =>
+                {
+                    if (grass)
+                        _grassLayer.Draw(_modelRenderer, _modelLayer, sceneViewProjection, camera.Position);
+                    PlayerAndWater();
+                }, occlusionPreview ? _occlusionCuller : null);
         else
             PlayerAndWater();
 
