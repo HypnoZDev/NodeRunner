@@ -597,16 +597,25 @@ internal sealed partial class PropertiesPanel(AppState state, Action<uint> showM
 
     private void DrawLevelOfDetail(MapEntity entity, HashNames names, Action<MapEntity>? select = null)
     {
+        // Links and distances of GTA V's maps; an interior's objects are in its archetype, not in a map.
+        bool editable = select is null && state.Features.Editing && entity.Interior is null;
         select ??= e => state.Select(e);
+        if (editable)
+            DrawLodLinkButtons(entity);
         if (!Widgets.BeginProperties("##lod"))
             return;
 
-        Widgets.PropertyText(L("Niveau"), LevelName(entity.LodLevel));
-        if (entity.ChildLodDistance > 0f)
-            Widgets.PropertyText(L("Remplacé par ses enfants"), L($"à moins de {entity.ChildLodDistance:0} m"));
+        if (editable)
+            DrawLodValues(entity);
+        else
+        {
+            Widgets.PropertyText(L("Niveau"), LevelName(entity.LodLevel));
+            if (entity.ChildLodDistance > 0f)
+                Widgets.PropertyText(L("Remplacé par ses enfants"), L($"à moins de {entity.ChildLodDistance:0} m"));
+        }
 
         Widgets.Property(L("Parent"));
-        if (entity.Parent is { } parent)
+        if (entity.LodParent is { } parent)
         {
             if (Widgets.Link($"{names.Describe(parent.ArchetypeHash)}##parent", L($"Sélectionner le parent : {LevelName(parent.LodLevel)}")))
                 select(parent);
@@ -614,15 +623,15 @@ internal sealed partial class PropertiesPanel(AppState state, Action<uint> showM
         else
         {
             ImGui.AlignTextToFramePadding();
-            ImGui.TextUnformatted("aucun");
+            ImGui.TextUnformatted(L("aucun"));
         }
 
-        var children = entity.Children.Where(c => !c.IsDeleted).ToList();
+        var children = entity.LodChildren.ToList();
         Widgets.Property(L("Enfants"));
         if (children.Count == 0)
         {
             ImGui.AlignTextToFramePadding();
-            ImGui.TextUnformatted("aucun");
+            ImGui.TextUnformatted(L("aucun"));
         }
         else if (ImGui.TreeNode($"{children.Count}###children"))
         {
@@ -636,6 +645,77 @@ internal sealed partial class PropertiesPanel(AppState state, Action<uint> showM
             ImGui.TreePop();
         }
         Widgets.EndProperties();
+    }
+
+    // "Link to a LOD" (then a click on it in the 3D view) for the whole selection, "Remove the link".
+    private void DrawLodLinkButtons(MapEntity entity)
+    {
+        var selection = state.SelectedEntities.Contains(entity) ? state.SelectedEntities : [entity];
+        bool picking = state.LodParentPicking is not null;
+        bool linked = selection.Any(e => e.LodParent is not null);
+        float width = linked ? Widgets.SplitWidth(2) : ImGui.GetContentRegionAvail().X;
+        string what = selection.Count > 1 ? L($"les {selection.Count} objets sélectionnés") : L("cet objet");
+        if (Widgets.Button(picking ? L($"{Icons.Link}  Cliquez sur le LOD...") : L($"{Icons.Link}  Lier à un LOD"),
+                L($"Puis cliquez dans la vue 3D sur l'objet simplifié qui remplace {what} de loin (même YMAP ou YMAP parent). Échap pour annuler."), width))
+            state.LodParentPicking = picking ? null : selection;
+        if (!linked)
+            return;
+        ImGui.SameLine();
+        if (Widgets.Button(L($"{Icons.Unlink}  Retirer le lien"), L($"Plus de LOD pour {what} : affiché seulement jusqu'à sa propre distance."), width))
+            state.CutLodLinks(selection.Where(e => e.LodParent is not null).ToList());
+    }
+
+    private static readonly LodLevel[] EditableLevels =
+        [LodLevel.OrphanHd, LodLevel.Hd, LodLevel.Lod, LodLevel.Slod1, LodLevel.Slod2, LodLevel.Slod3, LodLevel.Slod4];
+
+    // Level and distances, one undo step per change (on release for the distances).
+    private void DrawLodValues(MapEntity entity)
+    {
+        Widgets.Property(L("Niveau"), L("Détail (HD) : remplacé de loin par son LOD. LOD / SLOD : versions simplifiées, de plus en plus lointaines."));
+        ImGui.SetNextItemWidth(-1);
+        if (ImGui.BeginCombo("##lod_level", LevelName(entity.LodLevel)))
+        {
+            foreach (var level in EditableLevels)
+            {
+                if (ImGui.Selectable(LevelName(level), level == entity.LodLevel) && level != entity.LodLevel)
+                    state.History.Add(LodValuesEdit.Apply([entity], level, entity.LodDistance, entity.ChildLodDistance,
+                        L($"Niveau de détail : {LevelName(level)}")));
+            }
+            ImGui.EndCombo();
+        }
+
+        Widgets.Property(L("Affiché jusqu'à (m)"), L("Distance d'affichage de l'objet (lodDist)."));
+        float distance = entity.LodDistance;
+        ImGui.SetNextItemWidth(-1);
+        if (ImGui.DragFloat("##lod_distance", ref distance, 1f, 0f, 20000f, "%.0f"))
+            entity.SetLod(entity.LodLevel, Math.Max(distance, 0f), entity.ChildLodDistance);
+        TrackLodEdit(entity, L("Distance d'affichage"));
+
+        if (entity.LodLevel is LodLevel.Hd or LodLevel.OrphanHd && entity.ChildLodDistance <= 0f)
+            return;
+        Widgets.Property(L("Remplacé par ses enfants à moins de (m)"), L("En deçà, ses objets détaillés s'affichent à sa place (childLodDist)."));
+        float childDistance = entity.ChildLodDistance;
+        ImGui.SetNextItemWidth(-1);
+        if (ImGui.DragFloat("##lod_child_distance", ref childDistance, 1f, 0f, 20000f, "%.0f"))
+            entity.SetLod(entity.LodLevel, entity.LodDistance, Math.Max(childDistance, 0f));
+        TrackLodEdit(entity, L("Distance des enfants"));
+    }
+
+    private (LodLevel Level, float Distance, float ChildDistance, bool Changed) _lodEditStart;
+
+    private void TrackLodEdit(MapEntity entity, string description)
+    {
+        if (ImGui.IsItemActivated())
+            _lodEditStart = (entity.LodLevel, entity.LodDistance, entity.ChildLodDistance, entity.IsLodChanged);
+        if (!ImGui.IsItemDeactivatedAfterEdit())
+            return;
+        var (level, distance, childDistance, changed) = _lodEditStart;
+        float newDistance = entity.LodDistance, newChildDistance = entity.ChildLodDistance;
+        if (newDistance == distance && newChildDistance == childDistance)
+            return;
+        // Back to where it was grabbed, then the edit puts the new values (undo restores the old ones).
+        entity.SetLod(level, distance, childDistance, changed);
+        state.History.Add(LodValuesEdit.Apply([entity], level, newDistance, newChildDistance, description));
     }
 
     private static void DrawFlags(MapEntity entity, MapLibrary library)

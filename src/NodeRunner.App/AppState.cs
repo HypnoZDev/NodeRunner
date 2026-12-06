@@ -813,11 +813,45 @@ internal sealed partial class AppState
     // Drops these objects' links to a lower-detail parent (broken, or ignored by the game).
     public void CutLodLinks(IReadOnlyList<Data.Maps.MapEntity> entities)
     {
-        var alive = entities.Where(e => !e.IsDeleted && !e.IsLodLinkCut).ToList();
+        var alive = entities.Where(e => !e.IsDeleted && (!e.IsLodLinkCut || e.ChosenLodParent is not null)).ToList();
         if (alive.Count == 0)
             return;
         History.Add(LodLinkCutEdit.Apply(alive, L($"Retirer le lien LOD de {alive.Count} objet(s)")));
         NotifyUndoable(L($"Lien LOD retiré pour {alive.Count} objet(s). Ctrl+Z pour annuler."));
+    }
+
+    // Objects waiting for a click on their lower-detail parent in the 3D view; forgotten once the selection changes.
+    public IReadOnlyList<Data.Maps.MapEntity>? LodParentPicking
+    {
+        get => _lodParentPicking is { } picking && picking.SequenceEqual(SelectedEntities) ? picking : null;
+        set => _lodParentPicking = value?.ToArray();
+    }
+
+    private IReadOnlyList<Data.Maps.MapEntity>? _lodParentPicking;
+
+    // Gives these objects a lower-detail parent (clicked in the 3D view).
+    public void LinkLodParent(IReadOnlyList<Data.Maps.MapEntity> children, Data.Maps.MapEntity parent)
+    {
+        var alive = children.Where(e => !e.IsDeleted).ToList();
+        if (alive.Count == 0 || parent.IsDeleted)
+            return;
+        string? refusal = LodLinks.Check(alive, parent) switch
+        {
+            LodLinks.Refusal.SameObject => L("Un objet ne peut pas être son propre LOD : cliquez sur un autre objet."),
+            LodLinks.Refusal.InsideInterior => L("Les objets d'un intérieur (MLO) n'ont pas de lien LOD."),
+            LodLinks.Refusal.OtherParentMap => L("Le YMAP de cet objet a déjà un YMAP parent : le LOD doit être dans ce YMAP parent ou dans le même YMAP."),
+            LodLinks.Refusal.NotCoarser => L("Le LOD doit être moins détaillé que ses enfants : changez d'abord son niveau de détail."),
+            _ => null,
+        };
+        if (refusal is not null)
+        {
+            Notify(refusal, warning: true);
+            return;
+        }
+        string name = World.Names?.Describe(parent.ArchetypeHash) ?? L("l'objet");
+        History.Add(LodParentEdit.Apply(alive, parent, L($"Lier {alive.Count} objet(s) au LOD {name}")));
+        LodParentPicking = null;
+        NotifyUndoable(L($"{alive.Count} objet(s) liés au LOD {name}. Ctrl+Z pour annuler."));
     }
 
     // Gives the selected doors another door model, fitted in their frame.

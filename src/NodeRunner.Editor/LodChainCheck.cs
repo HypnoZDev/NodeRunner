@@ -35,7 +35,7 @@ public static class LodChainCheck
         for (int i = 0; i < entities.Count; i++)
         {
             var entity = entities[i];
-            if (entity.IsDeleted || entity.IsLodLinkCut || entity.ParentIndex < 0)
+            if (entity.IsDeleted || entity.IsLodLinkCut || entity.ChosenLodParent is not null || entity.ParentIndex < 0)
                 continue;
             if (entity.LodLevel == LodLevel.OrphanHd)
             {
@@ -77,12 +77,16 @@ public sealed class LodLinkCutEdit : IEdit
     private LodLinkCutEdit(MapEntity[] entities, string description)
     {
         _entities = entities;
+        _before = [.. entities.Select(e => (e.ChosenLodParent, e.IsLodLinkCut))];
         Description = description;
     }
 
+    private readonly (MapEntity? Chosen, bool Cut)[] _before;
+
     public string Description { get; }
     public MapEntity? Subject => _entities[^1];
-    public IEnumerable<MapEntity> Entities => _entities;
+    // With the chosen parents losing a child: they count their children again.
+    public IEnumerable<MapEntity> Entities => _entities.Concat(_before.Select(b => b.Chosen).OfType<MapEntity>());
     public IReadOnlyList<MapEntity> Selection => _entities;
 
     public static LodLinkCutEdit Apply(IReadOnlyList<MapEntity> entities, string description)
@@ -96,13 +100,19 @@ public sealed class LodLinkCutEdit : IEdit
 
     public void Undo()
     {
-        foreach (var entity in _entities)
-            entity.SetLodLinkCut(false);
+        for (int i = 0; i < _entities.Length; i++)
+        {
+            _entities[i].SetLodLinkCut(_before[i].Cut);
+            _entities[i].ChooseLodParent(_before[i].Chosen);
+        }
     }
 
     public void Redo()
     {
         foreach (var entity in _entities)
+        {
             entity.SetLodLinkCut(true);
+            entity.ChooseLodParent(null);
+        }
     }
 }

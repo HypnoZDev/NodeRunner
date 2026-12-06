@@ -204,6 +204,44 @@ internal sealed class LodLinkCutCodec : EditCodec<LodLinkCutEdit>
     public override IEdit Apply(EditReader r, string description) => LodLinkCutEdit.Apply(r.ReadEntities(), description);
 }
 
+internal sealed class LodParentCodec : EditCodec<LodParentEdit>
+{
+    public override string Tag => "lod-parent";
+
+    protected override void Write(LodParentEdit edit, EditWriter w)
+    {
+        w.WriteEntities(edit.Selection);
+        w.WriteEntity(edit.Parent);
+    }
+
+    public override IEdit Apply(EditReader r, string description)
+    {
+        var children = r.ReadEntities();
+        return LodParentEdit.Apply(children, r.ReadEntity(), description);
+    }
+}
+
+internal sealed class LodValuesCodec : EditCodec<LodValuesEdit>
+{
+    public override string Tag => "lod-values";
+
+    protected override void Write(LodValuesEdit edit, EditWriter w)
+    {
+        w.WriteEntities(edit.Selection);
+        w.Write((int)edit.Level);
+        w.Write(edit.LodDistance);
+        w.Write(edit.ChildLodDistance);
+    }
+
+    public override IEdit Apply(EditReader r, string description)
+    {
+        var entities = r.ReadEntities();
+        var level = (LodLevel)r.ReadInt();
+        float distance = r.ReadFloat();
+        return LodValuesEdit.Apply(entities, level, distance, r.ReadFloat(), description);
+    }
+}
+
 internal sealed class DoorReplaceCodec : EditCodec<DoorReplaceEdit>
 {
     public override string Tag => "door-replace";

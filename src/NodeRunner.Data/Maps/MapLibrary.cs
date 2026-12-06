@@ -509,7 +509,7 @@ public sealed class MapLibrary
     public static bool HasLostChildren(MapEntity entity) =>
         !entity.IsDeleted && entity.Children.Count > 0 && KeptChildren(entity) < entity.ChildCount;
 
-    public static int KeptChildren(MapEntity entity) => entity.Children.Count(c => !c.IsDeleted && !c.IsLodLinkCut);
+    public static int KeptChildren(MapEntity entity) => entity.LodChildren.Count();
 
     // File names (without extension) of the maps only loaded by scripts and missions that can be switched on or off,
     // sorted.

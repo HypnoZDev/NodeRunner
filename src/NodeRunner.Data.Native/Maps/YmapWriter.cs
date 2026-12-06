@@ -51,6 +51,14 @@ public sealed class YmapWriter : IMapDataWriter
                 WriteExitPortals(document, items[i], kept[i], archetypes);
         }
         WriteEntityPointers(document, mapData, items, template);
+        BinaryPrimitives.WriteUInt32LittleEndian(mapData.AsSpan(12), map.ParentHash);
+        // Levels changed in the editor: the map says which levels it holds (only ever added to the file's).
+        if (kept.Any(e => e.IsLodChanged))
+        {
+            var (flags, contentFlags) = MapFlags(kept);
+            BinaryPrimitives.WriteUInt32LittleEndian(mapData.AsSpan(16), BinaryPrimitives.ReadUInt32LittleEndian(mapData.AsSpan(16)) | flags);
+            BinaryPrimitives.WriteUInt32LittleEndian(mapData.AsSpan(20), BinaryPrimitives.ReadUInt32LittleEndian(mapData.AsSpan(20)) | contentFlags);
+        }
         WriteArray(document, mapData, SpotArray, map.CarGenerators, s => s.SourceIndex, s => s.IsDeleted, WriteCarGenerator, borrowed);
         WriteArray(document, mapData, ZoneArray, map.TimecycleModifiers, z => z.SourceIndex, z => z.IsDeleted, WriteTimecycle, borrowed);
         WriteLights(document, mapData, map);
@@ -366,9 +374,22 @@ public sealed class YmapWriter : IMapDataWriter
         WriteFloat(data, o + YmapReader.EntityScaleXy, entity.Scale.X);
         WriteFloat(data, o + YmapReader.EntityScaleZ, entity.Scale.Z);
 
+        if (entity.IsLodChanged)
+        {
+            WriteFloat(data, o + 76, entity.LodDistance);
+            WriteFloat(data, o + 80, entity.ChildLodDistance);
+            BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(o + 84), (int)entity.LodLevel);
+        }
+
         // Lower-detail parent: its index in its own map once the deleted entities are left out. Links the map
         // library did not make (parent in a map loaded by scripts only...) are kept as they are.
-        if (entity.IsLodLinkCut)
+        if (entity.ChosenLodParent is { IsDeleted: false, Map: { } chosenMap } chosen)
+        {
+            uint flags = chosenMap == entity.Map ? entity.Flags & ~LodInParentMapFlag : entity.Flags | LodInParentMapFlag;
+            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(o + 12), flags);
+            BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(o + YmapReader.EntityParentIndex), chosenMap.KeptIndexOf(chosen));
+        }
+        else if (entity.IsLodLinkCut || entity.ChosenLodParent is not null)
         {
             BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(o + 12), entity.Flags & ~LodInParentMapFlag);
             BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(o + YmapReader.EntityParentIndex), -1);
@@ -379,7 +400,7 @@ public sealed class YmapWriter : IMapDataWriter
             BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(o + YmapReader.EntityParentIndex), parentMap.KeptIndexOf(parent));
         // Children left: deleted now, or missing from a saved child map (deleted in an earlier session). The game keeps
         // drawing a simplified model until all its declared children are there.
-        if (MapLibrary.HasLostChildren(entity))
+        if (MapLibrary.HasLostChildren(entity) || entity.ChosenLodChildren.Count > 0)
             BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(o + YmapReader.EntityChildCount), MapLibrary.KeptChildren(entity));
     }
 

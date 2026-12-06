@@ -112,7 +112,9 @@ public sealed class EditCodecs
         .Add(new ArchetypeCodec())
         .Add(new DoorReplaceCodec())
         .Add(new GuidCodec())
-        .Add(new LodLinkCutCodec());
+        .Add(new LodLinkCutCodec())
+        .Add(new LodParentCodec())
+        .Add(new LodValuesCodec());
 
     public bool CanShare(IEdit edit) => _byType.ContainsKey(edit.GetType());
 

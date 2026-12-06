@@ -46,6 +46,7 @@ internal static class Icons
     public const string House = "\ue0f5";
     public const string Info = "\ue0f9";
     public const string Layers = "\ue529";
+    public const string Link = "\ue102";
     public const string ListTree = "\ue408";
     public const string LoaderCircle = "\ue10a";
     public const string Map = "\ue110";
@@ -90,6 +91,7 @@ internal static class Icons
     public const string TreePine = "\ue2f4";
     public const string TriangleAlert = "\ue193";
     public const string Undo = "\ue2a1";
+    public const string Unlink = "\ue19c";
     public const string Users = "\ue1a4";
     public const string Video = "\ue1a5";
     public const string Waypoints = "\ue542";

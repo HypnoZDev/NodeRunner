@@ -296,6 +296,40 @@ public sealed class MapEntity
 
     public void SetLodLinkCut(bool cut) => IsLodLinkCut = cut;
 
+    // Lower-detail parent chosen in the editor, in this map or in its parent map: written in place of the file's link
+    // (which is cut meanwhile).
+    public MapEntity? ChosenLodParent { get; private set; }
+
+    // Objects that chose this one as their lower-detail parent.
+    public IReadOnlyList<MapEntity> ChosenLodChildren => _chosenLodChildren ?? (IReadOnlyList<MapEntity>)[];
+    private List<MapEntity>? _chosenLodChildren;
+
+    public void ChooseLodParent(MapEntity? parent)
+    {
+        ChosenLodParent?._chosenLodChildren?.Remove(this);
+        ChosenLodParent = parent;
+        if (parent is not null)
+            (parent._chosenLodChildren ??= []).Add(this);
+    }
+
+    // The lower-detail parent as it will be saved.
+    public MapEntity? LodParent => ChosenLodParent ?? (IsLodLinkCut ? null : Parent);
+
+    // Children as they will be saved: linked in the file (link kept) or chosen in the editor.
+    public IEnumerable<MapEntity> LodChildren =>
+        Children.Where(c => !c.IsDeleted && !c.IsLodLinkCut).Concat(ChosenLodChildren.Where(c => !c.IsDeleted));
+
+    // Level and distances changed in the editor: written in place of the file's.
+    public bool IsLodChanged { get; private set; }
+
+    public void SetLod(LodLevel level, float lodDistance, float childLodDistance, bool changed = true)
+    {
+        _lodLevel = level;
+        _lodDistance = lodDistance;
+        _childLodDistance = childLodDistance;
+        IsLodChanged = changed;
+    }
+
     // Render flags: only drawn in shadows, in reflections, in water reflections, in mirrors.
     private const uint OnlyInShadowsOrReflections = 0x800000 | 0x2000000 | 0x8000000 | 0x20000000;
 
@@ -303,11 +337,14 @@ public sealed class MapEntity
     // tunnel in reflections): they must not be drawn in the normal view.
     public bool IsDrawnInMainView => (Flags & OnlyInShadowsOrReflections) == 0;
 
-    public float LodDistance { get; init; }
+    public float LodDistance { get => _lodDistance; init => _lodDistance = value; }
+    private float _lodDistance;
 
-    public float ChildLodDistance { get; init; }
+    public float ChildLodDistance { get => _childLodDistance; init => _childLodDistance = value; }
+    private float _childLodDistance;
 
-    public LodLevel LodLevel { get; init; }
+    public LodLevel LodLevel { get => _lodLevel; init => _lodLevel = value; }
+    private LodLevel _lodLevel;
     public int ChildCount { get; init; }
 
     public bool IsInterior { get; init; }

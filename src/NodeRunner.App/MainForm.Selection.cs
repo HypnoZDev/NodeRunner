@@ -119,6 +119,11 @@ internal sealed unsafe partial class MainForm
                 _state.OpeningTool = null;
                 return;
             }
+            if (e.KeyCode == Keys.Escape && !ImGui.GetIO().WantCaptureKeyboard && _state.LodParentPicking is not null)
+            {
+                _state.LodParentPicking = null;
+                return;
+            }
             // A collision corner chosen: Escape goes back to the whole selection first.
             if (e.KeyCode == Keys.Escape && !ImGui.GetIO().WantCaptureKeyboard && !_ui.IsGizmoDragging && _state.SelectedCollisionCorner is not null)
             {
@@ -350,6 +355,16 @@ internal sealed unsafe partial class MainForm
         {
             if (_state.IsLayerVisible(ModelLayer.LayerName))
                 _state.Gta4Selection = _modelLayer.Pick(_modelRenderer, _pickBuffer, viewProjection, scene.Width, scene.Height, click.X - scene.X, click.Y - scene.Y);
+            return;
+        }
+        // Choosing the lower-detail parent of the selected objects: the click goes to the link, the selection stays.
+        if (_state.LodParentPicking is { } lodChildren)
+        {
+            if (_state.IsLayerVisible(ModelLayer.LayerName)
+                && _modelLayer.PickHit(_modelRenderer, _pickBuffer, viewProjection, scene.Width, scene.Height, click.X - scene.X, click.Y - scene.Y, lodChildren.ToHashSet()) is { } lod)
+                _state.LinkLodParent(lodChildren, lod.Entity);
+            else
+                _state.Notify(L("Cliquez sur l'objet LOD dans la vue 3D (Échap pour annuler)."), warning: true);
             return;
         }
         // A car of the vehicle recording viewer (a click elsewhere lets it go).
