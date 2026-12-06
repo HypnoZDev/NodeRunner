@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using NodeRunner.Data.FileSystem;
 
 namespace NodeRunner.Data.Hashing;
@@ -53,33 +54,56 @@ public sealed class HashNames
     // models, which are stored in dictionaries (.ydd) keeping only hashes.
     public static HashNames FromFileNames(GameContent content, IReadOnlySet<uint> wanted)
     {
+        // One extension per thread; the names are added in the same order as one after the other, so that the same
+        // name wins when two share a hash.
+        var found = new List<(uint Hash, string Name, string? Ending)>[NamedExtensions.Length];
+        Parallel.For(0, NamedExtensions.Length, i =>
+            found[i] = NamesOf(content.EnumerateFiles(NamedExtensions[i], withInactiveFallback: true), wanted));
+
         var names = new HashNames();
-        void AddIfWanted(string name)
+        foreach (var list in found)
         {
-            if (wanted.Contains(Joaat.Hash(name)))
-                names.Add(name);
-        }
-
-        foreach (var extension in NamedExtensions)
-        {
-            foreach (var path in content.EnumerateFiles(extension, withInactiveFallback: true))
+            foreach (var (hash, name, ending) in list)
             {
-                string name = Path.GetFileNameWithoutExtension(path);
-                names.Add(name);
-                AddIfWanted(name + "_lod");
-                AddIfWanted(name + "_loda");
-                AddIfWanted(name + "_lodb");
-
-                foreach (var suffix in GroupDictionarySuffixes)
-                {
-                    if (!name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
-                        continue;
-                    string group = name[..^suffix.Length];
-                    for (int i = 0; i <= MaxGroupNumber; i++)
-                        AddIfWanted($"{group}_{i:00}_lod");
-                }
+                ref string? value = ref CollectionsMarshal.GetValueRefOrAddDefault(names._names, hash, out bool exists);
+                if (!exists)
+                    value = (ending is null ? name : name + ending).ToLowerInvariant();
             }
         }
         return names;
+    }
+
+    private static readonly string[] LodEndings = ["_lod", "_loda", "_lodb"];
+
+    private static List<(uint Hash, string Name, string? Ending)> NamesOf(List<string> paths, IReadOnlySet<uint> wanted)
+    {
+        var found = new List<(uint, string, string?)>(paths.Count + paths.Count / 4);
+        foreach (var path in paths)
+        {
+            string name = Path.GetFileNameWithoutExtension(path);
+            uint start = Joaat.Mix(0, name);
+            found.Add((Joaat.Finish(start), name, null));
+            foreach (var ending in LodEndings)
+            {
+                uint hash = Joaat.Finish(Joaat.Mix(start, ending));
+                if (wanted.Contains(hash))
+                    found.Add((hash, name, ending));
+            }
+
+            foreach (var suffix in GroupDictionarySuffixes)
+            {
+                if (!name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                string group = name[..^suffix.Length];
+                for (int i = 0; i <= MaxGroupNumber; i++)
+                {
+                    string member = $"{group}_{i:00}_lod";
+                    uint hash = Joaat.Hash(member);
+                    if (wanted.Contains(hash))
+                        found.Add((hash, member, null));
+                }
+            }
+        }
+        return found;
     }
 }
