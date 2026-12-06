@@ -51,15 +51,18 @@ internal static class NavMeshFileSaver
                 }
                 string? own = source.ProjectFileOf(name);
                 var first = own is not null ? NavMeshSource.ReadDisk(own) : catalog.ReadFile(key);
+                if (first is null && !edits.HasOwnChanges(name))
+                    continue; // Next to a changed tile, but no navmesh there.
                 if (first is null)
                 {
                     report.Errors.Add(L($"{name} : fichier du jeu introuvable"));
                     continue;
                 }
-                var bytes = YnvWriter.Write(edits.Apply(name, first));
+                var applied = edits.Apply(name, first);
+                var bytes = YnvWriter.Write(applied);
                 // Read back: a file the game could not read must never replace a good one.
                 var back = YnvReader.ReadFile(ResourceFile.Read(bytes).Content);
-                if (back.Polygons.Count != first.Polygons.Count)
+                if (back.Polygons.Count != applied.Polygons.Count || back.Vertices.Count != applied.Vertices.Count)
                     throw new InvalidDataException(L("relecture différente"));
                 string target = Path.Combine(folder, name);
                 if (keepOriginals && own is not null && string.Equals(Path.GetFullPath(own), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))

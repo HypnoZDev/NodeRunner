@@ -89,3 +89,53 @@ public sealed class NavMeshMoveEdit : IEdit
             _edits.SetPosition(v, position);
     }
 }
+
+// Navmesh polygons added or deleted, with their new vertices and what lies across their sides (and across the sides
+// of the polygons next to them), undone as one step.
+public sealed class NavMeshShapeEdit : IEdit
+{
+    public sealed record Change
+    {
+        public IReadOnlyList<(NavMeshPolygonRef Polygon, bool Deleted, int BasePolygons)> Deleted { get; init; } = [];
+        public IReadOnlyList<(NavMeshPolygonRef Polygon, NavMeshAddedPolygon? Added, int BasePolygons)> Added { get; init; } = [];
+        public IReadOnlyList<(NavMeshVertexRef Vertex, System.Numerics.Vector3? Position)> Vertices { get; init; } = [];
+        public IReadOnlyList<(NavMeshEdgeRef Edge, NavMeshLinkTarget? Target)> Links { get; init; } = [];
+    }
+
+    private readonly NavMeshEdits _edits;
+
+    public NavMeshShapeEdit(NavMeshEdits edits, string description, Change after)
+    {
+        _edits = edits;
+        Description = description;
+        After = after;
+        Before = new Change
+        {
+            Deleted = after.Deleted.Select(d => (d.Polygon, edits.IsDeleted(d.Polygon), d.BasePolygons)).ToList(),
+            Added = after.Added.Select(a => (a.Polygon, edits.AddedOf(a.Polygon), a.BasePolygons)).ToList(),
+            Vertices = after.Vertices.Select(v => (v.Vertex, edits.PositionOf(v.Vertex))).ToList(),
+            Links = after.Links.Select(l => (l.Edge, edits.LinkOf(l.Edge))).ToList(),
+        };
+    }
+
+    public string Description { get; }
+    public MapEntity? Subject => null;
+    public Change After { get; }
+    public Change Before { get; }
+
+    public void Redo() => Set(After);
+
+    public void Undo() => Set(Before);
+
+    private void Set(Change change)
+    {
+        foreach (var (v, at) in change.Vertices)
+            _edits.SetPosition(v, at);
+        foreach (var (p, added, count) in change.Added)
+            _edits.SetAdded(p, added, count);
+        foreach (var (p, deleted, count) in change.Deleted)
+            _edits.SetDeleted(p, deleted, count);
+        foreach (var (e, target) in change.Links)
+            _edits.SetLink(e, target);
+    }
+}

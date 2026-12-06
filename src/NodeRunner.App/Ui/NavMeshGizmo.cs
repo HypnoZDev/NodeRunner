@@ -59,7 +59,7 @@ internal sealed class NavMeshGizmo(AppState state, NavMeshLayer layer)
         _hovered = default;
         _hoveredCorner = -1;
         var selection = state.SelectedNavPolygons;
-        if (state.Tool != TransformTool.NavMesh || selection.Count == 0)
+        if (state.Tool != TransformTool.NavMesh || selection.Count == 0 || state.NavDraw is not null)
         {
             _drag = null;
             _corners = [];

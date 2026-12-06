@@ -461,6 +461,96 @@ internal sealed class NavMeshMoveCodec : EditCodec<NavMeshMoveEdit>
     }
 }
 
+internal sealed class NavMeshShapeCodec : EditCodec<NavMeshShapeEdit>
+{
+    public override string Tag => "navmesh-shape";
+
+    protected override void Write(NavMeshShapeEdit edit, EditWriter w)
+    {
+        var after = edit.After;
+        w.WriteList(after.Deleted, d =>
+        {
+            Write(w, d.Polygon);
+            w.Write(d.Deleted);
+            w.Write(d.BasePolygons);
+        });
+        w.WriteList(after.Added, a =>
+        {
+            Write(w, a.Polygon);
+            w.Write(a.BasePolygons);
+            w.Write(a.Added is not null);
+            if (a.Added is { } added)
+            {
+                w.WriteList(added.Vertices, w.Write);
+                w.Write(added.Flags.Flags0);
+                w.Write(added.Flags.Flags1);
+                w.Write(added.Flags.Flags2);
+            }
+        });
+        w.WriteList(after.Vertices, v =>
+        {
+            w.Write(v.Vertex.Tile);
+            w.Write(v.Vertex.Vertex);
+            w.Write(v.Position.HasValue);
+            w.Write(v.Position ?? default);
+        });
+        w.WriteList(after.Links, l =>
+        {
+            w.Write(l.Edge.Tile);
+            w.Write(l.Edge.Polygon);
+            w.Write(l.Edge.Corner);
+            w.Write(l.Target.HasValue);
+            var target = l.Target ?? default;
+            w.Write(target.Tile ?? "");
+            w.Write(target.Polygon);
+        });
+    }
+
+    private static void Write(EditWriter w, NodeRunner.Data.NavMeshes.NavMeshPolygonRef polygon)
+    {
+        w.Write(polygon.Tile);
+        w.Write(polygon.Polygon);
+    }
+
+    private static NodeRunner.Data.NavMeshes.NavMeshPolygonRef ReadPolygon(EditReader r) => new(r.ReadString(), r.ReadInt());
+
+    public override IEdit Apply(EditReader r, string description)
+    {
+        var deleted = r.ReadList(() => (ReadPolygon(r), r.ReadBool(), r.ReadInt()));
+        var added = r.ReadList(() =>
+        {
+            var polygon = ReadPolygon(r);
+            int count = r.ReadInt();
+            NodeRunner.Data.NavMeshes.NavMeshAddedPolygon? shape = null;
+            if (r.ReadBool())
+            {
+                var vertices = r.ReadList(r.ReadInt);
+                shape = new(vertices, new NodeRunner.Data.NavMeshes.NavMeshPolygonFlags(r.ReadUShort(), r.ReadUInt(), r.ReadUInt()));
+            }
+            return (polygon, shape, count);
+        });
+        var vertices = r.ReadList(() =>
+        {
+            var vertex = new NodeRunner.Data.NavMeshes.NavMeshVertexRef(r.ReadString(), r.ReadInt());
+            bool has = r.ReadBool();
+            var position = r.ReadVector3();
+            return (vertex, has ? position : (System.Numerics.Vector3?)null);
+        });
+        var links = r.ReadList(() =>
+        {
+            var edge = new NodeRunner.Data.NavMeshes.NavMeshEdgeRef(r.ReadString(), r.ReadInt(), r.ReadInt());
+            bool has = r.ReadBool();
+            var target = new NodeRunner.Data.NavMeshes.NavMeshLinkTarget(r.ReadString(), r.ReadInt());
+            return (edge, has ? target : (NodeRunner.Data.NavMeshes.NavMeshLinkTarget?)null);
+        });
+        var edits = r.Context.NavMeshes ?? throw new InvalidOperationException("No navmesh edits here.");
+        var edit = new NavMeshShapeEdit(edits, description,
+            new NavMeshShapeEdit.Change { Deleted = deleted, Added = added, Vertices = vertices, Links = links });
+        edit.Redo();
+        return edit;
+    }
+}
+
 internal sealed class CollisionAddCodec : EditCodec<CollisionAddEdit>
 {
     public override string Tag => "collision-add";

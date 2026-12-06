@@ -499,6 +499,7 @@ internal sealed unsafe partial class MainForm : Form
         _ui.Draw();
         DrawCollisionRectangle();
         DrawCollisionDrawing();
+        DrawNavDrawing();
         ImGui.Render();
         _input.UpdateCursor();
         _timings?.Mark(Diagnostics.FrameTimings.Phase.Interface);
@@ -520,6 +521,7 @@ internal sealed unsafe partial class MainForm : Form
         PickCollision(scene);
         PlaceRequestedObject(scene);
         UpdatePlacement(scene);
+        UpdateNavDrawing(scene);
         StartRequestedPlay(scene);
         _timings?.Mark(Diagnostics.FrameTimings.Phase.Picking);
         graphics.BeginFrame(BackgroundColor);

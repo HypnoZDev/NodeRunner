@@ -81,6 +81,7 @@ public sealed class EditCodecs
         .Add(new CollisionOpeningCodec())
         .Add(new NavMeshFlagsCodec())
         .Add(new NavMeshMoveCodec())
+        .Add(new NavMeshShapeCodec())
         .Add(new PathNodeMoveCodec())
         .Add(new PathNodeValuesCodec())
         .Add(new PathNodeDeleteCodec())

@@ -110,6 +110,7 @@ internal sealed class MainUi
         _roomGizmo = new RoomGizmo(state);
         _collisionGizmo = new CollisionGizmo(state, collisionLayer);
         _navMeshGizmo = new NavMeshGizmo(state, navMeshLayer);
+        _navMeshLayer = navMeshLayer;
         _deleteWindow = new DeleteWindow(state);
         _interiorWindow = new InteriorWindow(state);
         _imagePropWindow = new ImagePropWindow(state);
@@ -328,6 +329,7 @@ internal sealed class MainUi
     private readonly RoomGizmo _roomGizmo;
     private readonly CollisionGizmo _collisionGizmo;
     private readonly NavMeshGizmo _navMeshGizmo;
+    private readonly NavMeshLayer _navMeshLayer;
     private readonly DeleteWindow _deleteWindow;
     private readonly SettingsWindow _settingsWindow;
     private readonly InteriorWindow _interiorWindow;
@@ -721,7 +723,7 @@ internal sealed class MainUi
             if (_state.Tool == TransformTool.Collision)
                 _state.DeleteSelectedCollision();
             else if (_state.Tool == TransformTool.NavMesh)
-                _state.Notify(L("Supprimer des polygones du navmesh : pas encore possible."), warning: true);
+                _state.DeleteNavPolygons(_navMeshLayer);
             else if (_state.SelectedOccluder is not null)
                 _state.DeleteSelectedOccluder();
             else if (_state.SelectedCarGenerator is not null)

@@ -22,6 +22,8 @@ internal sealed class NavMeshProperties(AppState state, NavMeshLayer layer)
                 + L("Une tuile modifiée est écrite dans le projet au Ctrl+S et ajoutée à la ressource à l'export FiveM."), wrap: true);
         }
 
+        DrawAdding();
+
         var selection = state.SelectedNavPolygons;
         if (selection.Count == 0)
         {
@@ -63,8 +65,36 @@ internal sealed class NavMeshProperties(AppState state, NavMeshLayer layer)
             DrawOptions(flags);
 
         ImGui.Dummy(new Vector2(0, 4));
+        if (Widgets.Button(L("Supprimer")))
+            state.DeleteNavPolygons(layer);
+        ImGui.SameLine();
         if (Widgets.Button(L("Désélectionner")))
             state.SelectNavPolygons([], CollisionSelectMode.Replace);
+    }
+
+    // Adding a polygon: a button, then the corners are clicked in the 3D view.
+    private void DrawAdding()
+    {
+        ImGui.Dummy(new Vector2(0, 4));
+        if (state.NavDraw is not { } corners)
+        {
+            if (Widgets.Button(L("Ajouter un polygone")))
+                state.NavDraw = [];
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort))
+                ImGui.SetTooltip(L("Clique les coins du nouveau polygone dans la vue 3D, puis sur le premier coin (ou Entrée).\n")
+                    + L("Ses côtés posés sur ceux des polygones voisins sont reliés à eux : les PNJ passent de l'un à l'autre."));
+            return;
+        }
+        Widgets.Hint(L($"Ajout d'un polygone : {corners.Count} coin(s). Clique les coins dans la vue 3D (ils se collent aux coins du navmesh), ")
+            + L("puis sur le premier coin ou Entrée. Retour arrière : enlever le dernier coin."), wrap: true);
+        if (Widgets.Button(L("Créer le polygone")) && corners.Count > 0)
+        {
+            if (state.AddNavPolygon(layer, corners) is not null)
+                corners.Clear();
+        }
+        ImGui.SameLine();
+        if (Widgets.Button(L("Arrêter")))
+            state.NavDraw = null;
     }
 
     private void DrawOptions(List<(NavMeshPolygonRef Polygon, NavMeshPolygonFlags Shown, NavMeshPolygonFlags Own)> flags)

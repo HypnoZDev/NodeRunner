@@ -80,6 +80,30 @@ internal sealed unsafe partial class MainForm
                 _state.StopPlacement();
                 return;
             }
+            // Drawing a navmesh polygon: Escape takes the corners away, then stops; Enter makes it; Backspace takes the last.
+            if (_state.NavDraw is { } navCorners && !ImGui.GetIO().WantCaptureKeyboard)
+            {
+                if (e.KeyCode == Keys.Escape)
+                {
+                    if (navCorners.Count > 0)
+                        navCorners.Clear();
+                    else
+                        _state.NavDraw = null;
+                    _navHoverKey = null;
+                    return;
+                }
+                if (e.KeyCode == Keys.Enter)
+                {
+                    FinishNavPolygon();
+                    return;
+                }
+                if (e.KeyCode == Keys.Back && navCorners.Count > 0)
+                {
+                    navCorners.RemoveAt(navCorners.Count - 1);
+                    _navHoverKey = null;
+                    return;
+                }
+            }
             // Escape while drawing collision surfaces: the corners placed go, then the drawing stops.
             if (e.KeyCode == Keys.Escape && !ImGui.GetIO().WantCaptureKeyboard && _state.CollisionDraw is { } drawing)
             {
@@ -118,7 +142,7 @@ internal sealed unsafe partial class MainForm
 
     private void DrawCollisionRectangle()
     {
-        if (_collisionDragStart is { } start && IsDrag(start, _collisionDragCurrent) && _state.CollisionDraw is null)
+        if (_collisionDragStart is { } start && IsDrag(start, _collisionDragCurrent) && _state.CollisionDraw is null && _state.NavDraw is null)
             DrawDragRectangle(start, _collisionDragCurrent, new Vector4(1f, 0.62f, 0.1f, 0.12f), new Vector4(1f, 0.75f, 0.3f, 0.9f));
         if (_selectDragStart is { } from && IsDrag(from, _selectDragCurrent) && CanPickRectangle)
         {
@@ -194,6 +218,12 @@ internal sealed unsafe partial class MainForm
         _collisionPickRequest = null;
         if (_state.Tool == TransformTool.NavMesh)
         {
+            if (_state.NavDraw is not null)
+            {
+                if (!IsDrag(a, b))
+                    AddNavCorner();
+                return;
+            }
             PickNavPolygons(scene, a, b, control);
             return;
         }

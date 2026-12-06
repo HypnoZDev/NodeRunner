@@ -37,6 +37,7 @@ internal sealed class NavMeshLayer : IDisposable
     private readonly CancellationTokenSource _stop = new();
 
     private NavMeshCatalog? _catalog;
+    private NavMeshEdits? _edits;
     private NavMeshSource? _source;
     private volatile int _generation;
     private int _editsRevision = -1;
@@ -99,6 +100,7 @@ internal sealed class NavMeshLayer : IDisposable
         if (enabled)
             RequestTiles(position, radius);
 
+        _edits = edits;
         BuildArrivedTiles(renderer, edits);
         if (edits.Revision != _editsRevision)
         {
@@ -142,8 +144,9 @@ internal sealed class NavMeshLayer : IDisposable
     {
         var meshes = _tiles.Where(t => t.Value.Shown is not null)
             .Select(t => (t.Key.FileName, PickMesh(t.Value.Shown!, isVisible)));
+        var byName = ShownByName();
         return CollisionPicker.Pick(meshes, viewProjection, viewport, rectMin, rectMax)
-            .Select(p => new NavMeshPolygonRef(p.Path, p.Polygon)).ToHashSet();
+            .Select(p => new NavMeshPolygonRef(p.Path, byName[p.Path].PolygonNumbers[p.Polygon])).ToHashSet();
     }
 
     // The polygons of a tile as triangles numbered like their polygon (hidden surfaces left out).
@@ -179,14 +182,15 @@ internal sealed class NavMeshLayer : IDisposable
     public List<(NavMeshPolygonRef Polygon, NavMeshPolygonFlags Shown, NavMeshPolygonFlags Own)> FlagsOf(IEnumerable<NavMeshPolygonRef> polygons)
     {
         var result = new List<(NavMeshPolygonRef, NavMeshPolygonFlags, NavMeshPolygonFlags)>();
-        var byName = _tiles.Where(t => t.Value.Base is not null && t.Value.Shown is not null)
-            .ToDictionary(t => t.Key.FileName, t => t.Value, StringComparer.OrdinalIgnoreCase);
+        var byName = ShownByName();
         foreach (var p in polygons)
         {
-            if (!byName.TryGetValue(p.Tile, out var tile) || p.Polygon < 0 || p.Polygon >= tile.Base!.Polygons.Count)
+            if (!byName.TryGetValue(p.Tile, out var tile) || !tile.ShownIndex.TryGetValue(p.Polygon, out int index))
                 continue;
-            var shown = tile.Shown!.Polygons[p.Polygon];
-            result.Add((p, new NavMeshPolygonFlags(shown.Flags0, shown.Flags1, shown.Flags2), NavMeshPolygonFlags.Of(tile.Base.Polygons[p.Polygon])));
+            var shown = tile.Shown!.Polygons[index];
+            var own = p.Polygon < tile.Base!.Polygons.Count ? NavMeshPolygonFlags.Of(tile.Base.Polygons[p.Polygon])
+                : _edits?.AddedOf(p)?.Flags ?? default;
+            result.Add((p, new NavMeshPolygonFlags(shown.Flags0, shown.Flags1, shown.Flags2), own));
         }
         return result;
     }
@@ -194,13 +198,118 @@ internal sealed class NavMeshLayer : IDisposable
     // Corners of a shown polygon, or null when its tile is not loaded.
     public IReadOnlyList<Vector3>? CornersOf(NavMeshPolygonRef polygon)
     {
-        foreach (var (key, tile) in _tiles)
+        if (TileNamed(polygon.Tile) is { Shown: { } shown } tile && tile.ShownIndex.TryGetValue(polygon.Polygon, out int index))
+            return shown.PolygonVertices(shown.Polygons[index]).ToList();
+        return null;
+    }
+
+    private Dictionary<string, LoadedTile> ShownByName() =>
+        _tiles.Where(t => t.Value.Base is not null && t.Value.Shown is not null)
+            .ToDictionary(t => t.Key.FileName, t => t.Value, StringComparer.OrdinalIgnoreCase);
+
+    private LoadedTile? TileNamed(string name) =>
+        NavMeshCatalog.KeyOf(name) is { } key && _tiles.TryGetValue(key, out var tile) && tile.Base is not null && tile.Shown is not null ? tile : null;
+
+    // What the project needs to know of a loaded tile to add polygons to it.
+    public readonly record struct TileFacts(string Name, int BasePolygons, int BaseVertices, Vector3 Min, Vector3 Max);
+
+    public TileFacts? FactsOf(NavMeshTileKey key) =>
+        _tiles.TryGetValue(key, out var tile) && tile.Base is { } file && tile.Shown is { } shown
+            ? new TileFacts(key.FileName, file.Polygons.Count, file.Vertices.Count, shown.BoundsMin, shown.BoundsMax)
+            : null;
+
+    // Whether a tile exists in the game (loaded or not).
+    public bool Exists(NavMeshTileKey key) => _catalog?.Contains(key) == true;
+
+    // The vertex of a loaded tile at a place (within 2 cm), by its number in the changes.
+    public int? VertexAt(string tileName, Vector3 at)
+    {
+        if (TileNamed(tileName) is not { Shown: { } shown } tile)
+            return null;
+        for (int v = 0; v < shown.Vertices.Count; v++)
         {
-            if (tile.Shown is { } shown && string.Equals(key.FileName, polygon.Tile, StringComparison.OrdinalIgnoreCase)
-                && polygon.Polygon >= 0 && polygon.Polygon < shown.Polygons.Count)
-                return shown.PolygonVertices(shown.Polygons[polygon.Polygon]).ToList();
+            if (Vector3.DistanceSquared(shown.Vertices[v], at) < SameVertex * SameVertex)
+                return tile.VertexNumbers[v];
         }
         return null;
+    }
+
+    // The nearest vertex of the loaded tiles to a point, within a distance.
+    public Vector3? NearestVertex(Vector3 point, float within)
+    {
+        Vector3? best = null;
+        float bestDistance = within * within;
+        foreach (var tile in _tiles.Values)
+        {
+            if (tile.Shown is not { } shown || point.X < shown.BoundsMin.X - within || point.X > shown.BoundsMax.X + within
+                || point.Y < shown.BoundsMin.Y - within || point.Y > shown.BoundsMax.Y + within)
+                continue;
+            foreach (var v in shown.Vertices)
+            {
+                float d = Vector3.DistanceSquared(v, point);
+                if (d < bestDistance)
+                    (best, bestDistance) = (v, d);
+            }
+        }
+        return best;
+    }
+
+    // The sides of shown polygons running between two points (either way), as side references.
+    public List<NavMeshEdgeRef> SidesBetween(Vector3 a, Vector3 b)
+    {
+        var sides = new List<NavMeshEdgeRef>();
+        var lo = Vector3.Min(a, b) - new Vector3(SameVertex);
+        var hi = Vector3.Max(a, b) + new Vector3(SameVertex);
+        foreach (var (key, tile) in _tiles)
+        {
+            if (tile.Shown is not { } shown || shown.BoundsMax.X < lo.X || shown.BoundsMin.X > hi.X
+                || shown.BoundsMax.Y < lo.Y || shown.BoundsMin.Y > hi.Y)
+                continue;
+            for (int p = 0; p < shown.Polygons.Count; p++)
+            {
+                var polygon = shown.Polygons[p];
+                if (polygon.FirstIndex + polygon.IndexCount > shown.Indices.Count)
+                    continue;
+                for (int k = 0; k < polygon.IndexCount; k++)
+                {
+                    var from = shown.Vertices[shown.Indices[polygon.FirstIndex + k]];
+                    var to = shown.Vertices[shown.Indices[polygon.FirstIndex + (k + 1) % polygon.IndexCount]];
+                    if ((Same(from, a) && Same(to, b)) || (Same(from, b) && Same(to, a)))
+                        sides.Add(new NavMeshEdgeRef(key.FileName, tile.PolygonNumbers[p], k));
+                }
+            }
+        }
+        return sides;
+    }
+
+    private static bool Same(Vector3 a, Vector3 b) => Vector3.DistanceSquared(a, b) < SameVertex * SameVertex;
+
+    // The options of the shown polygon of a tile nearest to a point (for a new polygon next to it).
+    public NavMeshPolygonFlags? FlagsNear(string tileName, Vector3 point)
+    {
+        if (TileNamed(tileName) is not { Shown: { } shown })
+            return null;
+        NavMeshPolygonFlags? best = null;
+        float bestDistance = float.MaxValue;
+        foreach (var polygon in shown.Polygons)
+        {
+            if (polygon.IndexCount < 3)
+                continue;
+            var corners = shown.PolygonVertices(polygon).ToList();
+            var centre = corners.Aggregate(Vector3.Zero, (x, y) => x + y) / corners.Count;
+            float d = Vector3.DistanceSquared(centre, point);
+            if (d < bestDistance)
+                (best, bestDistance) = (new NavMeshPolygonFlags(polygon.Flags0, polygon.Flags1, polygon.Flags2), d);
+        }
+        return best;
+    }
+
+    // Whether a special link (ladder, jump...) of its tile starts or ends on the polygon.
+    public bool HasSpecialLink(NavMeshPolygonRef polygon)
+    {
+        if (TileNamed(polygon.Tile) is not { ShownFile: { } file } tile || !tile.ShownIndex.TryGetValue(polygon.Polygon, out int index))
+            return false;
+        return file.Portals.Any(p => p.FromPolygon1 == index || p.FromPolygon2 == index || p.ToPolygon1 == index || p.ToPolygon2 == index);
     }
 
     // A vertex of a loaded tile, where it is shown, with its tile's box.
@@ -260,7 +369,7 @@ internal sealed class NavMeshLayer : IDisposable
                 if (at.X < lo.X || at.X > hi.X || at.Y < lo.Y || at.Y > hi.Y || !Near(grid, at))
                     continue;
                 numbers[v] = vertices.Count;
-                vertices.Add(new ShownVertex(new NavMeshVertexRef(key.FileName, v), at, shown.BoundsMin, shown.BoundsMax));
+                vertices.Add(new ShownVertex(new NavMeshVertexRef(key.FileName, tile.VertexNumbers[v]), at, shown.BoundsMin, shown.BoundsMax));
             }
             if (numbers.Count == 0)
                 continue;
@@ -398,7 +507,14 @@ internal sealed class NavMeshLayer : IDisposable
     private void Show(NavMeshTileKey key, LoadedTile tile, NavMeshFile file, ColorRenderer renderer, NavMeshEdits edits)
     {
         tile.Changed = edits.Changes(key.FileName);
-        tile.Shown = edits.Apply(key.FileName, file).ToTile();
+        var (applied, polygons, vertices) = edits.ApplyWithNumbers(key.FileName, file);
+        tile.ShownFile = applied;
+        tile.Shown = applied.ToTile();
+        tile.PolygonNumbers = polygons;
+        tile.VertexNumbers = vertices;
+        tile.ShownIndex = new Dictionary<int, int>(polygons.Length);
+        for (int i = 0; i < polygons.Length; i++)
+            tile.ShownIndex[polygons[i]] = i;
         tile.Meshes.Dispose();
         tile.Meshes = BuildMeshes(tile.Shown, renderer);
         _shownVersion++;
@@ -522,6 +638,11 @@ internal sealed class NavMeshLayer : IDisposable
         // The tile's first version, and as shown (with the project's changes); null when unreadable.
         public NavMeshFile? Base { get; init; }
         public NavMeshTile? Shown { get; set; }
+        public NavMeshFile? ShownFile { get; set; }
+        // Number in the project's changes of each shown polygon / vertex, and back.
+        public int[] PolygonNumbers { get; set; } = [];
+        public int[] VertexNumbers { get; set; } = [];
+        public Dictionary<int, int> ShownIndex { get; set; } = [];
         public bool Changed { get; set; }
         public TileMeshes Meshes { get; set; } = TileMeshes.Empty;
     }

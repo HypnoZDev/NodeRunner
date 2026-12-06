@@ -21,10 +21,12 @@ public static class NavMeshGeometry
         MathF.Abs(value - min) < BorderTolerance || MathF.Abs(value - max) < BorderTolerance;
 
     // The file with vertices at new places (world positions). The tile's box grows upwards or downwards if needed.
-    public static NavMeshFile MoveVertices(NavMeshFile file, IReadOnlyDictionary<int, Vector3> moves)
+    // alsoDone: polygons whose box, centre and place in the sector tree are worked out even if none of their corners moved.
+    public static NavMeshFile MoveVertices(NavMeshFile file, IReadOnlyDictionary<int, Vector3> moves, IReadOnlyCollection<int>? alsoDone = null)
     {
         var moved = moves.Where(m => m.Key >= 0 && m.Key < file.Vertices.Count).ToDictionary(m => m.Key, m => m.Value);
-        if (moved.Count == 0)
+        alsoDone ??= [];
+        if (moved.Count == 0 && alsoDone.Count == 0)
             return file;
         var oldMin = file.Min;
         var oldMax = file.Min + file.Size;
@@ -32,8 +34,8 @@ public static class NavMeshGeometry
         foreach (var (index, to) in moved)
             positions[index] = new Vector3(Math.Clamp(to.X, oldMin.X, oldMax.X), Math.Clamp(to.Y, oldMin.Y, oldMax.Y), to.Z);
 
-        float low = MathF.Min(oldMin.Z, moved.Keys.Min(i => positions[i].Z));
-        float high = MathF.Max(oldMax.Z, moved.Keys.Max(i => positions[i].Z));
+        float low = MathF.Min(oldMin.Z, moved.Keys.Select(i => positions[i].Z).DefaultIfEmpty(oldMin.Z).Min());
+        float high = MathF.Max(oldMax.Z, moved.Keys.Select(i => positions[i].Z).DefaultIfEmpty(oldMax.Z).Max());
         bool grown = low < oldMin.Z || high > oldMax.Z;
         var min = oldMin with { Z = low };
         var size = file.Size with { Z = high - low };
@@ -74,7 +76,7 @@ public static class NavMeshGeometry
             var polygon = polygons[p];
             if (polygon.FirstIndex < 0 || polygon.FirstIndex + polygon.IndexCount > file.Indices.Count || polygon.IndexCount == 0)
                 continue;
-            bool uses = false;
+            bool uses = alsoDone.Contains(p);
             for (int k = 0; k < polygon.IndexCount && !uses; k++)
                 uses = moved.ContainsKey(file.Indices[polygon.FirstIndex + k]);
             if (!uses)

@@ -249,4 +249,119 @@ public sealed class NavMeshEditsTests
         received.Undo();
         Assert.True(theirs.IsEmpty);
     }
+
+    private const string TileA = "navmesh[99][120].ynv";   // Area 4033.
+    private const string TileB = "navmesh[102][120].ynv";  // Area 4034, east of A.
+
+    // Square() as tile A, its two squares joined; tile B links its polygon 0 to A's polygon 1.
+    private static (NavMeshFile A, NavMeshFile B) Joined()
+    {
+        var a = Square();
+        a.AdjacentAreas.AddRange([4033u, 16383u, 3933u, 4032u, 4034u, 4133u]);
+        a.Edges[1] = Link(0, 1);
+        a.Edges[7] = Link(0, 0);
+        var b = Square();
+        b.AdjacentAreas.AddRange([4034u, 16383u, 3934u, 4033u, 4035u, 4134u]);
+        b.Edges[0] = Link(3, 1);
+        return (Renamed(a, 4033), Renamed(b, 4034));
+    }
+
+    private static NavMeshFile.Edge Link(uint slot, uint polygon) => new(slot | polygon << 5, slot | polygon << 5);
+
+    private static (uint Slot, uint Polygon) Target(NavMeshFile.Edge edge) => (edge.First & 0x1F, (edge.First >> 5) & 0x3FFF);
+
+    private static NavMeshFile Renamed(NavMeshFile file, int area)
+    {
+        file.AreaId = area;
+        return file;
+    }
+
+    [Fact]
+    public void A_deleted_polygon_is_left_out_and_the_links_to_it_and_after_it_follow()
+    {
+        var (a, b) = Joined();
+        var edits = new NavMeshEdits();
+        var edit = new NavMeshShapeEdit(edits, "delete", new NavMeshShapeEdit.Change { Deleted = [(new NavMeshPolygonRef(TileA, 0), true, 2)] });
+        edit.Redo();
+
+        Assert.Contains(TileB, edits.Tiles);
+        var (writtenA, numbers, _) = edits.ApplyWithNumbers(TileA, a);
+        Assert.Single(writtenA.Polygons);
+        Assert.Equal([1], numbers);
+        Assert.Equal((1u, 0x3FFFu), Target(writtenA.Edges[3]));
+        Assert.Equal([0], writtenA.SectorTree.Children[0].Data!.PolygonIds.Select(i => (int)i));
+        // B's link to A's polygon 1, now the first one.
+        Assert.Equal((3u, 0u), Target(edits.Apply(TileB, b).Edges[0]));
+
+        edit.Undo();
+        Assert.True(edits.IsEmpty);
+        Assert.Equal((3u, 1u), Target(edits.Apply(TileB, b).Edges[0]));
+    }
+
+    [Fact]
+    public void An_added_polygon_gets_its_vertices_place_and_links()
+    {
+        var (a, _) = Joined();
+        var edits = new NavMeshEdits();
+        // A square north of polygon 0, on its corners 3 and 2 and two new ones.
+        var polygon = new NavMeshPolygonRef(TileA, edits.NextPolygon(TileA, 2));
+        int v1 = edits.NextVertex(TileA, 6), v2 = v1 + 1;
+        var change = new NavMeshShapeEdit.Change
+        {
+            Added = [(polygon, new NavMeshAddedPolygon([3, 2, v1, v2], new NavMeshPolygonFlags(4, 0, 0)), 2)],
+            Vertices = [(new NavMeshVertexRef(TileA, v1), new Vector3(320, 480, 15)), (new NavMeshVertexRef(TileA, v2), new Vector3(310, 480, 15))],
+            Links = [(new NavMeshEdgeRef(TileA, polygon.Polygon, 0), new NavMeshLinkTarget(TileA, 0)), (new NavMeshEdgeRef(TileA, 0, 2), new NavMeshLinkTarget(TileA, polygon.Polygon))],
+        };
+        new NavMeshShapeEdit(edits, "add", change).Redo();
+
+        var back = NavMeshEdits.FromJson(edits.ToJson());
+        var (written, numbers, vertices) = back.ApplyWithNumbers(TileA, a);
+        Assert.Equal(3, written.Polygons.Count);
+        Assert.Equal([0, 1, 2], numbers);
+        Assert.Equal([0, 1, 2, 3, 4, 5, 6, 7], vertices);
+        var tile = written.ToTile();
+        Assert.Equal([new(310, 470, 15), new(320, 470, 15), new(320, 480, 15), new(310, 480, 15)],
+            tile.PolygonVertices(tile.Polygons[2]).Select(v => new Vector3(MathF.Round(v.X), MathF.Round(v.Y), MathF.Round(v.Z))));
+        Assert.Equal((0u, 0u), Target(written.Edges[written.Polygons[2].FirstIndex]));
+        Assert.Equal((0u, 2u), Target(written.Edges[2]));
+        Assert.Equal((ushort)4, written.Polygons[2].Flags0);
+        Assert.Contains((ushort)2, written.SectorTree.Children[0].Data!.PolygonIds);
+        Assert.Equal(new NavMeshFile.Box(310 * 4, 320 * 4, 470 * 4, 480 * 4, 15 * 4, 15 * 4), written.Polygons[2].Cell);
+        var reread = NodeRunner.Data.Native.NavMeshes.YnvReader.ReadFile(
+            NodeRunner.Data.Native.Resources.ResourceFile.Read(NodeRunner.Data.Native.NavMeshes.YnvWriter.Write(written)).Content);
+        Assert.Equal(3, reread.Polygons.Count);
+    }
+
+    [Fact]
+    public void Adding_and_deleting_is_shared_online()
+    {
+        var ours = new NavMeshEdits();
+        var theirs = new NavMeshEdits();
+        var library = new MapLibrary();
+        var change = new NavMeshShapeEdit.Change
+        {
+            Deleted = [(new NavMeshPolygonRef(TileA, 1), true, 2)],
+            Added = [(new NavMeshPolygonRef(TileA, 2), new NavMeshAddedPolygon([0, 1, 6], new NavMeshPolygonFlags(1, 2, 3)), 2)],
+            Vertices = [(new NavMeshVertexRef(TileA, 6), new Vector3(1, 2, 3))],
+            Links = [(new NavMeshEdgeRef(TileA, 2, 1), NavMeshLinkTarget.Nothing)],
+        };
+        var edit = new NavMeshShapeEdit(ours, "shape", change);
+        edit.Redo();
+
+        var codecs = EditCodecs.ForEditor();
+        var received = codecs.Apply(codecs.Encode(edit, library), new EditContext { Library = library, NavMeshes = theirs });
+
+        Assert.Equal(ours.ToJson(), theirs.ToJson());
+        received.Undo();
+        Assert.True(theirs.IsEmpty);
+    }
+
+    [Fact]
+    public void A_new_polygon_must_be_convex_with_three_corners()
+    {
+        Assert.NotNull(NodeRunner.App.AppState.NavPolygonProblem([new(0, 0, 0), new(1, 0, 0)]));
+        Assert.NotNull(NodeRunner.App.AppState.NavPolygonProblem([new(0, 0, 0), new(4, 0, 0), new(1, 1, 0), new(0, 4, 0)]));
+        Assert.Null(NodeRunner.App.AppState.NavPolygonProblem([new(0, 0, 0), new(4, 0, 0), new(4, 4, 0), new(0, 4, 0)]));
+        Assert.Null(NodeRunner.App.AppState.NavPolygonProblem([new(0, 0, 0), new(0, 4, 0), new(4, 4, 0), new(4, 0, 0)]));
+    }
 }
