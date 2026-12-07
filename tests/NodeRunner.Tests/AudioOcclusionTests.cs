@@ -22,8 +22,8 @@ public class AudioOcclusionTests
         Assert.NotEqual(AudioOcclusionHash.Of(0xABCDEF01, position), AudioOcclusionHash.Of(0xABCDEF01, position + new Vector3(0.05f, 0, 0)));
     }
 
-    [Fact]
-    public void GameDataReaderReadsAmbientZonesAndStaticEmitters()
+    // A game data file holding one line-shaped ambient zone (0x1111) and one static emitter (0x2222).
+    private static byte[] ZoneAndEmitterFile()
     {
         var zone = new byte[232 + 2 * 4 + 4 + 8];
         var z = zone.AsSpan();
@@ -52,7 +52,7 @@ public class AudioOcclusionTests
         BitConverter.TryWriteBytes(e[48..], 0xE1u);
         BitConverter.TryWriteBytes(e[80..], (ushort)1200); BitConverter.TryWriteBytes(e[82..], (ushort)360);
 
-        using var file = new MemoryStream();
+        var file = new MemoryStream();
         using (var w = new BinaryWriter(file, System.Text.Encoding.ASCII, leaveOpen: true))
         {
             w.Write(151); w.Write(zone.Length + emitter.Length); w.Write(zone); w.Write(emitter);
@@ -61,7 +61,13 @@ public class AudioOcclusionTests
             w.Write(0x1111u); w.Write(0); w.Write(zone.Length);
             w.Write(0x2222u); w.Write(zone.Length); w.Write(emitter.Length);
         }
-        var content = new GameDataReader().Read(file.ToArray(), "test.dat151.rel");
+        return file.ToArray();
+    }
+
+    [Fact]
+    public void GameDataReaderReadsAmbientZonesAndStaticEmitters()
+    {
+        var content = new GameDataReader().Read(ZoneAndEmitterFile(), "test.dat151.rel");
 
         var read = Assert.Single(content.AmbientZones);
         Assert.Equal(0x1111u, read.NameHash);
@@ -81,6 +87,39 @@ public class AudioOcclusionTests
         Assert.Equal((2f, 25f, -300), (source.MinDistance, source.MaxDistance, source.Volume));
         Assert.Equal(0xE1u, source.Interior);
         Assert.Equal((1200, 360), (source.StartMinutes, source.EndMinutes));
+    }
+
+    [Fact]
+    public void ZonesEmittersAndListsAreWrittenBackUnchangedOrEdited()
+    {
+        var read = new GameDataReader().Read(ZoneAndEmitterFile(), "test.dat151.rel");
+        var zone = read.AmbientZones[0];
+        var emitter = read.StaticEmitters[0];
+
+        Assert.Equal(zone.Raw.AsSpan(4).ToArray(), GameDataWriter.ZoneItem(zone).AsSpan(4).ToArray());
+        Assert.Equal(emitter.Raw.AsSpan(4).ToArray(), GameDataWriter.EmitterItem(emitter).AsSpan(4).ToArray());
+
+        var moved = zone with
+        {
+            Activation = zone.Activation with { Centre = new Vector3(7, 8, 9), RotationDegrees = -90 },
+            Rules = [0xA2u],
+        };
+        var bytes = GameDataWriter.Write(new GameDataContent([], [])
+        {
+            AmbientZones = [moved],
+            StaticEmitters = [emitter with { Position = new Vector3(1, 1, 1) }],
+            Lists = [new AudioItemList(AudioItemList.WorldZones, AudioItemList.ZoneListType, [0x1111u], "")],
+        });
+        var again = new GameDataReader().Read(bytes, "again");
+
+        var zoneAgain = Assert.Single(again.AmbientZones);
+        Assert.Equal(new AudioZoneVolume(new Vector3(7, 8, 9), new Vector3(40, 50, 60), 270), zoneAgain.Activation);
+        Assert.Equal([0xA2u], zoneAgain.Rules);
+        Assert.Equal([new DirectionalAmbience(0xD1u, 0.25f)], zoneAgain.DirectionalAmbiences);
+        Assert.Equal(new Vector3(1, 1, 1), Assert.Single(again.StaticEmitters).Position);
+        var list = Assert.Single(again.Lists);
+        Assert.Equal((AudioItemList.WorldZones, AudioItemList.ZoneListType), (list.NameHash, list.Type));
+        Assert.Equal([0x1111u], list.Items);
     }
 
     [Fact]

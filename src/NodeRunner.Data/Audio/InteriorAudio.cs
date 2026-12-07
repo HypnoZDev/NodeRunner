@@ -18,6 +18,7 @@ public sealed record GameDataContent(IReadOnlyList<InteriorAudioSettings> Interi
     public IReadOnlyList<AmbientZone> AmbientZones { get; init; } = [];
     public IReadOnlyList<StaticEmitter> StaticEmitters { get; init; } = [];
     public IReadOnlyList<AmbientRule> AmbientRules { get; init; } = [];
+    public IReadOnlyList<AudioItemList> Lists { get; init; } = [];
 }
 
 public interface IAudioGameDataReader
