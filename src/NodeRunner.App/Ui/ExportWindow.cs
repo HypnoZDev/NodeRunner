@@ -185,6 +185,12 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
                 ImGui.AlignTextToFramePadding();
                 ImGui.TextUnformatted(L($"water.xml ({state.WaterEdits.Count} changement(s))"));
             }
+            if (!_solo && state.TrainTracksToExport is { } exportedTracks)
+            {
+                Widgets.Property(L("Voies ferrées"), L("Voies modifiées, ajoutées comme nouvelles voies avec le script qui y fait rouler les trains"));
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextUnformatted(string.Join(", ", exportedTracks.Select(t => t.ShortName)));
+            }
             Widgets.EndProperties();
         }
 
@@ -194,12 +200,14 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
             DrawCheck();
         if (!_solo)
             DrawWaterCheck();
+        if (!_solo)
+            DrawTrainExport();
 
         if (_solo && _support is SoloPackInstaller.Support.NoModsLoader or SoloPackInstaller.Support.NoAsiLoader)
             DrawModsAssistant();
 
         ImGui.Dummy(new Vector2(0, 4));
-        bool hasChanges = maps.Count > 0 || pathAreas.Count > 0 || scenarioRegions.Count > 0 || state.InteriorFilesToExport.Count > 0 || state.CollisionEdits.Files.Count > 0 || !state.NavMeshEdits.IsEmpty || !state.GrassEdits.IsEmpty || (!_solo && !state.WaterEdits.IsEmpty) || !state.OccluderEdits.IsEmpty || state.ProjectFileCount > 0;
+        bool hasChanges = maps.Count > 0 || pathAreas.Count > 0 || scenarioRegions.Count > 0 || state.InteriorFilesToExport.Count > 0 || state.CollisionEdits.Files.Count > 0 || !state.NavMeshEdits.IsEmpty || !state.GrassEdits.IsEmpty || (!_solo && !state.WaterEdits.IsEmpty) || (!_solo && !state.TrainEdits.IsEmpty) || !state.OccluderEdits.IsEmpty || state.ProjectFileCount > 0;
         bool checkReady = maps.Count == 0 || CheckIsCurrent;
         if (_solo)
         {
@@ -839,7 +847,7 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
     }
 
     public bool HasChanges => state.MapsToExport.Count > 0 || state.PathAreasToSave.Count > 0 || state.ScenarioRegionsToSave.Count > 0
-        || state.InteriorFilesToExport.Count > 0 || state.CollisionEdits.Files.Count > 0 || !state.NavMeshEdits.IsEmpty || !state.GrassEdits.IsEmpty || !state.WaterEdits.IsEmpty || !state.OccluderEdits.IsEmpty || state.ProjectFileCount > 0;
+        || state.InteriorFilesToExport.Count > 0 || state.CollisionEdits.Files.Count > 0 || !state.NavMeshEdits.IsEmpty || !state.GrassEdits.IsEmpty || !state.WaterEdits.IsEmpty || !state.TrainEdits.IsEmpty || !state.OccluderEdits.IsEmpty || state.ProjectFileCount > 0;
 
     // The FiveM export, straight into a resource folder of the live-link server, with a fresh check (the collision and
     // occluder files unticked here stay out). Text: what was exported, or why it failed.
@@ -1017,6 +1025,59 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
                     + L("Gardez une seule ressource qui change l'eau, ou reprenez ses changements dans ce projet."), wrap: true);
                 foreach (string file in others.Take(12))
                     ImGui.TextColored(UiTheme.TextMuted, Widgets.Fit(file, ImGui.GetContentRegionAvail().X));
+                ImGui.TreePop();
+            }
+        }
+    }
+
+    // --- Train tracks: added as new tracks, the game's trains moved onto them by a script (FiveM only) ---
+
+    private Task<List<string>>? _otherTracks;
+    private string? _otherTracksFor;
+
+    private void DrawTrainExport()
+    {
+        if (state.TrainTracksToExport is not { } tracks)
+            return;
+        string? root = state.ExportFolder is { } exportFolder && Directory.Exists(exportFolder) ? ConflictScanner.ScanRoot(exportFolder) : null;
+        string? target = state.ExportFolder is { } f && FiveMResource.IsValidName(_name) ? Path.Combine(f, _name) : null;
+        string key = $"{root}|{target}";
+        if (root is not null && target is not null && _otherTracksFor != key)
+        {
+            _otherTracksFor = key;
+            _otherTracks = Task.Run(() => TrainTrackResource.OtherTrackResources(root, [target]));
+        }
+        var others = root is not null && _otherTracks is { IsCompletedSuccessfully: true } done ? done.Result : [];
+
+        ImGui.Dummy(new Vector2(0, 4));
+        ImGui.PushFont(UiTheme.SemiboldFont);
+        ImGui.TextUnformatted(L("Voies ferrées"));
+        ImGui.PopFont();
+        Widgets.Hint(L("FiveM ne remplace pas les voies du jeu : il en ajoute. Chaque voie modifiée est ajoutée comme nouvelle voie, et un petit ")
+            + L("script client fait rouler les trains du jeu dessus à la place de l'originale (et remet l'originale à l'arrêt de la ressource). ")
+            + L("Le dossier de la ressource ne doit pas être renommé, et il faut redémarrer le serveur (pas seulement la ressource)."), wrap: true);
+        foreach (var track in tracks)
+        {
+            string text = TrainTrackResource.HasTrains(track)
+                ? L($"Voie {track.Number} ({track.ShortName}) : les trains du jeu rouleront sur la version modifiée")
+                : L($"Voie {track.Number} ({track.ShortName}) : voie de mission, le jeu n'y fait pas rouler de trains en temps normal");
+            ImGui.TextColored(TrainTrackResource.HasTrains(track) ? UiTheme.Success : UiTheme.Warning,
+                $"{(TrainTrackResource.HasTrains(track) ? Icons.Check : Icons.TriangleAlert)}  {Widgets.Fit(text, ImGui.GetContentRegionAvail().X - 30 * UiTheme.Scale)}");
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort))
+                ImGui.SetTooltip(text);
+        }
+        if (others.Count > 0)
+        {
+            ImGui.PushStyleColor(ImGuiCol.Text, UiTheme.Warning);
+            bool open = ImGui.TreeNodeEx(L($"{Icons.TriangleAlert}  {others.Count} autre(s) ressource(s) du serveur ajoutent des voies") + "##othertracks",
+                ImGuiTreeNodeFlags.SpanAvailWidth);
+            ImGui.PopStyleColor();
+            if (open)
+            {
+                Widgets.Hint(L($"Les voies ajoutées sont numérotées dans l'ordre de démarrage des ressources : celles de cette ressource ne seront peut-être pas à partir de {TrainTrackResource.GameTrackCount}. ")
+                    + L($"Changez alors « FirstTrack » au début de {TrainTrackResource.ScriptName}."), wrap: true);
+                foreach (string folder in others.Take(12))
+                    ImGui.TextColored(UiTheme.TextMuted, Widgets.Fit(folder, ImGui.GetContentRegionAvail().X));
                 ImGui.TreePop();
             }
         }

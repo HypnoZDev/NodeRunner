@@ -69,7 +69,8 @@ public static class FiveMResource
     // newTypeFiles: .ytyp files of the resource that are not game files (interiors made by the user), declared to the game.
     // audioGameData: the resource's audio settings file (AudioGameDataFile), if any.
     public static string BuildManifest(string author, string version, IEnumerable<string> mapFiles, IEnumerable<string>? newTypeFiles = null,
-        string? audioGameData = null, IReadOnlyList<string>? extraLines = null, bool water = false)
+        string? audioGameData = null, IReadOnlyList<string>? extraLines = null, bool water = false,
+        IReadOnlyList<string>? trainFiles = null)
     {
         var sb = new StringBuilder();
         sb.Append(GeneratedMarker).Append(' ').Append(version).Append(" (").Append(author).Append(")\n");
@@ -102,6 +103,16 @@ public static class FiveMResource
             sb.Append('\n');
             sb.Append("files {\n    '").Append(WaterFileName).Append("',\n}\n");
             sb.Append("client_script '").Append(WaterScriptName).Append("'\n");
+        }
+        if (trainFiles is { Count: > 0 })
+        {
+            sb.Append('\n');
+            sb.Append("files {\n");
+            foreach (string file in trainFiles.Where(f => !f.EndsWith(".lua", StringComparison.OrdinalIgnoreCase)))
+                sb.Append("    '").Append(file).Append("',\n");
+            sb.Append("}\n");
+            sb.Append("data_file 'TRAINTRACK_FILE' '").Append(TrainTrackResource.ListFileName).Append("'\n");
+            sb.Append("client_script '").Append(TrainTrackResource.ScriptName).Append("'\n");
         }
         if (extraLines is { Count: > 0 })
         {

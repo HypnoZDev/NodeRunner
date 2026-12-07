@@ -54,7 +54,7 @@ internal static class ResourceExporter
         IReadOnlyList<CollisionFileCut> collisionCuts, IReadOnlyList<OccluderFileCut> occlusionCuts, CollisionEdits collisionEdits,
         string occluderFileName, IReadOnlyList<string> interiorFiles, string? projectStream, out List<string> copied, out List<string> fromLibrary,
         NavMeshEdits? navMeshEdits = null, NavMeshSource? navMeshSource = null, GrassEdits? grassEdits = null, string? grassFileName = null,
-        string? waterXml = null)
+        string? waterXml = null, IReadOnlyList<Data.Trains.TrainTrack>? trainTracks = null)
     {
         copied = [];
         fromLibrary = [];
@@ -90,7 +90,8 @@ internal static class ResourceExporter
             try
             {
                 report = Write(world, maps, pathAreas, staging, collisionCuts, occlusionCuts, collisionEdits, occluderFileName,
-                    interiorFiles, projectStream, copied, out fromLibrary, navMeshEdits, navMeshSource, grassEdits, grassFileName, waterXml);
+                    interiorFiles, projectStream, copied, out fromLibrary, navMeshEdits, navMeshSource, grassEdits, grassFileName, waterXml,
+                    trainTracks is { Count: > 0 } ? TrainTrackResource.Files(Path.GetFileName(Path.TrimEndingDirectorySeparator(resourceFolder)), trainTracks) : null);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -424,7 +425,8 @@ internal static class ResourceExporter
     private static MapFileSaver.Report Write(WorldLoader world, IReadOnlyList<MapData> maps, IReadOnlyList<int> pathAreas, string resourceFolder,
         IReadOnlyList<CollisionFileCut> collisionCuts, IReadOnlyList<OccluderFileCut> occlusionCuts, CollisionEdits collisionEdits,
         string occluderFileName, IReadOnlyList<string> interiorFiles, string? projectStream, List<string> copied, out List<string> fromLibrary,
-        NavMeshEdits? navMeshEdits, NavMeshSource? navMeshSource, GrassEdits? grassEdits, string? grassFileName, string? waterXml)
+        NavMeshEdits? navMeshEdits, NavMeshSource? navMeshSource, GrassEdits? grassEdits, string? grassFileName, string? waterXml,
+        List<(string Path, string Text)>? trainFiles)
     {
         fromLibrary = [];
         string stream = Path.Combine(resourceFolder, FiveMResource.StreamFolderName);
@@ -448,8 +450,9 @@ internal static class ResourceExporter
         bool navMesh = navMeshEdits is { IsEmpty: false };
         bool grass = grassEdits is { IsEmpty: false };
         bool water = waterXml is not null;
+        bool trains = trainFiles is { Count: > 0 };
         if (report.Saved.Count == 0 && collisionEdits.Files.Count == 0 && OccluderMaps.Capture(world, occluderFileName).IsEmpty && own.Count == 0 && !navMesh
-            && !grass && !water)
+            && !grass && !water && !trains)
             return report;
         if (water)
         {
@@ -462,6 +465,22 @@ internal static class ResourceExporter
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 report.Errors.Add($"{FiveMResource.WaterFileName} : {ex.Message}");
+            }
+        }
+        if (trainFiles is { Count: > 0 })
+        {
+            try
+            {
+                foreach (var (path, text) in trainFiles)
+                {
+                    string file = Path.Combine(resourceFolder, path.Replace('/', Path.DirectorySeparatorChar));
+                    Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                    File.WriteAllText(file, text);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                report.Errors.Add($"{TrainTrackResource.ListFileName} : {ex.Message}");
             }
         }
         if (grass)
@@ -486,7 +505,8 @@ internal static class ResourceExporter
         try
         {
             File.WriteAllText(Path.Combine(resourceFolder, FiveMResource.ManifestFileName),
-                FiveMResource.BuildManifest(Program.Author, Program.Version, files, newTypes, audioGameData, extraLines, water));
+                FiveMResource.BuildManifest(Program.Author, Program.Version, files, newTypes, audioGameData, extraLines, water,
+                    trainFiles?.Select(f => f.Path).ToList()));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

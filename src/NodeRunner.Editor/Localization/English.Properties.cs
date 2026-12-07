@@ -1747,5 +1747,22 @@ public static partial class English
         ("{0}  Voie {1}, {2} points", "{0}  Track {1}, {2} points"),
         ("{0} point(s) de la voie {1} sélectionné(s)", "{0} point(s) of track {1} selected"),
         ("{0} points de la voie supprimés. Ctrl+Z pour annuler.", "{0} track points deleted. Ctrl+Z to undo."),
+        // Train track export.
+        ("Changez alors « FirstTrack » au début de {0}.", "Then change \"FirstTrack\" at the top of {0}."),
+        ("FiveM ne remplace pas les voies du jeu : il en ajoute. Chaque voie modifiée est ajoutée comme nouvelle voie, et un petit ",
+            "FiveM does not replace the game's tracks: it adds tracks. Each changed track is added as a new one, and a small "),
+        ("Le dossier de la ressource ne doit pas être renommé, et il faut redémarrer le serveur (pas seulement la ressource).",
+            "The resource folder must not be renamed, and the server must be restarted (not just the resource)."),
+        ("Les voies ajoutées sont numérotées dans l'ordre de démarrage des ressources : celles de cette ressource ne seront peut-être pas à partir de {0}. ",
+            "Added tracks are numbered in the order resources start: this resource's tracks may not start at {0}. "),
+        ("Voie {0} ({1}) : les trains du jeu rouleront sur la version modifiée", "Track {0} ({1}): the game's trains will run on the changed version"),
+        ("Voie {0} ({1}) : voie de mission, le jeu n'y fait pas rouler de trains en temps normal",
+            "Track {0} ({1}): mission track, the game does not run trains on it in normal play"),
+        ("Voies modifiées, ajoutées comme nouvelles voies avec le script qui y fait rouler les trains",
+            "Changed tracks, added as new tracks with the script that runs the trains on them"),
+        ("script client fait rouler les trains du jeu dessus à la place de l'originale (et remet l'originale à l'arrêt de la ressource). ",
+            "client script runs the game's trains on it instead of the original (and puts the original back when the resource stops). "),
+        ("{0}  {1} autre(s) ressource(s) du serveur ajoutent des voies", "{0}  {1} other server resource(s) add tracks"),
+        ("{0} voie(s) ferrée(s)", "{0} railway track(s)"),
     ];
 }

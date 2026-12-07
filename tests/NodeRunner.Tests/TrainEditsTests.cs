@@ -104,6 +104,39 @@ public class TrainEditsTests
     }
 
     [Fact]
+    public void Exported_tracks_read_back_as_the_games()
+    {
+        var game = new TrainTrack { Number = 4, FileName = "common:/data/levels/gta5/trains4.dat", ConfigName = "metro_group", Speed = 8.5f,
+            BrakingDistance = 10f, IsPingPong = false, StopsAtStations = true, MultiplayerStopsAtStations = true };
+        game.Nodes.AddRange(Loop());
+        var track = game.With(game.State with { Nodes = TrainTrackEditing.Move(game.State.Nodes, [1], new Vector3(0.125f, -3.5f, 1f)) });
+        var files = TrainTrackResource.Files("my_map", [track]).ToDictionary(f => f.Path, f => f.Text);
+
+        var list = TrainTrackSet.ReadList(System.Text.Encoding.UTF8.GetBytes(files[TrainTrackResource.ListFileName]));
+        var read = Assert.Single(list);
+        Assert.Equal("resources:/my_map/trains/nr_trains4.dat", read.FileName);
+        Assert.Equal("metro_group", read.ConfigName);
+        Assert.Equal(8.5f, read.Speed);
+        Assert.True(read.StopsAtStations);
+        Assert.False(read.IsPingPong);
+
+        var nodes = new List<TrainTrackNode>();
+        Assert.Equal(0, TrainTrackSet.ReadNodes(System.Text.Encoding.UTF8.GetBytes(files["trains/nr_trains4.dat"]), nodes));
+        Assert.Equal(track.Nodes, nodes);
+
+        // The metro has trains: the script moves them onto the copy (id 12), and back at the stop.
+        string script = files[TrainTrackResource.ScriptName];
+        Assert.Contains("local FirstTrack = 12", script);
+        Assert.Contains("{ original = 3, trains = true }", script);
+
+        string manifest = FiveMResource.BuildManifest("a", "1", [], trainFiles: [.. files.Keys]);
+        Assert.Contains("data_file 'TRAINTRACK_FILE' 'traintracks.xml'", manifest);
+        Assert.Contains("    'trains/nr_trains4.dat',", manifest);
+        Assert.Contains("client_script 'noderunner_trains.lua'", manifest);
+        Assert.DoesNotContain("    'noderunner_trains.lua',", manifest);
+    }
+
+    [Fact]
     public void Codec_shares_a_track_change()
     {
         var mine = new TrainEdits();

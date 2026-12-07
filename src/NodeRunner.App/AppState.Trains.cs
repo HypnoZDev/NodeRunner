@@ -138,6 +138,11 @@ internal sealed partial class AppState
 
     public bool IsTrainTrackChanged(int track) => TrainEdits.TryGet(track, out _);
 
+    // The changed tracks as they will be exported, by number; null when none (or the tracks are not read).
+    public IReadOnlyList<TrainTrack>? TrainTracksToExport =>
+        TrainEdits.IsEmpty || TrainTracks is not { } shown ? null
+        : shown.Tracks.Where(t => TrainEdits.TryGet(t.Number, out _)).OrderBy(t => t.Number).ToList() is { Count: > 0 } changed ? changed : null;
+
     // New settings and points for a track, as one undo step.
     public void ChangeTrainTrack(int number, TrainTrackState before, TrainTrackState after, string description)
     {
