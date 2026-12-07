@@ -59,6 +59,16 @@ public sealed class AudioGameData
     public IReadOnlyList<AmbientZone> AmbientZones { get; }
     public IReadOnlyList<StaticEmitter> StaticEmitters { get; }
 
+    private Dictionary<uint, AmbientZone>? _zoneByName;
+    private Dictionary<uint, StaticEmitter>? _emitterByName;
+
+    // The game's zone / emitter of this name (the last file read gives it).
+    public AmbientZone? Zone(uint name) =>
+        (_zoneByName ??= AmbientZones.GroupBy(z => z.NameHash).ToDictionary(g => g.Key, g => g.Last())).GetValueOrDefault(name);
+
+    public StaticEmitter? Emitter(uint name) =>
+        (_emitterByName ??= StaticEmitters.GroupBy(e => e.NameHash).ToDictionary(g => g.Key, g => g.Last())).GetValueOrDefault(name);
+
     public AmbientRule? AmbientRule(uint hash) => _ambientRules.GetValueOrDefault(hash);
 
     public int InteriorCount => _interiors.Count;

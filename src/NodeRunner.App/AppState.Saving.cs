@@ -214,7 +214,8 @@ internal sealed partial class AppState
         + (NavMeshPending ? Math.Max(1, NavMeshEdits.Tiles.Count) : 0)
         + (GrassPending ? Math.Max(1, GrassEdits.Files.Count) : 0)
         + (WaterPending ? 1 : 0)
-        + (TrainsPending ? 1 : 0);
+        + (TrainsPending ? 1 : 0)
+        + (AudioPending ? 1 : 0);
 
     // Occluder changes not written to the project yet.
     public bool OccludersPending => OccluderMaps.HasUnsavedChanges(World);
@@ -308,6 +309,7 @@ internal sealed partial class AppState
         LoadGrassEdits();
         LoadWaterEdits();
         LoadTrainEdits();
+        LoadAudioEdits();
         CollisionEdits = new Data.Collisions.CollisionEdits();
         if (Project is { } project && Path.Combine(project.Folder, CollisionEditsFileName) is var file && File.Exists(file))
         {
@@ -426,6 +428,8 @@ internal sealed partial class AppState
             PlanWaterEdits(batch);
         if (TrainsPending)
             PlanTrainEdits(batch);
+        if (AudioPending)
+            PlanAudioEdits(batch);
         if (OccludersPending)
             PlanOccluderEdits(folder, report, batch);
         return report.Errors.Count > errors ? null : batch;
@@ -464,7 +468,8 @@ internal sealed partial class AppState
         + (NavMeshPending ? L($", {NavMeshEdits.Tiles.Count} YNV") : "")
         + (GrassPending ? L($", {GrassEdits.Files.Count} YMAP d'herbe") : "")
         + (WaterPending ? L(", eau") : "")
-        + (TrainsPending ? L(", voies ferrées") : "");
+        + (TrainsPending ? L(", voies ferrées") : "")
+        + (AudioPending ? L(", zones audio") : "");
 
     public static string FilesText(int maps, int paths) =>
         paths == 0 ? $"{maps} YMAP" : maps == 0 ? $"{paths} YND" : L($"{maps} YMAP, {paths} YND");
@@ -487,8 +492,9 @@ internal sealed partial class AppState
         bool grass = GrassPending;
         bool water = WaterPending;
         bool trains = TrainsPending;
+        bool audio = AudioPending;
         var interiorFiles = InteriorFilesToSave;
-        if (maps.Count == 0 && paths.Count == 0 && scenarioRegions.Count == 0 && !collisions && !occluders && !navMesh && !grass && !water && !trains && interiorFiles.Count == 0)
+        if (maps.Count == 0 && paths.Count == 0 && scenarioRegions.Count == 0 && !collisions && !occluders && !navMesh && !grass && !water && !trains && !audio && interiorFiles.Count == 0)
             return;
         // Each file goes back to the open project it was loaded from.
         var report = new MapFileSaver.Report([], []);
@@ -521,6 +527,8 @@ internal sealed partial class AppState
                 SaveWaterEdits(report);
             if (trains)
                 SaveTrainEdits(report);
+            if (audio)
+                SaveAudioEdits(report);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -535,6 +543,7 @@ internal sealed partial class AppState
             _savedGrassRevision = GrassEdits.Revision;
             _savedWaterRevision = WaterEdits.Revision;
             _savedTrainRevision = TrainEdits.Revision;
+            _savedAudioRevision = AudioEdits.Revision;
             History.MarkSaved();
             int pathFiles = report.Saved.Count(f => f.EndsWith(".ynd", StringComparison.OrdinalIgnoreCase));
             int typeFiles = report.Saved.Count(f => f.EndsWith(".ytyp", StringComparison.OrdinalIgnoreCase));
@@ -546,6 +555,8 @@ internal sealed partial class AppState
                 text = report.Saved.Count == 0 ? L("Eau") : text + L(", eau");
             if (trains)
                 text = report.Saved.Count == 0 && !water ? L("Voies ferrées") : text + L(", voies ferrées");
+            if (audio)
+                text = report.Saved.Count == 0 && !water && !trains ? L("Zones audio") : text + L(", zones audio");
             LastSave = (ExtraProjects.Count > 0
                 ? L($"{text} enregistré(s) dans les projets ouverts")
                 : L($"{text} enregistré(s) dans le projet « {Project!.Name} »"), true, DateTime.Now);

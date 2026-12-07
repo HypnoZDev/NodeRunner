@@ -111,6 +111,7 @@ internal sealed class MainUi
         _collisionGizmo = new CollisionGizmo(state, collisionLayer);
         _navMeshGizmo = new NavMeshGizmo(state, navMeshLayer);
         _trainGizmo = new TrainGizmo(state);
+        _audioGizmo = new AudioZoneGizmo(state);
         _waterGizmo = new WaterGizmo(state);
         _navMeshLayer = navMeshLayer;
         _deleteWindow = new DeleteWindow(state);
@@ -334,6 +335,7 @@ internal sealed class MainUi
     private readonly CollisionGizmo _collisionGizmo;
     private readonly NavMeshGizmo _navMeshGizmo;
     private readonly TrainGizmo _trainGizmo;
+    private readonly AudioZoneGizmo _audioGizmo;
     private readonly WaterGizmo _waterGizmo;
     private readonly NavMeshLayer _navMeshLayer;
     private readonly DeleteWindow _deleteWindow;
@@ -596,9 +598,9 @@ internal sealed class MainUi
         _pieMenu.Open(mouse, slices, () => keys.Held(KeyAction.PieMenu));
     }
 
-    public bool IsGizmoHovered => _gizmo.IsHovered || _roomGizmo.IsHovered || _collisionGizmo.IsHovered || _navMeshGizmo.IsHovered || _waterGizmo.IsHovered || _trainGizmo.IsHovered;
+    public bool IsGizmoHovered => _gizmo.IsHovered || _roomGizmo.IsHovered || _collisionGizmo.IsHovered || _navMeshGizmo.IsHovered || _waterGizmo.IsHovered || _trainGizmo.IsHovered || _audioGizmo.IsHovered;
 
-    public bool IsGizmoDragging => _gizmo.IsDragging || _roomGizmo.IsDragging || _collisionGizmo.IsDragging || _navMeshGizmo.IsDragging || _waterGizmo.IsDragging || _trainGizmo.IsDragging;
+    public bool IsGizmoDragging => _gizmo.IsDragging || _roomGizmo.IsDragging || _collisionGizmo.IsDragging || _navMeshGizmo.IsDragging || _waterGizmo.IsDragging || _trainGizmo.IsDragging || _audioGizmo.IsDragging;
 
     public void Draw()
     {
@@ -650,6 +652,7 @@ internal sealed class MainUi
             _navMeshGizmo.Update(blocked: _searchPalette.IsOpen);
             _waterGizmo.Update(blocked: _searchPalette.IsOpen);
             _trainGizmo.Update(blocked: _searchPalette.IsOpen);
+            _audioGizmo.Update(blocked: _searchPalette.IsOpen);
             _viewportOverlay.Draw();
         }
         _noticeToast.Draw();

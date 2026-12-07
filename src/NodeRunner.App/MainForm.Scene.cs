@@ -396,7 +396,7 @@ internal sealed unsafe partial class MainForm
 
         bool audioZonesEnabled = _state.IsLayerVisible(AudioZoneLayer.ZonesLayerName);
         bool audioEmittersEnabled = _state.IsLayerVisible(AudioZoneLayer.EmittersLayerName);
-        _audioZoneLayer.Update(_state.World, lines, camera.Position, audioZonesEnabled, audioEmittersEnabled);
+        _audioZoneLayer.Update(_state, lines, camera.Position, audioZonesEnabled, audioEmittersEnabled);
         if (audioZonesEnabled || audioEmittersEnabled)
             _audioZoneLayer.Draw(lines, viewProjection, camera.Position, new Vector2(scene.Width, scene.Height));
 

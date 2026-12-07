@@ -159,7 +159,7 @@ internal sealed class AutoBackup
             _state.World.RequestMapReload();
             return found.Count;
         }
-        var context = new EditContext { Library = maps, Paths = _state.World.PathNetwork, Collisions = _state.CollisionEdits, NavMeshes = _state.NavMeshEdits, Grass = _state.GrassEdits, Water = _state.WaterEdits, Trains = _state.TrainEdits, Scenarios = _state.World.Scenarios };
+        var context = new EditContext { Library = maps, Paths = _state.World.PathNetwork, Collisions = _state.CollisionEdits, NavMeshes = _state.NavMeshEdits, Grass = _state.GrassEdits, Water = _state.WaterEdits, Trains = _state.TrainEdits, Audio = _state.AudioEdits, Scenarios = _state.World.Scenarios };
         int applied = 0;
         foreach (var message in found.Messages)
         {

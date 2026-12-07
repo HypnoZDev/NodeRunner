@@ -8,7 +8,7 @@ using NodeRunner.Data.Native.Audio;
 
 namespace NodeRunner.App.Ui;
 
-// An ambient zone or a static emitter of the game's audio data, read-only.
+// An ambient zone or a static emitter of the game's audio data: its values (editable in GTA V), its sounds to listen to.
 internal sealed partial class PropertiesPanel
 {
     private const int MaxWavesListed = 60;
@@ -26,7 +26,7 @@ internal sealed partial class PropertiesPanel
     // The sound of a zone stops when it is no longer selected.
     private void StopZoneSoundIfDeselected()
     {
-        if (_audioFor is not null && state.SelectedAudio != _audioFor)
+        if (_audioFor is not null && (state.SelectedAudio is not { } now || AppState.RefOf(now) != AppState.RefOf(_audioFor)))
         {
             StopZoneSound();
             _audioFor = null;
@@ -148,7 +148,7 @@ internal sealed partial class PropertiesPanel
             : state.World.AudioGameData is { } data ? AudioName(hash, data, names) : names.Describe(hash);
         static string V(Vector3 v) => string.Create(CultureInfo.InvariantCulture, $"{v.X:0.00}, {v.Y:0.00}, {v.Z:0.00}");
 
-        if (selection != _audioFor)
+        if (_audioFor is null || AppState.RefOf(selection) != AppState.RefOf(_audioFor))
         {
             StopZoneSound();
             _audioFor = selection;
@@ -171,15 +171,77 @@ internal sealed partial class PropertiesPanel
         ImGui.SameLine();
         if (Widgets.Button(L($"{Icons.Copy}  Copier le nom"), name))
             ImGui.SetClipboardText(name);
-        Widgets.Hint(L("Données audio du jeu, en lecture seule."), wrap: true);
+        bool editable = state.CanEditAudio;
+        if (editable)
+        {
+            Widgets.Hint(L("Outil Déplacer : poignées dans la vue 3D (flèches, anneau pour tourner, points pour la taille). ")
+                + L("Les changements sont gardés dans le projet (zones-audio.json) au Ctrl+S."), wrap: true);
+            if (state.IsAudioChanged(selection))
+            {
+                ImGui.TextColored(UiTheme.Warning, L("Modifiée par le projet."));
+                ImGui.SameLine();
+                if (Widgets.Button(L("Remettre comme dans le jeu")))
+                    state.ResetAudio(selection);
+            }
+        }
+        else
+            Widgets.Hint(L("Données audio du jeu, en lecture seule."), wrap: true);
 
         if (selection.Zone is { } zone)
-            DrawAmbientZone(zone, Name, V);
+            DrawAmbientZone(zone, Name, V, editable);
         else if (selection.Emitter is { } emitter)
-            DrawStaticEmitter(emitter, Name, V);
+            DrawStaticEmitter(emitter, Name, V, editable);
     }
 
-    private void DrawAmbientZone(AmbientZone zone, Func<uint, string> name, Func<Vector3, string> v)
+    // ---- Editable fields: one undo step when a field is released ----
+
+    private AudioSelection? _audioEditStart;
+
+    private void TrackAudio(AudioSelection current, string description)
+    {
+        if (ImGui.IsItemActivated())
+            _audioEditStart = current;
+        if (ImGui.IsItemDeactivatedAfterEdit() && _audioEditStart is { } start && state.SelectedAudio is { } now)
+        {
+            state.PreviewAudio(start);
+            state.ChangeAudio(start, now, description);
+            _audioEditStart = null;
+        }
+    }
+
+    // Three coloured fields X / Y / Z; with: the item with the new vector.
+    private void Vector3Fields(string label, string? tooltip, string id, Vector3 value, AudioSelection current,
+        Func<Vector3, AudioSelection> with, string description, float speed = 0.1f)
+    {
+        Widgets.Property(label, tooltip);
+        float width = Widgets.SplitWidth(3);
+        Vector4[] colors = [UiTheme.AxisX, UiTheme.AxisY, UiTheme.AxisZ];
+        for (int i = 0; i < 3; i++)
+        {
+            if (i > 0)
+                ImGui.SameLine(0, ImGui.GetStyle().ItemInnerSpacing.X);
+            float v = value[i];
+            if (Widgets.AxisField($"{id}{i}", ref v, colors[i], width, speed, "%.2f"))
+            {
+                var changed = value;
+                changed[i] = MathF.Round(v * 100f) / 100f;
+                state.PreviewAudio(with(changed));
+            }
+            TrackAudio(current, description);
+        }
+    }
+
+    private void FloatField(string label, string? tooltip, string id, float value, float speed, float min, float max, string format,
+        AudioSelection current, Func<float, AudioSelection> with, string description)
+    {
+        Widgets.Property(label, tooltip);
+        ImGui.SetNextItemWidth(-float.Epsilon);
+        if (ImGui.DragFloat(id, ref value, speed, min, max, format, ImGuiSliderFlags.AlwaysClamp))
+            state.PreviewAudio(with(MathF.Round(value * 100f) / 100f));
+        TrackAudio(current, description);
+    }
+
+    private void DrawAmbientZone(AmbientZone zone, Func<uint, string> name, Func<Vector3, string> v, bool editable)
     {
         if (Widgets.Section(L("Zone"), "audio_zone_shape") && Widgets.BeginProperties("##audio_zone_shape"))
         {
@@ -191,7 +253,9 @@ internal sealed partial class PropertiesPanel
                 _ => L("Boîte"),
             };
             Widgets.PropertyText(L("Forme"), shape);
-            if (zone.Shape == AudioZoneShape.Line)
+            if (editable)
+                DrawZoneFields(zone);
+            else if (zone.Shape == AudioZoneShape.Line)
             {
                 Widgets.PropertyText(L("Début"), v(p.Centre));
                 Widgets.PropertyText(L("Fin"), v(p.Size));
@@ -204,8 +268,9 @@ internal sealed partial class PropertiesPanel
                 if (zone.Shape == AudioZoneShape.Box)
                     Widgets.PropertyText(L("Rotation"), $"{p.RotationDegrees:0}°");
             }
-            Widgets.PropertyText(L("Zone d'activation"), $"{v(zone.Activation.Size)} ; {zone.Activation.RotationDegrees:0}°",
-                L("Boîte plus large (contour pâle) où la zone commence à jouer quand le joueur y entre."));
+            if (!editable)
+                Widgets.PropertyText(L("Zone d'activation"), $"{v(zone.Activation.Size)} ; {zone.Activation.RotationDegrees:0}°",
+                    L("Boîte plus large (contour pâle) où la zone commence à jouer quand le joueur y entre."));
             Widgets.PropertyText(L("Drapeaux"), $"0x{zone.Flags:X8}");
             Widgets.EndProperties();
         }
@@ -237,8 +302,27 @@ internal sealed partial class PropertiesPanel
 
         if (Widgets.Section(L("Réglages"), "audio_zone_settings", defaultOpen: false) && Widgets.BeginProperties("##audio_zone_settings"))
         {
-            Widgets.PropertyText(L("Ville (0 à 1)"), $"{zone.BuiltUpFactor:0.##}", L("Part de ville dans la zone : change l'écho des bruits (tirs, moteurs)."));
-            Widgets.PropertyText(L("Densité de piétons"), $"{zone.MinPedDensity:0.##} - {zone.MaxPedDensity:0.##}");
+            if (editable)
+            {
+                var current = new AudioSelection(zone, null);
+                FloatField(L("Ville (0 à 1)"), L("Part de ville dans la zone : change l'écho des bruits (tirs, moteurs)."), "##audio_builtup",
+                    zone.BuiltUpFactor, 0.01f, 0f, 1f, "%.2f", current, f => new AudioSelection(zone with { BuiltUpFactor = f }, null), L("zone audio : ville"));
+                FloatField(L("Piétons min."), L("Densité de piétons à partir de laquelle le bruit de foule commence."), "##audio_minped",
+                    zone.MinPedDensity, 0.01f, 0f, 1f, "%.2f", current, f => new AudioSelection(zone with { MinPedDensity = f }, null), L("zone audio : piétons"));
+                FloatField(L("Piétons max."), L("Densité de piétons où le bruit de foule est le plus fort."), "##audio_maxped",
+                    zone.MaxPedDensity, 0.01f, 0f, 1f, "%.2f", current, f => new AudioSelection(zone with { MaxPedDensity = f }, null), L("zone audio : piétons"));
+                Widgets.Property(L("Règles à la fois"), L("Nombre de règles d'ambiance que la zone joue en même temps, au plus."));
+                ImGui.SetNextItemWidth(-float.Epsilon);
+                int rules = zone.RulesToPlay;
+                if (ImGui.DragInt("##audio_rulestoplay", ref rules, 0.1f, 0, 255, "%d", ImGuiSliderFlags.AlwaysClamp))
+                    state.PreviewAudio(new AudioSelection(zone with { RulesToPlay = rules }, null));
+                TrackAudio(current, L("zone audio : règles à la fois"));
+            }
+            else
+            {
+                Widgets.PropertyText(L("Ville (0 à 1)"), $"{zone.BuiltUpFactor:0.##}", L("Part de ville dans la zone : change l'écho des bruits (tirs, moteurs)."));
+                Widgets.PropertyText(L("Densité de piétons"), $"{zone.MinPedDensity:0.##} - {zone.MaxPedDensity:0.##}");
+            }
             Widgets.PropertyText(L("Bruit de foule"), name(zone.PedWalla));
             Widgets.PropertyText(L("Vent"), name(zone.WindSounds));
             Widgets.PropertyText(L("Règle d'environnement"), name(zone.EnvironmentRule));
@@ -249,7 +333,68 @@ internal sealed partial class PropertiesPanel
 
     private static string Clock(int minutes) => $"{minutes / 60 % 24:00}:{minutes % 60:00}";
 
-    private void DrawStaticEmitter(StaticEmitter emitter, Func<uint, string> name, Func<Vector3, string> v)
+    private void DrawZoneFields(AmbientZone zone)
+    {
+        var current = new AudioSelection(zone, null);
+        var p = zone.Positioning;
+        AudioSelection With(AmbientZone z) => new(z, null);
+        if (zone.Shape == AudioZoneShape.Line)
+        {
+            Vector3Fields(L("Début"), null, "##audio_line_a", p.Centre, current,
+                c => With(zone with { Positioning = p with { Centre = c } }), L("zone audio : déplacer un bout"));
+            Vector3Fields(L("Fin"), null, "##audio_line_b", p.Size, current,
+                c => With(zone with { Positioning = p with { Size = c } }), L("zone audio : déplacer un bout"));
+        }
+        else
+        {
+            Vector3Fields(L("Centre"), L("Là où le jeu place les sons de la zone (zone jaune). La zone d'activation suit."), "##audio_centre",
+                p.Centre, current, c => With(Editor.AudioZoneEditing.Moved(zone, c - p.Centre)), L("zone audio : déplacer"));
+            if (zone.Shape == AudioZoneShape.Sphere)
+                FloatField(L("Rayon"), null, "##audio_radius", p.Size.X, 0.1f, Editor.AudioZoneEditing.MinSize, 100000f, "%.2f m", current,
+                    r => With(Editor.AudioZoneEditing.Resized(zone, 0, 1, r - p.Size.X)), L("zone audio : changer la taille"));
+            else
+                Vector3Fields(L("Taille"), L("Largeur, profondeur et hauteur de la boîte, en mètres."), "##audio_size", p.Size, current,
+                    size => With(Sized(zone, size)), L("zone audio : changer la taille"));
+        }
+        if (zone.Shape != AudioZoneShape.Sphere)
+        {
+            float rotation = zone.Shape == AudioZoneShape.Box ? p.RotationDegrees : zone.Activation.RotationDegrees;
+            FloatField(L("Rotation (°)"), L("Tour autour de la verticale, en degrés entiers (le jeu n'en garde pas plus)."), "##audio_rotation",
+                rotation, 1f, -360f, 720f, "%.0f°", current, r => With(Editor.AudioZoneEditing.Turned(zone, MathF.Round(r) - rotation)),
+                L("zone audio : tourner"));
+        }
+
+        bool shared = Editor.AudioZoneEditing.SharesActivation(zone);
+        if (shared)
+        {
+            Widgets.PropertyText(L("Zone d'activation"), L("la même"), L("Où le joueur doit être pour que la zone joue : ici, la zone elle-même."));
+            return;
+        }
+        var a = zone.Activation;
+        ImGui.TableNextRow();
+        ImGui.TableSetColumnIndex(0);
+        ImGui.TextColored(UiTheme.TextMuted, L("Zone d'activation"));
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort))
+            ImGui.SetTooltip(L("Boîte plus large (contour pâle) où la zone commence à jouer quand le joueur y entre."));
+        Vector3Fields(L("Centre"), null, "##audio_act_centre", a.Centre, current,
+            c => With(zone with { Activation = a with { Centre = c } }), L("zone audio : zone d'activation"));
+        if (zone.Shape == AudioZoneShape.Sphere)
+            FloatField(L("Rayon"), null, "##audio_act_radius", a.Size.X, 0.1f, Editor.AudioZoneEditing.MinSize, 100000f, "%.2f m", current,
+                r => With(zone with { Activation = a with { Size = a.Size with { X = r } } }), L("zone audio : zone d'activation"));
+        else
+            Vector3Fields(L("Taille"), null, "##audio_act_size", a.Size, current,
+                size => With(zone with { Activation = a with { Size = Vector3.Max(size, new Vector3(Editor.AudioZoneEditing.MinSize)) } }),
+                L("zone audio : zone d'activation"));
+    }
+
+    // The box with a new size around the same centre (the activation box too when it is the same box).
+    private static AmbientZone Sized(AmbientZone zone, Vector3 size)
+    {
+        var positioning = zone.Positioning with { Size = Vector3.Max(size, new Vector3(Editor.AudioZoneEditing.MinSize)) };
+        return zone with { Positioning = positioning, Activation = Editor.AudioZoneEditing.SharesActivation(zone) ? positioning : zone.Activation };
+    }
+
+    private void DrawStaticEmitter(StaticEmitter emitter, Func<uint, string> name, Func<Vector3, string> v, bool editable)
     {
         if (Widgets.Section(L("Écouter"), "audio_emitter_sounds"))
         {
@@ -261,6 +406,12 @@ internal sealed partial class PropertiesPanel
 
         if (Widgets.Section(L("Source"), "audio_emitter") && Widgets.BeginProperties("##audio_emitter"))
         {
+            if (editable)
+            {
+                DrawEmitterFields(emitter);
+                Widgets.EndProperties();
+                return;
+            }
             Widgets.PropertyText(L("Position"), v(emitter.Position));
             if (emitter.RadioStation != 0)
                 Widgets.PropertyText(L("Radio"), name(emitter.RadioStation), L("Station de radio jouée par cette source."));
@@ -277,5 +428,29 @@ internal sealed partial class PropertiesPanel
             Widgets.PropertyText(L("Drapeaux"), $"0x{emitter.Flags:X8}");
             Widgets.EndProperties();
         }
+    }
+
+    private void DrawEmitterFields(StaticEmitter emitter)
+    {
+        var current = new AudioSelection(null, emitter);
+        AudioSelection With(StaticEmitter e) => new(null, e);
+        Vector3Fields(L("Position"), null, "##audio_em_pos", emitter.Position, current, p => With(emitter with { Position = p }),
+            L("source sonore : déplacer"));
+        FloatField(L("Plein volume jusqu'à"), L("Entendu à plein volume jusqu'à cette distance (cercle jaune)."), "##audio_em_min",
+            emitter.MinDistance, 0.1f, 0f, MathF.Max(emitter.MaxDistance, 0f), "%.1f m", current, d => With(emitter with { MinDistance = d }),
+            L("source sonore : distance"));
+        FloatField(L("Entendu jusqu'à"), L("Plus du tout entendu au-delà de cette distance (cercle pâle)."), "##audio_em_max",
+            emitter.MaxDistance, 0.1f, emitter.MinDistance, 10000f, "%.1f m", current, d => With(emitter with { MaxDistance = d }),
+            L("source sonore : distance"));
+        FloatField(L("Volume (dB)"), L("Plus ou moins fort que le son d'origine, en décibels."), "##audio_em_volume",
+            emitter.Volume / 100f, 0.1f, -100f, 24f, "%.1f dB", current, db => With(emitter with { Volume = (int)MathF.Round(db * 100f) }),
+            L("source sonore : volume"));
+        FloatField(L("De (heure)"), L("Heure où la source commence à jouer (0 et 0 : toujours)."), "##audio_em_start",
+            emitter.StartMinutes / 60f, 0.05f, 0f, 24f, "%.2f h", current, h => With(emitter with { StartMinutes = (int)MathF.Round(h * 60f) }),
+            L("source sonore : heures"));
+        FloatField(L("À (heure)"), L("Heure où la source s'arrête."), "##audio_em_end",
+            emitter.EndMinutes / 60f, 0.05f, 0f, 24f, "%.2f h", current, h => With(emitter with { EndMinutes = (int)MathF.Round(h * 60f) }),
+            L("source sonore : heures"));
+        Widgets.PropertyText(L("Drapeaux"), $"0x{emitter.Flags:X8}");
     }
 }

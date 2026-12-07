@@ -1704,3 +1704,122 @@ internal sealed class TrainTrackCodec : EditCodec<TrainTrackEdit>
         return edit;
     }
 }
+
+internal sealed class AudioItemCodec : EditCodec<AudioItemEdit>
+{
+    public override string Tag => "audio-item";
+
+    protected override void Write(AudioItemEdit edit, EditWriter w)
+    {
+        w.Write((byte)edit.Item.Kind);
+        w.Write(edit.Item.Name);
+        WriteState(edit.Before, w);
+        WriteState(edit.After, w);
+    }
+
+    private static void WriteVolume(NodeRunner.Data.Audio.AudioZoneVolume v, EditWriter w)
+    {
+        w.Write(v.Centre);
+        w.Write(v.Size);
+        w.Write(v.RotationDegrees);
+    }
+
+    private static NodeRunner.Data.Audio.AudioZoneVolume ReadVolume(EditReader r) => new(r.ReadVector3(), r.ReadVector3(), r.ReadFloat());
+
+    private static void WriteState(NodeRunner.Data.Audio.AudioState state, EditWriter w)
+    {
+        w.Write(state.Deleted);
+        w.Write(state.Zone is not null);
+        if (state.Zone is { } z)
+        {
+            w.Write(z.NameHash);
+            w.Write(z.File);
+            w.Write(z.Flags);
+            w.Write((byte)z.Shape);
+            WriteVolume(z.Activation, w);
+            WriteVolume(z.Positioning, w);
+            w.Write(z.BuiltUpFactor);
+            w.Write(z.MinPedDensity);
+            w.Write(z.MaxPedDensity);
+            w.Write(z.WindSounds);
+            w.Write(z.EnvironmentRule);
+            w.Write(z.AudioScene);
+            w.Write(z.PedWalla);
+            w.Write(z.RulesToPlay);
+            w.WriteList(z.Rules.ToList(), w.Write);
+            w.WriteList(z.DirectionalAmbiences.ToList(), d =>
+            {
+                w.Write(d.Sound);
+                w.Write(d.Volume);
+            });
+            w.WriteBytes(z.Raw);
+        }
+        w.Write(state.Emitter is not null);
+        if (state.Emitter is { } e)
+        {
+            w.Write(e.NameHash);
+            w.Write(e.File);
+            w.Write(e.Flags);
+            w.Write(e.ChildSound);
+            w.Write(e.RadioStation);
+            w.Write(e.Position);
+            w.Write(e.MinDistance);
+            w.Write(e.MaxDistance);
+            w.Write(e.Volume);
+            w.Write(e.Interior);
+            w.Write(e.Room);
+            w.Write(e.StartMinutes);
+            w.Write(e.EndMinutes);
+            w.WriteBytes(e.Raw);
+        }
+    }
+
+    private static NodeRunner.Data.Audio.AudioState ReadState(EditReader r)
+    {
+        bool deleted = r.ReadBool();
+        NodeRunner.Data.Audio.AmbientZone? zone = null;
+        if (r.ReadBool())
+        {
+            uint name = r.ReadUInt();
+            string file = r.ReadString();
+            uint flags = r.ReadUInt();
+            var shape = (NodeRunner.Data.Audio.AudioZoneShape)r.ReadByte();
+            var activation = ReadVolume(r);
+            var positioning = ReadVolume(r);
+            float builtUp = r.ReadFloat(), minPed = r.ReadFloat(), maxPed = r.ReadFloat();
+            uint wind = r.ReadUInt(), environment = r.ReadUInt(), scene = r.ReadUInt(), walla = r.ReadUInt();
+            int rulesToPlay = r.ReadInt();
+            var rules = r.ReadList(r.ReadUInt);
+            var directional = r.ReadList(() => new NodeRunner.Data.Audio.DirectionalAmbience(r.ReadUInt(), r.ReadFloat()));
+            zone = new NodeRunner.Data.Audio.AmbientZone(name, flags, shape, activation, positioning, builtUp, minPed, maxPed, wind,
+                environment, scene, walla, rulesToPlay, rules, directional, file) { Raw = r.ReadBytes() };
+        }
+        NodeRunner.Data.Audio.StaticEmitter? emitter = null;
+        if (r.ReadBool())
+        {
+            uint name = r.ReadUInt();
+            string file = r.ReadString();
+            uint flags = r.ReadUInt(), sound = r.ReadUInt(), radio = r.ReadUInt();
+            var position = r.ReadVector3();
+            float min = r.ReadFloat(), max = r.ReadFloat();
+            int volume = r.ReadInt();
+            uint interior = r.ReadUInt(), room = r.ReadUInt();
+            int start = r.ReadInt(), end = r.ReadInt();
+            emitter = new NodeRunner.Data.Audio.StaticEmitter(name, flags, sound, radio, position, min, max, volume, interior, room, start,
+                end, file) { Raw = r.ReadBytes() };
+        }
+        return new NodeRunner.Data.Audio.AudioState(zone, emitter, deleted);
+    }
+
+    public override IEdit Apply(EditReader r, string description)
+    {
+        var kind = (NodeRunner.Data.Audio.AudioItemKind)r.ReadByte();
+        var item = new NodeRunner.Data.Audio.AudioItemRef(kind, r.ReadUInt());
+        var before = ReadState(r);
+        var after = ReadState(r);
+        var edits = r.Context.Audio ?? throw new InvalidOperationException("No audio edits here.");
+        var edit = new AudioItemEdit(edits, item, before, after, description);
+        edit.Redo();
+        return edit;
+    }
+}

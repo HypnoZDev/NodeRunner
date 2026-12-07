@@ -334,10 +334,11 @@ internal sealed partial class AppState
 
     private LodLightSelection? _selectedLodLight;
 
-    // An ambient zone or a static emitter selected in the 3D view (read-only). Forgotten when the map is loaded again.
+    // An ambient zone or a static emitter selected in the 3D view, with the project's changes. Forgotten when the map is
+    // loaded again.
     public AudioSelection? SelectedAudio
     {
-        get => _selectedAudioLibrary == World.Maps ? _selectedAudio : null;
+        get => _selectedAudioLibrary == World.Maps && _selectedAudio is { } selected ? CurrentAudio(selected) : null;
         set
         {
             _selectedAudio = value;

@@ -4,7 +4,7 @@ using NodeRunner.Render;
 
 namespace NodeRunner.App.World;
 
-// An ambient zone or a static emitter of the audio game data (read-only).
+// An ambient zone or a static emitter of the audio game data.
 internal sealed record AudioSelection(AmbientZone? Zone, StaticEmitter? Emitter)
 {
     public uint NameHash => Zone?.NameHash ?? Emitter!.NameHash;
@@ -41,10 +41,13 @@ internal sealed class AudioZoneLayer : IDisposable
     public static readonly Vector4 EmitterColor = new(1f, 0.5f, 0.75f, 1f);
     private static readonly Vector4 SelectedColor = new(1f, 0.95f, 0.35f, 1f);
     private static readonly Vector4 OuterColor = new(1f, 0.95f, 0.35f, 0.4f);
+    // Changed by the project.
+    private static readonly Vector4 ChangedColor = new(1f, 0.6f, 0.2f, 0.95f);
 
     private ColorMesh? _lines;
     private ColorMesh? _surfaces;
     private AudioGameData? _data;
+    private (AudioGameData? Game, AudioEdits Edits, int Revision) _stamp;
     private Task<BuildResult>? _building;
     private Vector2 _builtCenter = new(float.NaN);
     private (bool Zones, bool Emitters) _builtFor;
@@ -54,17 +57,23 @@ internal sealed class AudioZoneLayer : IDisposable
     public int ZoneCount => _zones.Count;
     public int EmitterCount => _emitters.Count;
 
-    public void Update(WorldLoader loader, ColorRenderer renderer, Vector3 cameraPosition, bool zones, bool emitters)
+    public void Update(AppState state, ColorRenderer renderer, Vector3 cameraPosition, bool zones, bool emitters)
     {
         if (!zones && !emitters)
             return;
         // Asking for the data starts reading it, the first time.
-        var data = loader.AudioGameData;
+        var data = state.World.AudioGameData;
         if (data != _data)
         {
             _data = data;
             _builtCenter = new Vector2(float.NaN);
             DisposeMeshes();
+        }
+        // A zone or an emitter changed by the project: built again where it is.
+        if (state.AudioShownStamp != _stamp)
+        {
+            _stamp = state.AudioShownStamp;
+            _builtCenter = new Vector2(float.NaN);
         }
 
         if (_building is { IsCompleted: true } finished)
@@ -75,7 +84,7 @@ internal sealed class AudioZoneLayer : IDisposable
                 Diagnostics.ErrorLog.Add(L("Zones audio"), finished.Exception!.GetBaseException());
                 _builtCenter = new Vector2(float.NaN);
             }
-            else if (finished.Result.Data == _data)
+            else if (finished.Result.Data == _data && finished.Result.Stamp == _stamp)
             {
                 DisposeMeshes();
                 _lines = renderer.CreateMesh(finished.Result.Lines);
@@ -87,6 +96,9 @@ internal sealed class AudioZoneLayer : IDisposable
 
         if (_data is null || _building is not null)
             return;
+        var (shownZones, shownEmitters) = state.ShownAudio;
+        var changed = new HashSet<uint>(state.AudioEdits.Zones.Keys.Concat(state.AudioEdits.Emitters.Keys));
+        var stamp = _stamp;
 
         var center = new Vector2(cameraPosition.X, cameraPosition.Y);
         if (float.IsNaN(_builtCenter.X) || Vector2.Distance(center, _builtCenter) > RebuildDistance || _builtFor != (zones, emitters))
@@ -94,7 +106,7 @@ internal sealed class AudioZoneLayer : IDisposable
             var source = _data;
             _builtCenter = center;
             _builtFor = (zones, emitters);
-            _building = Task.Run(() => Build(source, center, zones, emitters));
+            _building = Task.Run(() => Build(source, stamp, shownZones, shownEmitters, changed, center, zones, emitters));
         }
     }
 
@@ -419,10 +431,11 @@ internal sealed class AudioZoneLayer : IDisposable
         return MathF.Min(distance, Vector2.Distance(new Vector2(a.Centre.X, a.Centre.Y), point) - activationRadius);
     }
 
-    private sealed record BuildResult(AudioGameData Data, LineBatch Lines, TriangleBatch Surfaces, List<AmbientZone> Zones,
+    private sealed record BuildResult(AudioGameData Data, (AudioGameData?, AudioEdits, int) Stamp, LineBatch Lines, TriangleBatch Surfaces, List<AmbientZone> Zones,
         List<StaticEmitter> Emitters);
 
-    private static BuildResult Build(AudioGameData data, Vector2 center, bool showZones, bool showEmitters)
+    private static BuildResult Build(AudioGameData data, (AudioGameData?, AudioEdits, int) stamp, IReadOnlyList<AmbientZone> allZones,
+        IReadOnlyList<StaticEmitter> allEmitters, HashSet<uint> changed, Vector2 center, bool showZones, bool showEmitters)
     {
         var lines = new LineBatch();
         var surfaces = new TriangleBatch();
@@ -432,12 +445,12 @@ internal sealed class AudioZoneLayer : IDisposable
         {
             var fill = ZoneColor with { W = SurfaceAlpha };
             int[][] faces = [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
-            foreach (var zone in data.AmbientZones)
+            foreach (var zone in allZones)
             {
                 if (GroundDistance(zone, center) > ZoneRadius)
                     continue;
                 zones.Add(zone);
-                AddZone(lines.AddLine, zone, ZoneColor);
+                AddZone(lines.AddLine, zone, changed.Contains(zone.NameHash) ? ChangedColor : ZoneColor);
                 AddActivation(lines.AddLine, zone, ActivationColor);
                 // Only the small boxes are filled: the big ones (a whole district) would veil the view.
                 var v = zone.Positioning;
@@ -453,15 +466,15 @@ internal sealed class AudioZoneLayer : IDisposable
         }
         if (showEmitters)
         {
-            foreach (var emitter in data.StaticEmitters)
+            foreach (var emitter in allEmitters)
             {
                 if (Vector2.Distance(new Vector2(emitter.Position.X, emitter.Position.Y), center) > EmitterRadius)
                     continue;
                 emitters.Add(emitter);
-                AddMark(lines.AddLine, emitter.Position, MarkSize, EmitterColor);
+                AddMark(lines.AddLine, emitter.Position, MarkSize, changed.Contains(emitter.NameHash) ? ChangedColor : EmitterColor);
             }
         }
-        return new BuildResult(data, lines, surfaces, zones, emitters);
+        return new BuildResult(data, stamp, lines, surfaces, zones, emitters);
     }
 
     private void DisposeMeshes()
