@@ -176,13 +176,26 @@ internal sealed partial class PropertiesPanel
         {
             Widgets.Hint(L("Outil Déplacer : poignées dans la vue 3D (flèches, anneau pour tourner, points pour la taille). ")
                 + L("Les changements sont gardés dans le projet (zones-audio.json) au Ctrl+S."), wrap: true);
-            if (state.IsAudioChanged(selection))
+            bool zoneItem = selection.Zone is not null;
+            if (state.IsAudioAdded(selection))
+                ImGui.TextColored(UiTheme.Warning, zoneItem ? L("Zone ajoutée par le projet.") : L("Source ajoutée par le projet."));
+            else if (state.IsAudioChanged(selection))
             {
                 ImGui.TextColored(UiTheme.Warning, L("Modifiée par le projet."));
                 ImGui.SameLine();
                 if (Widgets.Button(L("Remettre comme dans le jeu")))
                     state.ResetAudio(selection);
             }
+            if (Widgets.Button(L($"{Icons.Copy}  Dupliquer")))
+                state.DuplicateSelectedAudio();
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort))
+                ImGui.SetTooltip(L("Ajoute une copie à côté, sous un nouveau nom."));
+            ImGui.SameLine();
+            if (Widgets.Button(L($"{Icons.Trash}  Supprimer")))
+                state.DeleteSelectedAudio();
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort))
+                ImGui.SetTooltip(zoneItem ? L("Retire la zone : le jeu n'y jouera plus ses sons d'ambiance.")
+                    : L("Retire la source : le jeu n'y jouera plus son son."));
         }
         else
             Widgets.Hint(L("Données audio du jeu, en lecture seule."), wrap: true);

@@ -755,6 +755,8 @@ internal sealed class MainUi
                 _state.DeleteSelectedRoom();
             else if (_state.SelectedPortal is not null)
                 _state.DeleteSelectedPortal();
+            else if (_state.SelectedAudio is not null)
+                _state.DeleteSelectedAudio();
             else
                 _state.RequestDelete();
         }
@@ -1099,6 +1101,14 @@ internal sealed class MainUi
                 _state.AddLodLight();
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort | ImGuiHoveredFlags.AllowWhenDisabled))
                 ImGui.SetTooltip(L("Ajoute une lumière vue de loin la nuit (LOD light) devant la caméra, dans les fichiers de lumières du projet. Réglez ensuite sa couleur, ses heures et sa portée dans Propriétés."));
+            if (ImGui.MenuItem(L($"{Icons.AudioLines}  Zone audio"), null, false, _state.CanEditAudio))
+                _state.AddAudioZone();
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort | ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip(L("Ajoute une zone d'ambiance sonore devant la caméra (oiseaux, bruit de la ville...), avec les sons de la zone du jeu la plus proche. Réglez ensuite sa taille avec les poignées ou dans Propriétés."));
+            if (ImGui.MenuItem(L($"{Icons.Volume}  Source sonore"), null, false, _state.CanEditAudio))
+                _state.AddAudioEmitter();
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort | ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip(L("Ajoute un son placé à un point fixe devant la caméra, copie de la source du jeu la plus proche (même son). Réglez ensuite sa portée, son volume et ses heures dans Propriétés."));
             if (ImGui.BeginMenu(L($"{Icons.ScanEye}  Occlusion")))
             {
                 DrawOcclusionMenuItems();

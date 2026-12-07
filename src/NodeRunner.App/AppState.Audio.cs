@@ -76,6 +76,7 @@ internal sealed partial class AppState
             }
         }
         _savedAudioRevision = AudioEdits.Revision;
+        LearnAddedAudioNames();
     }
 
     private void SaveAudioEdits(MapFileSaver.Report report)
@@ -145,5 +146,148 @@ internal sealed partial class AppState
             : game.Emitter(selection.Emitter!.NameHash) is { } e ? new AudioSelection(null, e) : null;
         if (original is not null)
             ChangeAudio(current, original, selection.Zone is not null ? L("zone audio : remise comme dans le jeu") : L("source sonore : remise comme dans le jeu"));
+    }
+
+    // ---- Adding and deleting ----
+
+    private const int MaxAddedAudioNames = 999;
+
+    // An item the game does not have (added by the project).
+    public bool IsAudioAdded(AudioSelection selection) => World.AudioGameData is { } game
+        && (selection.Zone is { } zone ? game.Zone(zone.NameHash) is null : game.Emitter(selection.Emitter!.NameHash) is null);
+
+    private string AddedAudioName(AudioItemKind kind, int number) => string.Create(System.Globalization.CultureInfo.InvariantCulture,
+        $"{Project?.ResourceName ?? "noderunner"}_{(kind == AudioItemKind.Zone ? "zone" : "source")}_{number:00}");
+
+    // The names given to added items are made from the project: taught to the names so that they read in the panels.
+    private void LearnAddedAudioNames()
+    {
+        if (World.Names is not { } names || Project is null)
+            return;
+        int last = Math.Min(MaxAddedAudioNames, AudioEdits.Count + 50);
+        for (int i = 1; i <= last; i++)
+        {
+            names.Add(AddedAudioName(AudioItemKind.Zone, i));
+            names.Add(AddedAudioName(AudioItemKind.Emitter, i));
+        }
+    }
+
+    // The first free name: neither the game's nor one of the project's.
+    private uint? FreeAudioName(AudioItemKind kind)
+    {
+        if (World.AudioGameData is not { } game)
+            return null;
+        for (int i = 1; i <= MaxAddedAudioNames; i++)
+        {
+            string name = AddedAudioName(kind, i);
+            uint hash = Data.Hashing.Joaat.Hash(name);
+            bool taken = kind == AudioItemKind.Zone
+                ? game.Zone(hash) is not null || AudioEdits.Zones.ContainsKey(hash)
+                : game.Emitter(hash) is not null || AudioEdits.Emitters.ContainsKey(hash);
+            if (!taken && !AudioEdits.IsDeleted(new AudioItemRef(kind, hash)))
+            {
+                World.Names?.Add(name);
+                return hash;
+            }
+        }
+        return null;
+    }
+
+    // Ground in front of the camera.
+    private System.Numerics.Vector3 AudioSpotAhead(float distance)
+    {
+        var forward = Camera.Forward with { Z = 0 };
+        forward = forward.LengthSquared() > 1e-6f ? System.Numerics.Vector3.Normalize(forward) : System.Numerics.Vector3.UnitY;
+        var point = Camera.Position + forward * distance;
+        return point with { Z = GroundHeightAt(point) ?? Camera.Position.Z - 5f };
+    }
+
+    private bool ReadyToAddAudio()
+    {
+        Notice = null;
+        if (!CanEditAudio)
+        {
+            Notify(L("Les données audio du jeu ne sont pas encore lues."), warning: true);
+            return false;
+        }
+        if (Project is null)
+        {
+            Notify(L("Ouvre ou crée d'abord un projet : les zones audio ajoutées sont gardées dans le projet."), warning: true);
+            return false;
+        }
+        return true;
+    }
+
+    // A box zone in front of the camera, with the sounds (rules) of the nearest zone of the world.
+    public void AddAudioZone()
+    {
+        if (!ReadyToAddAudio())
+            return;
+        var spot = AudioSpotAhead(20f);
+        var model = ShownAudio.Zones.Where(z => z.Rules.Count > 0)
+            .MinBy(z => System.Numerics.Vector3.DistanceSquared(z.Positioning.Centre, spot));
+        if (model is null || FreeAudioName(AudioItemKind.Zone) is not { } name)
+            return;
+        var box = new AudioZoneVolume(spot with { Z = spot.Z + 5f }, new System.Numerics.Vector3(20f, 20f, 10f), 0f);
+        AddAudio(new AudioSelection(model with { NameHash = name, Shape = AudioZoneShape.Box, Activation = box, Positioning = box, File = "" }, null),
+            L("zone audio : ajouter"));
+        SetLayerVisible(AudioZoneLayer.ZonesLayerName, true);
+    }
+
+    // A sound source in front of the camera, a copy of the nearest one of the world (same sound).
+    public void AddAudioEmitter()
+    {
+        if (!ReadyToAddAudio())
+            return;
+        var spot = AudioSpotAhead(10f);
+        var model = ShownAudio.Emitters.Where(e => e.Interior == 0)
+            .MinBy(e => System.Numerics.Vector3.DistanceSquared(e.Position, spot));
+        if (model is null || FreeAudioName(AudioItemKind.Emitter) is not { } name)
+            return;
+        AddAudio(new AudioSelection(null, model with { NameHash = name, Position = spot with { Z = spot.Z + 1.5f }, File = "" }),
+            L("source sonore : ajouter"));
+        SetLayerVisible(AudioZoneLayer.EmittersLayerName, true);
+    }
+
+    // A copy of the selected item next to it.
+    public void DuplicateSelectedAudio()
+    {
+        if (SelectedAudio is not { } selected || !ReadyToAddAudio())
+            return;
+        if (selected.Zone is { } zone)
+        {
+            if (FreeAudioName(AudioItemKind.Zone) is not { } name)
+                return;
+            var (_, size) = AudioZoneLayer.Extent(selected);
+            var offset = new System.Numerics.Vector3(Math.Max(5f, size), 0f, 0f);
+            var moved = AudioZoneEditing.Moved(zone, offset) with { NameHash = name, File = "" };
+            AddAudio(new AudioSelection(moved, null), L("zone audio : dupliquer"));
+        }
+        else if (selected.Emitter is { } emitter && FreeAudioName(AudioItemKind.Emitter) is { } name)
+            AddAudio(new AudioSelection(null, emitter with { NameHash = name, Position = emitter.Position + new System.Numerics.Vector3(3f, 0f, 0f), File = "" }),
+                L("source sonore : dupliquer"));
+    }
+
+    private void AddAudio(AudioSelection item, string description)
+    {
+        var edit = new AudioItemEdit(AudioEdits, RefOf(item), AudioState.Unchanged, StoredAudio(item), description);
+        edit.Redo();
+        History.Add(edit);
+        Select(null);
+        SelectedAudio = item;
+    }
+
+    // An added item is taken out of the project; one of the game is marked deleted.
+    public void DeleteSelectedAudio()
+    {
+        if (!CanEditAudio || SelectedAudio is not { } selected)
+            return;
+        var item = RefOf(selected);
+        var after = IsAudioAdded(selected) ? AudioState.Unchanged : new AudioState(null, null, true);
+        var edit = new AudioItemEdit(AudioEdits, item, AudioEdits.StateOf(item), after,
+            selected.Zone is not null ? L("zone audio : supprimer") : L("source sonore : supprimer"));
+        edit.Redo();
+        History.Add(edit);
+        SelectedAudio = null;
     }
 }

@@ -115,4 +115,30 @@ public class AudioEditsTests
         received.Undo();
         Assert.True(theirs.IsEmpty);
     }
+
+    [Fact]
+    public void Added_items_come_after_the_game_and_deleted_ones_are_left_out()
+    {
+        var game = Box(Vector3.Zero, new Vector3(4, 4, 4));
+        var other = Box(Vector3.One, new Vector3(2, 2, 2)) with { NameHash = 0x4321 };
+        var added = Box(new Vector3(50, 0, 0), new Vector3(20, 20, 10)) with { NameHash = 0x9999, File = "" };
+        var edits = new AudioEdits();
+
+        var add = new AudioItemEdit(edits, new AudioItemRef(AudioItemKind.Zone, added.NameHash), AudioState.Unchanged,
+            new AudioState(added, null, false), "add");
+        add.Redo();
+        var delete = new AudioItemEdit(edits, new AudioItemRef(AudioItemKind.Zone, game.NameHash), AudioState.Unchanged,
+            new AudioState(null, null, true), "delete");
+        delete.Redo();
+
+        Assert.Equal([other.NameHash, added.NameHash], edits.Apply([game, other]).Select(z => z.NameHash));
+        var back = AudioEdits.FromJson(edits.ToJson());
+        Assert.True(back.IsDeleted(new AudioItemRef(AudioItemKind.Zone, game.NameHash)));
+        Assert.True(AudioEdits.Same(added, back.Zones[added.NameHash]));
+
+        delete.Undo();
+        add.Undo();
+        Assert.True(edits.IsEmpty);
+        Assert.Equal([game.NameHash, other.NameHash], edits.Apply([game, other]).Select(z => z.NameHash));
+    }
 }
