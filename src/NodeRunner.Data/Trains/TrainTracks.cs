@@ -60,6 +60,37 @@ public sealed class TrainTrack
     }
 
     public string ShortName => Path.GetFileName(FileName.Replace('/', '\\'));
+
+    public TrainTrackState State => new(IsPingPong, StopsAtStations, MultiplayerStopsAtStations, Speed, BrakingDistance, [.. Nodes]);
+
+    // The same track (number, file, trains) with other settings and points.
+    public TrainTrack With(TrainTrackState state)
+    {
+        var track = new TrainTrack
+        {
+            Number = Number,
+            FileName = FileName,
+            ConfigName = ConfigName,
+            IsPingPong = state.IsPingPong,
+            StopsAtStations = state.StopsAtStations,
+            MultiplayerStopsAtStations = state.MultiplayerStopsAtStations,
+            Speed = state.Speed,
+            BrakingDistance = state.BrakingDistance,
+        };
+        track.Nodes.AddRange(state.Nodes);
+        return track;
+    }
+}
+
+// What can be changed on a track: its settings and its points.
+public sealed record TrainTrackState(bool IsPingPong, bool StopsAtStations, bool MultiplayerStopsAtStations, float Speed, float BrakingDistance,
+    TrainTrackNode[] Nodes)
+{
+    public bool Equals(TrainTrackState? other) => other is not null && IsPingPong == other.IsPingPong && StopsAtStations == other.StopsAtStations
+        && MultiplayerStopsAtStations == other.MultiplayerStopsAtStations && Speed == other.Speed && BrakingDistance == other.BrakingDistance
+        && Nodes.AsSpan().SequenceEqual(other.Nodes);
+
+    public override int GetHashCode() => HashCode.Combine(IsPingPong, StopsAtStations, MultiplayerStopsAtStations, Speed, BrakingDistance, Nodes.Length);
 }
 
 // The train tracks of the game: traintracks.xml and the .dat file of each track, update.rpf's before common.rpf's.
@@ -73,6 +104,20 @@ public sealed class TrainTrackSet
     public List<string> Errors { get; } = [];
 
     public int NodeCount => Tracks.Sum(t => t.Nodes.Count);
+
+    public TrainTrack? Track(int number) => Tracks.Find(t => t.Number == number);
+
+    // The tracks with a project's changes (the unchanged ones are shared).
+    public TrainTrackSet With(TrainEdits edits)
+    {
+        if (edits.IsEmpty)
+            return this;
+        var set = new TrainTrackSet();
+        set.Errors.AddRange(Errors);
+        foreach (var track in Tracks)
+            set.Tracks.Add(edits.TryGet(track.Number, out var state) ? track.With(state) : track);
+        return set;
+    }
 
     // Archive paths of a "common:/..." device path: the update's copy first, then the base one.
     public static IEnumerable<string> PathsOf(string devicePath)

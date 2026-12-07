@@ -243,6 +243,12 @@ internal sealed class StatusBar(AppState state, Action openErrors)
             return [(L("Tirer la poignée"), count > 1 ? L($"déplacer les {count} nœuds") : L("déplacer le nœud")), (L("Ctrl+clic"), L("ajouter / retirer un nœud")),
                     (L("Glisser"), L("rectangle de sélection")), (delete, L("supprimer")), (escape, L("désélectionner"))];
         }
+        if (state.SelectedTrainNode is not null && state.CanEditTrains)
+        {
+            int count = state.SelectedTrainNodes.Count;
+            return [(L("Tirer la poignée"), count > 1 ? L($"déplacer les {count} points") : L("déplacer le point")), (L("Ctrl+clic"), L("ajouter / retirer un point")),
+                    (L("Glisser"), L("rectangle de sélection")), (delete, L("supprimer")), (escape, L("désélectionner"))];
+        }
         if (state.SelectedOccluder is not null || state.SelectedCarGenerator is not null || state.SelectedScenario is not null
             || state.SelectedTimecycle is not null || state.SelectedLodLight is not null || state.SelectedRoom is not null || state.SelectedPortal is not null)
         {

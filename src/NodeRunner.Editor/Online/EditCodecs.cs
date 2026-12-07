@@ -16,6 +16,7 @@ public sealed class EditContext
     public NodeRunner.Data.NavMeshes.NavMeshEdits? NavMeshes { get; init; }
     public GrassEdits? Grass { get; init; }
     public NodeRunner.Data.Water.WaterEdits? Water { get; init; }
+    public NodeRunner.Data.Trains.TrainEdits? Trains { get; init; }
     public NodeRunner.Data.Scenarios.ScenarioSet? Scenarios { get; init; }
 }
 
@@ -86,6 +87,7 @@ public sealed class EditCodecs
         .Add(new NavMeshShapeCodec())
         .Add(new GrassPaintCodec())
         .Add(new WaterAreaCodec())
+        .Add(new TrainTrackCodec())
         .Add(new PathNodeMoveCodec())
         .Add(new PathNodeValuesCodec())
         .Add(new PathNodeDeleteCodec())

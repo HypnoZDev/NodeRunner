@@ -1648,3 +1648,59 @@ internal sealed class WaterAreaCodec : EditCodec<WaterAreaEdit>
         return edit;
     }
 }
+
+internal sealed class TrainTrackCodec : EditCodec<TrainTrackEdit>
+{
+    public override string Tag => "train-track";
+
+    protected override void Write(TrainTrackEdit edit, EditWriter w)
+    {
+        w.Write(edit.Track);
+        WriteState(edit.Before, w);
+        WriteState(edit.After, w);
+    }
+
+    private static void WriteState(NodeRunner.Data.Trains.TrainTrackState? state, EditWriter w)
+    {
+        w.Write(state is not null);
+        if (state is null)
+            return;
+        w.Write(state.IsPingPong);
+        w.Write(state.StopsAtStations);
+        w.Write(state.MultiplayerStopsAtStations);
+        w.Write(state.Speed);
+        w.Write(state.BrakingDistance);
+        w.Write(state.Nodes.Length);
+        foreach (var node in state.Nodes)
+        {
+            w.Write(node.Position);
+            w.Write(node.Kind);
+        }
+    }
+
+    private static NodeRunner.Data.Trains.TrainTrackState? ReadState(EditReader r)
+    {
+        if (!r.ReadBool())
+            return null;
+        bool pingPong = r.ReadBool(), stops = r.ReadBool(), multiplayerStops = r.ReadBool();
+        float speed = r.ReadFloat(), braking = r.ReadFloat();
+        int count = r.ReadInt();
+        if (count < 0 || count > 1_000_000)
+            throw new InvalidDataException("Train track too long.");
+        var nodes = new NodeRunner.Data.Trains.TrainTrackNode[count];
+        for (int i = 0; i < count; i++)
+            nodes[i] = new NodeRunner.Data.Trains.TrainTrackNode(r.ReadVector3(), r.ReadInt());
+        return new NodeRunner.Data.Trains.TrainTrackState(pingPong, stops, multiplayerStops, speed, braking, nodes);
+    }
+
+    public override IEdit Apply(EditReader r, string description)
+    {
+        int track = r.ReadInt();
+        var before = ReadState(r);
+        var after = ReadState(r);
+        var edits = r.Context.Trains ?? throw new InvalidOperationException("No train edits here.");
+        var edit = new TrainTrackEdit(edits, track, before, after, description);
+        edit.Redo();
+        return edit;
+    }
+}

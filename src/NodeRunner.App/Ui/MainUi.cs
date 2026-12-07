@@ -110,6 +110,7 @@ internal sealed class MainUi
         _roomGizmo = new RoomGizmo(state);
         _collisionGizmo = new CollisionGizmo(state, collisionLayer);
         _navMeshGizmo = new NavMeshGizmo(state, navMeshLayer);
+        _trainGizmo = new TrainGizmo(state);
         _waterGizmo = new WaterGizmo(state);
         _navMeshLayer = navMeshLayer;
         _deleteWindow = new DeleteWindow(state);
@@ -332,6 +333,7 @@ internal sealed class MainUi
     private readonly RoomGizmo _roomGizmo;
     private readonly CollisionGizmo _collisionGizmo;
     private readonly NavMeshGizmo _navMeshGizmo;
+    private readonly TrainGizmo _trainGizmo;
     private readonly WaterGizmo _waterGizmo;
     private readonly NavMeshLayer _navMeshLayer;
     private readonly DeleteWindow _deleteWindow;
@@ -594,9 +596,9 @@ internal sealed class MainUi
         _pieMenu.Open(mouse, slices, () => keys.Held(KeyAction.PieMenu));
     }
 
-    public bool IsGizmoHovered => _gizmo.IsHovered || _roomGizmo.IsHovered || _collisionGizmo.IsHovered || _navMeshGizmo.IsHovered || _waterGizmo.IsHovered;
+    public bool IsGizmoHovered => _gizmo.IsHovered || _roomGizmo.IsHovered || _collisionGizmo.IsHovered || _navMeshGizmo.IsHovered || _waterGizmo.IsHovered || _trainGizmo.IsHovered;
 
-    public bool IsGizmoDragging => _gizmo.IsDragging || _roomGizmo.IsDragging || _collisionGizmo.IsDragging || _navMeshGizmo.IsDragging || _waterGizmo.IsDragging;
+    public bool IsGizmoDragging => _gizmo.IsDragging || _roomGizmo.IsDragging || _collisionGizmo.IsDragging || _navMeshGizmo.IsDragging || _waterGizmo.IsDragging || _trainGizmo.IsDragging;
 
     public void Draw()
     {
@@ -647,6 +649,7 @@ internal sealed class MainUi
             _collisionGizmo.Update(blocked: _searchPalette.IsOpen);
             _navMeshGizmo.Update(blocked: _searchPalette.IsOpen);
             _waterGizmo.Update(blocked: _searchPalette.IsOpen);
+            _trainGizmo.Update(blocked: _searchPalette.IsOpen);
             _viewportOverlay.Draw();
         }
         _noticeToast.Draw();
@@ -737,6 +740,8 @@ internal sealed class MainUi
                 _state.DeleteSelectedCarGenerator();
             else if (_state.SelectedPathNode is not null)
                 _state.DeleteSelectedPathNode();
+            else if (_state.SelectedTrainNode is not null)
+                _state.DeleteTrainNodes();
             else if (_state.SelectedScenario is not null)
                 _state.DeleteSelectedScenario();
             else if (_state.SelectedTimecycle is not null)

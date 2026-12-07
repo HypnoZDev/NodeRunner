@@ -213,7 +213,8 @@ internal sealed partial class AppState
         + (OccludersPending ? Math.Max(1, OccluderEdits.StreamFileNames.Count()) : 0)
         + (NavMeshPending ? Math.Max(1, NavMeshEdits.Tiles.Count) : 0)
         + (GrassPending ? Math.Max(1, GrassEdits.Files.Count) : 0)
-        + (WaterPending ? 1 : 0);
+        + (WaterPending ? 1 : 0)
+        + (TrainsPending ? 1 : 0);
 
     // Occluder changes not written to the project yet.
     public bool OccludersPending => OccluderMaps.HasUnsavedChanges(World);
@@ -306,6 +307,7 @@ internal sealed partial class AppState
         LoadNavMeshEdits();
         LoadGrassEdits();
         LoadWaterEdits();
+        LoadTrainEdits();
         CollisionEdits = new Data.Collisions.CollisionEdits();
         if (Project is { } project && Path.Combine(project.Folder, CollisionEditsFileName) is var file && File.Exists(file))
         {
@@ -422,6 +424,8 @@ internal sealed partial class AppState
             PlanGrassEdits(folder, report, batch);
         if (WaterPending)
             PlanWaterEdits(batch);
+        if (TrainsPending)
+            PlanTrainEdits(batch);
         if (OccludersPending)
             PlanOccluderEdits(folder, report, batch);
         return report.Errors.Count > errors ? null : batch;
@@ -459,7 +463,8 @@ internal sealed partial class AppState
         + (OccludersPending ? L($", {OccluderEdits.StreamFileNames.Count()} YMAP d'occlusion") : "")
         + (NavMeshPending ? L($", {NavMeshEdits.Tiles.Count} YNV") : "")
         + (GrassPending ? L($", {GrassEdits.Files.Count} YMAP d'herbe") : "")
-        + (WaterPending ? L(", eau") : "");
+        + (WaterPending ? L(", eau") : "")
+        + (TrainsPending ? L(", voies ferrées") : "");
 
     public static string FilesText(int maps, int paths) =>
         paths == 0 ? $"{maps} YMAP" : maps == 0 ? $"{paths} YND" : L($"{maps} YMAP, {paths} YND");
@@ -481,8 +486,9 @@ internal sealed partial class AppState
         bool navMesh = NavMeshPending;
         bool grass = GrassPending;
         bool water = WaterPending;
+        bool trains = TrainsPending;
         var interiorFiles = InteriorFilesToSave;
-        if (maps.Count == 0 && paths.Count == 0 && scenarioRegions.Count == 0 && !collisions && !occluders && !navMesh && !grass && !water && interiorFiles.Count == 0)
+        if (maps.Count == 0 && paths.Count == 0 && scenarioRegions.Count == 0 && !collisions && !occluders && !navMesh && !grass && !water && !trains && interiorFiles.Count == 0)
             return;
         // Each file goes back to the open project it was loaded from.
         var report = new MapFileSaver.Report([], []);
@@ -513,6 +519,8 @@ internal sealed partial class AppState
                 SaveGrassEdits(folder, report);
             if (water)
                 SaveWaterEdits(report);
+            if (trains)
+                SaveTrainEdits(report);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -526,6 +534,7 @@ internal sealed partial class AppState
             _savedNavMeshRevision = NavMeshEdits.Revision;
             _savedGrassRevision = GrassEdits.Revision;
             _savedWaterRevision = WaterEdits.Revision;
+            _savedTrainRevision = TrainEdits.Revision;
             History.MarkSaved();
             int pathFiles = report.Saved.Count(f => f.EndsWith(".ynd", StringComparison.OrdinalIgnoreCase));
             int typeFiles = report.Saved.Count(f => f.EndsWith(".ytyp", StringComparison.OrdinalIgnoreCase));
@@ -535,6 +544,8 @@ internal sealed partial class AppState
                 + (scenarioFiles > 0 ? L($", {scenarioFiles} YMT") : "") + (navMeshFiles > 0 ? L($", {navMeshFiles} YNV") : "");
             if (water)
                 text = report.Saved.Count == 0 ? L("Eau") : text + L(", eau");
+            if (trains)
+                text = report.Saved.Count == 0 && !water ? L("Voies ferrées") : text + L(", voies ferrées");
             LastSave = (ExtraProjects.Count > 0
                 ? L($"{text} enregistré(s) dans les projets ouverts")
                 : L($"{text} enregistré(s) dans le projet « {Project!.Name} »"), true, DateTime.Now);

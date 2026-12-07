@@ -4,7 +4,7 @@ using NodeRunner.Render;
 
 namespace NodeRunner.App.World;
 
-// A point of a train track (read-only).
+// A point of a train track.
 internal sealed record TrainNodeSelection(TrainTrack Track, int Index)
 {
     public TrainTrackNode? Node => Index >= 0 && Index < Track.Nodes.Count ? Track.Nodes[Index] : null;
@@ -44,13 +44,10 @@ internal sealed class TrainTrackLayer : IDisposable
 
     public static Vector4 ColorOf(TrainTrackNode node) => node.IsStation ? StationColor : node.IsTunnel ? TunnelColor : RailColor;
 
-    public void Update(WorldLoader loader, ColorRenderer renderer, bool enabled)
+    // set: the tracks with the project's changes (a new set after each change).
+    public void Update(TrainTrackSet? set, ColorRenderer renderer, bool enabled)
     {
-        if (!enabled)
-            return;
-        // Asking for the tracks starts reading them, the first time.
-        var set = loader.TrainTracks;
-        if (set == _set)
+        if (!enabled || set == _set)
             return;
         _set = set;
         _lines?.Dispose();
@@ -71,19 +68,53 @@ internal sealed class TrainTrackLayer : IDisposable
             renderer.DrawXRay(lines, Shifted(viewProjection, offset, viewport), cameraPosition, FadeDistance, HiddenLineOpacity);
     }
 
-    // The selected point's whole track in yellow, the point itself marked large, over everything.
-    public static void DrawSelected(ColorRenderer lines, TrainNodeSelection selection, Matrix4x4 viewProjection, Vector3 cameraPosition)
+    // The selected points' whole track in yellow, the points marked large (the last chosen with its direction), over everything.
+    public static void DrawSelected(ColorRenderer lines, TrainNodeSelection selection, IReadOnlyList<int> others, Matrix4x4 viewProjection,
+        Vector3 cameraPosition)
     {
-        if (selection.Node is not { } node)
+        if (selection.Node is null)
             return;
         AddTrack(lines.AddLine, selection.Track, SelectedTrackColor);
-        var p = node.Position + new Vector3(0, 0, Raise);
-        float s = TickSize * 3f;
-        lines.AddLine(p - new Vector3(s, 0, 0), p + new Vector3(s, 0, 0), SelectedColor);
-        lines.AddLine(p - new Vector3(0, s, 0), p + new Vector3(0, s, 0), SelectedColor);
-        lines.AddLine(p, p + new Vector3(0, 0, StationHeight * 1.5f), SelectedColor);
-        AddArrow(lines.AddLine, p, selection.Track.DirectionAt(selection.Index), ArrowSize * 2f, SelectedColor);
+        foreach (int index in others)
+        {
+            if (index >= selection.Track.Nodes.Count)
+                continue;
+            var p = selection.Track.Nodes[index].Position + new Vector3(0, 0, Raise);
+            bool main = index == selection.Index;
+            float s = TickSize * (main ? 3f : 2f);
+            lines.AddLine(p - new Vector3(s, 0, 0), p + new Vector3(s, 0, 0), SelectedColor);
+            lines.AddLine(p - new Vector3(0, s, 0), p + new Vector3(0, s, 0), SelectedColor);
+            lines.AddLine(p, p + new Vector3(0, 0, StationHeight * (main ? 1.5f : 0.75f)), SelectedColor);
+            if (main)
+                AddArrow(lines.AddLine, p, selection.Track.DirectionAt(selection.Index), ArrowSize * 2f, SelectedColor);
+        }
         lines.Flush(viewProjection, cameraPosition, onTop: true);
+    }
+
+    // The points seen in a rectangle of the screen, of the track that has the most of them.
+    public (TrainTrack Track, List<int> Indices)? PickNodes(Matrix4x4 viewProjection, Vector2 min, Vector2 max, Vector2 viewport)
+    {
+        if (_set is not { } set)
+            return null;
+        (TrainTrack Track, List<int> Indices)? best = null;
+        foreach (var track in set.Tracks)
+        {
+            var inside = new List<int>();
+            // A loop's closing point is its first one.
+            int count = Data.Trains.TrainTrackEditing.IsLoop(track.Nodes) ? track.Nodes.Count - 1 : track.Nodes.Count;
+            for (int i = 0; i < count; i++)
+            {
+                var clip = Vector4.Transform(new Vector4(track.Nodes[i].Position, 1f), viewProjection);
+                if (clip.W <= 0.1f || clip.W > MaxPickDistance)
+                    continue;
+                var screen = new Vector2((clip.X / clip.W * 0.5f + 0.5f) * viewport.X, (0.5f - clip.Y / clip.W * 0.5f) * viewport.Y);
+                if (screen.X >= min.X && screen.Y >= min.Y && screen.X <= max.X && screen.Y <= max.Y)
+                    inside.Add(i);
+            }
+            if (inside.Count > 0 && inside.Count > (best?.Indices.Count ?? 0))
+                best = (track, inside);
+        }
+        return best;
     }
 
     // The point under the mouse: within a few pixels, the nearest on the screen (then to the camera).

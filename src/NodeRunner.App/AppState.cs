@@ -346,20 +346,6 @@ internal sealed partial class AppState
     }
 
     private AudioSelection? _selectedAudio;
-
-    // A point of a train track selected in the 3D view (read-only). Forgotten when the tracks are read again.
-    public TrainNodeSelection? SelectedTrainNode
-    {
-        get => _selectedTrainNode is { } s && _selectedTrainSet is { } set && set == World.TrainTracks ? s : null;
-        set
-        {
-            _selectedTrainNode = value;
-            _selectedTrainSet = value is null ? null : World.TrainTracks;
-        }
-    }
-
-    private TrainNodeSelection? _selectedTrainNode;
-    private NodeRunner.Data.Trains.TrainTrackSet? _selectedTrainSet;
     private MapLibrary? _selectedAudioLibrary;
     private MapLibrary? _selectedLodLightLibrary;
     private MapLibrary? _selectedCarGeneratorLibrary;

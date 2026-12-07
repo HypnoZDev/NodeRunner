@@ -207,6 +207,12 @@ internal sealed unsafe partial class MainForm
             _state.Notify(L($"{_state.SelectedPathNodes.Count} nœud(s) de route sélectionné(s)"));
             return;
         }
+        if (_state.IsLayerVisible(TrainTrackLayer.LayerName) && _trainTrackLayer.PickNodes(viewProjection, min, max, viewport) is var (track, indices))
+        {
+            _state.SelectTrainNodes(track, indices, add);
+            _state.Notify(L($"{_state.SelectedTrainNodes.Count} point(s) de la voie {track.Number} sélectionné(s)"));
+            return;
+        }
         if (!_state.IsLayerVisible(ModelLayer.LayerName))
             return;
         var picked = _modelLayer.PickRegion(_modelRenderer, _pickBuffer, viewProjection, scene.Width, scene.Height,
@@ -445,9 +451,14 @@ internal sealed unsafe partial class MainForm
             return;
         }
         // Train track points, while their layer is shown: small points, picked within a few pixels.
-        if (!control && _state.IsLayerVisible(TrainTrackLayer.LayerName)
+        if (_state.IsLayerVisible(TrainTrackLayer.LayerName)
             && _trainTrackLayer.Pick(viewProjection, new Vector2(click.X - scene.X, click.Y - scene.Y), new Vector2(scene.Width, scene.Height)) is { } trainNode)
         {
+            if (control)
+            {
+                _state.ToggleTrainNode(trainNode);
+                return;
+            }
             _state.Select(null);
             _state.SelectedTrainNode = trainNode;
             return;
