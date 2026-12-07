@@ -7,6 +7,7 @@ using NodeRunner.Editor.Online;
 namespace NodeRunner.Tests;
 
 // Online transfers stay within their memory budget and can be stopped.
+[Collection(nameof(NetworkCollection))]
 public class OnlineBudgetTests : IDisposable
 {
     private readonly string _online = Path.Combine(Path.GetTempPath(), "nr-budget-" + Guid.NewGuid().ToString("N"));
