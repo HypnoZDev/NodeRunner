@@ -727,6 +727,8 @@ internal sealed class MainUi
         {
             if (_state.Tool == TransformTool.Collision)
                 _state.DeleteSelectedCollision();
+            else if (_state.Tool == TransformTool.Water)
+                _state.DeleteSelectedWater();
             else if (_state.Tool == TransformTool.NavMesh)
                 _state.DeleteNavPolygons(_navMeshLayer);
             else if (_state.SelectedOccluder is not null)

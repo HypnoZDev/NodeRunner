@@ -53,7 +53,8 @@ internal static class ResourceExporter
     public static MapFileSaver.Report Export(WorldLoader world, IReadOnlyList<MapData> maps, IReadOnlyList<int> pathAreas, string resourceFolder,
         IReadOnlyList<CollisionFileCut> collisionCuts, IReadOnlyList<OccluderFileCut> occlusionCuts, CollisionEdits collisionEdits,
         string occluderFileName, IReadOnlyList<string> interiorFiles, string? projectStream, out List<string> copied, out List<string> fromLibrary,
-        NavMeshEdits? navMeshEdits = null, NavMeshSource? navMeshSource = null, GrassEdits? grassEdits = null, string? grassFileName = null)
+        NavMeshEdits? navMeshEdits = null, NavMeshSource? navMeshSource = null, GrassEdits? grassEdits = null, string? grassFileName = null,
+        string? waterXml = null)
     {
         copied = [];
         fromLibrary = [];
@@ -89,7 +90,7 @@ internal static class ResourceExporter
             try
             {
                 report = Write(world, maps, pathAreas, staging, collisionCuts, occlusionCuts, collisionEdits, occluderFileName,
-                    interiorFiles, projectStream, copied, out fromLibrary, navMeshEdits, navMeshSource, grassEdits, grassFileName);
+                    interiorFiles, projectStream, copied, out fromLibrary, navMeshEdits, navMeshSource, grassEdits, grassFileName, waterXml);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -423,7 +424,7 @@ internal static class ResourceExporter
     private static MapFileSaver.Report Write(WorldLoader world, IReadOnlyList<MapData> maps, IReadOnlyList<int> pathAreas, string resourceFolder,
         IReadOnlyList<CollisionFileCut> collisionCuts, IReadOnlyList<OccluderFileCut> occlusionCuts, CollisionEdits collisionEdits,
         string occluderFileName, IReadOnlyList<string> interiorFiles, string? projectStream, List<string> copied, out List<string> fromLibrary,
-        NavMeshEdits? navMeshEdits, NavMeshSource? navMeshSource, GrassEdits? grassEdits, string? grassFileName)
+        NavMeshEdits? navMeshEdits, NavMeshSource? navMeshSource, GrassEdits? grassEdits, string? grassFileName, string? waterXml)
     {
         fromLibrary = [];
         string stream = Path.Combine(resourceFolder, FiveMResource.StreamFolderName);
@@ -446,9 +447,23 @@ internal static class ResourceExporter
         var own = ProjectFiles(projectStream);
         bool navMesh = navMeshEdits is { IsEmpty: false };
         bool grass = grassEdits is { IsEmpty: false };
+        bool water = waterXml is not null;
         if (report.Saved.Count == 0 && collisionEdits.Files.Count == 0 && OccluderMaps.Capture(world, occluderFileName).IsEmpty && own.Count == 0 && !navMesh
-            && !grass)
+            && !grass && !water)
             return report;
+        if (water)
+        {
+            try
+            {
+                Directory.CreateDirectory(resourceFolder);
+                File.WriteAllText(Path.Combine(resourceFolder, FiveMResource.WaterFileName), waterXml);
+                File.WriteAllText(Path.Combine(resourceFolder, FiveMResource.WaterScriptName), FiveMResource.WaterScript());
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                report.Errors.Add($"{FiveMResource.WaterFileName} : {ex.Message}");
+            }
+        }
         if (grass)
         {
             Directory.CreateDirectory(stream);
@@ -471,7 +486,7 @@ internal static class ResourceExporter
         try
         {
             File.WriteAllText(Path.Combine(resourceFolder, FiveMResource.ManifestFileName),
-                FiveMResource.BuildManifest(Program.Author, Program.Version, files, newTypes, audioGameData, extraLines));
+                FiveMResource.BuildManifest(Program.Author, Program.Version, files, newTypes, audioGameData, extraLines, water));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

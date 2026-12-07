@@ -189,7 +189,7 @@ public sealed class WaterMap
         Revision++;
     }
 
-    // Every item of the game's files, with the project's changes.
+    // Every item of the game's files with the project's changes (deleted ones left out), then the project's added ones.
     public IEnumerable<(WaterRef Ref, WaterArea Area)> Areas(WaterEdits? edits)
     {
         foreach (var source in Sources)
@@ -200,10 +200,16 @@ public sealed class WaterMap
                 for (int i = 0; i < list.Count; i++)
                 {
                     var item = new WaterRef(source.File, (WaterKind)k, i);
+                    if (edits is not null && edits.IsDeleted(item))
+                        continue;
                     yield return (item, edits is not null && edits.TryGet(item, out var changed) ? changed : list[i]);
                 }
             }
         }
+        if (edits is null)
+            yield break;
+        foreach (var added in edits.Added)
+            yield return added;
     }
 
     // An item of the game's files as the game has it; null if there is no such item.
@@ -213,9 +219,69 @@ public sealed class WaterMap
             ? source.Areas[(int)item.Kind][item.Index]
             : null;
 
-    // An item with the project's changes; null if there is no such item.
-    public WaterArea? Current(WaterRef item, WaterEdits? edits) =>
-        edits is not null && edits.TryGet(item, out var changed) ? changed : Original(item);
+    // An item with the project's changes; null if there is no such item (or it was deleted).
+    public WaterArea? Current(WaterRef item, WaterEdits? edits)
+    {
+        if (edits is null)
+            return Original(item);
+        if (edits.IsDeleted(item))
+            return null;
+        if (edits.TryGet(item, out var changed))
+            return changed;
+        return WaterEdits.IsAdded(item) ? null : Original(item);
+    }
+
+    // One water file holding every item shown (the main map's and Cayo Perico's, with the project's changes), in the
+    // game's layout: what a FiveM resource loads in place of the game's water.
+    public string WriteXml(WaterEdits? edits)
+    {
+        var items = Areas(edits).Select(a => a.Area).ToList();
+        var sb = new System.Text.StringBuilder();
+        sb.Append("<?xml version=\"1.0\" encoding = \"UTF-8\"?>\n<WaterData>\n");
+        foreach (var kind in new[] { WaterKind.Surface, WaterKind.Calm, WaterKind.Waves })
+        {
+            string section = SectionName(kind);
+            sb.Append("  <").Append(section).Append(">\n");
+            foreach (var a in items.Where(i => i.Kind == kind))
+            {
+                sb.Append("    <Item>\n");
+                void Value(string name, string value) => sb.Append("      <").Append(name).Append(" value=\"").Append(value).Append("\" />\n");
+                Value("minX", Number(a.MinX));
+                Value("maxX", Number(a.MaxX));
+                Value("minY", Number(a.MinY));
+                Value("maxY", Number(a.MaxY));
+                switch (kind)
+                {
+                    case WaterKind.Surface:
+                        Value("Type", ((int)a.Shape).ToString(CultureInfo.InvariantCulture));
+                        Value("IsInvisible", a.Invisible ? "true" : "false");
+                        Value("HasLimitedDepth", a.LimitedDepth ? "true" : "false");
+                        Value("z", Height(a.Z));
+                        Value("a1", a.Alpha1.ToString(CultureInfo.InvariantCulture));
+                        Value("a2", a.Alpha2.ToString(CultureInfo.InvariantCulture));
+                        Value("a3", a.Alpha3.ToString(CultureInfo.InvariantCulture));
+                        Value("a4", a.Alpha4.ToString(CultureInfo.InvariantCulture));
+                        Value("NoStencil", a.NoStencil ? "true" : "false");
+                        break;
+                    case WaterKind.Calm:
+                        Value("fDampening", Number(a.Dampening));
+                        break;
+                    default:
+                        Value("Amplitude", Number(a.Amplitude));
+                        Value("XDirection", Number(a.Direction.X));
+                        Value("YDirection", Number(a.Direction.Y));
+                        break;
+                }
+                sb.Append("    </Item>\n");
+            }
+            sb.Append("  </").Append(section).Append(">\n");
+        }
+        sb.Append("</WaterData>\n");
+        return sb.ToString();
+
+        static string Number(float v) => v.ToString("0.######", CultureInfo.InvariantCulture);
+        static string Height(float v) => v.ToString("0.0#####", CultureInfo.InvariantCulture);
+    }
 
     private static IEnumerable<WaterQuad> Visible(List<WaterArea>[] areas) =>
         areas[(int)WaterKind.Surface].Where(a => !a.Invisible).Select(a => a.ToQuad());

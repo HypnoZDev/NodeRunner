@@ -179,6 +179,12 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
                 ImGui.AlignTextToFramePadding();
                 ImGui.TextUnformatted(string.Join(", ", scenarioRegions.Select(r => r.Name + ".ymt")));
             }
+            if (!_solo && !state.WaterEdits.IsEmpty)
+            {
+                Widgets.Property(L("Eau"), L("Surfaces et zones d'eau modifiées, ajoutées ou supprimées (outil Eau)"));
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextUnformatted(L($"water.xml ({state.WaterEdits.Count} changement(s))"));
+            }
             Widgets.EndProperties();
         }
 
@@ -186,12 +192,14 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
             DrawMapList(maps);
         if (maps.Count > 0)
             DrawCheck();
+        if (!_solo)
+            DrawWaterCheck();
 
         if (_solo && _support is SoloPackInstaller.Support.NoModsLoader or SoloPackInstaller.Support.NoAsiLoader)
             DrawModsAssistant();
 
         ImGui.Dummy(new Vector2(0, 4));
-        bool hasChanges = maps.Count > 0 || pathAreas.Count > 0 || scenarioRegions.Count > 0 || state.InteriorFilesToExport.Count > 0 || state.CollisionEdits.Files.Count > 0 || !state.NavMeshEdits.IsEmpty || !state.GrassEdits.IsEmpty || !state.OccluderEdits.IsEmpty || state.ProjectFileCount > 0;
+        bool hasChanges = maps.Count > 0 || pathAreas.Count > 0 || scenarioRegions.Count > 0 || state.InteriorFilesToExport.Count > 0 || state.CollisionEdits.Files.Count > 0 || !state.NavMeshEdits.IsEmpty || !state.GrassEdits.IsEmpty || (!_solo && !state.WaterEdits.IsEmpty) || !state.OccluderEdits.IsEmpty || state.ProjectFileCount > 0;
         bool checkReady = maps.Count == 0 || CheckIsCurrent;
         if (_solo)
         {
@@ -831,7 +839,7 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
     }
 
     public bool HasChanges => state.MapsToExport.Count > 0 || state.PathAreasToSave.Count > 0 || state.ScenarioRegionsToSave.Count > 0
-        || state.InteriorFilesToExport.Count > 0 || state.CollisionEdits.Files.Count > 0 || !state.NavMeshEdits.IsEmpty || !state.GrassEdits.IsEmpty || !state.OccluderEdits.IsEmpty || state.ProjectFileCount > 0;
+        || state.InteriorFilesToExport.Count > 0 || state.CollisionEdits.Files.Count > 0 || !state.NavMeshEdits.IsEmpty || !state.GrassEdits.IsEmpty || !state.WaterEdits.IsEmpty || !state.OccluderEdits.IsEmpty || state.ProjectFileCount > 0;
 
     // The FiveM export, straight into a resource folder of the live-link server, with a fresh check (the collision and
     // occluder files unticked here stay out). Text: what was exported, or why it failed.
@@ -943,5 +951,74 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
         }
         if (result.Success)
             DrawResourceCheck();
+    }
+
+    // --- Water: checks of the project's water (FiveM only) ---
+
+    private List<WaterCheck.Issue> _waterIssues = [];
+    private int _waterCheckedFor = -1;
+    private Task<List<string>>? _otherWater;
+    private string? _otherWaterFor;
+
+    private void DrawWaterCheck()
+    {
+        if (state.WaterEdits.IsEmpty)
+            return;
+        if (_waterCheckedFor != state.WaterEdits.Revision)
+        {
+            _waterCheckedFor = state.WaterEdits.Revision;
+            _waterIssues = state.CheckWater();
+        }
+        string? root = state.ExportFolder is { } exportFolder && Directory.Exists(exportFolder) ? ConflictScanner.ScanRoot(exportFolder) : null;
+        string? target = state.ExportFolder is { } f && FiveMResource.IsValidName(_name) ? Path.Combine(f, _name) : null;
+        string key = $"{root}|{target}";
+        if (root is not null && target is not null && _otherWaterFor != key)
+        {
+            _otherWaterFor = key;
+            _otherWater = Task.Run(() => WaterCheck.OtherWaterFiles(root, [target]));
+        }
+        var others = root is not null && _otherWater is { IsCompletedSuccessfully: true } done ? done.Result : [];
+
+        ImGui.Dummy(new Vector2(0, 4));
+        ImGui.PushFont(UiTheme.SemiboldFont);
+        ImGui.TextUnformatted(L("Eau"));
+        ImGui.PopFont();
+        Widgets.Hint(L("La ressource reçoit un water.xml complet (Los Santos et Cayo Perico, avec les changements du projet) et un petit ")
+            + L("script client qui le charge au démarrage (LoadWaterFromPath) et remet l'eau du jeu à l'arrêt."), wrap: true);
+        if (_waterIssues.Count == 0 && others.Count == 0)
+            ImGui.TextColored(UiTheme.Success, L($"{Icons.Check}  Aucun problème trouvé"));
+        foreach (var (issue, i) in _waterIssues.Select((issue, i) => (issue, i)))
+        {
+            var a = issue.Area;
+            string where = L($"surface à {a.Z:0.0} m, ({a.Center.X:0}, {a.Center.Y:0}), {a.MaxX - a.MinX:0} x {a.MaxY - a.MinY:0} m");
+            string text = issue.Problem switch
+            {
+                WaterCheck.Problem.Floating => L($"Eau en l'air, plus de {WaterCheck.MaxDepth:0} m au-dessus du sol : {where}"),
+                WaterCheck.Problem.Buried => L($"Eau sous le sol, cachée : {where}"),
+                _ => L($"Chevauche une autre surface à {issue.Other?.Z ?? 0f:0.0} m (le jeu n'en a aucune) : {where}"),
+            };
+            ImGui.PushStyleColor(ImGuiCol.Text, UiTheme.Warning);
+            bool clicked = ImGui.Selectable($"{Icons.TriangleAlert}  {Widgets.Fit(text, ImGui.GetContentRegionAvail().X - 30 * UiTheme.Scale)}##water{i}");
+            ImGui.PopStyleColor();
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort))
+                ImGui.SetTooltip(text + "\n" + L("Clic : la choisir avec l'outil Eau et y aller"));
+            if (clicked)
+                state.ShowWater(issue.Item);
+        }
+        if (others.Count > 0)
+        {
+            ImGui.PushStyleColor(ImGuiCol.Text, UiTheme.Warning);
+            bool open = ImGui.TreeNodeEx(L($"{Icons.TriangleAlert}  {others.Count} autre(s) fichier(s) d'eau sur le serveur") + "##otherwater",
+                ImGuiTreeNodeFlags.SpanAvailWidth);
+            ImGui.PopStyleColor();
+            if (open)
+            {
+                Widgets.Hint(L("Le jeu ne garde qu'une eau à la fois : celle de la dernière ressource démarrée remplace les autres. ")
+                    + L("Gardez une seule ressource qui change l'eau, ou reprenez ses changements dans ce projet."), wrap: true);
+                foreach (string file in others.Take(12))
+                    ImGui.TextColored(UiTheme.TextMuted, Widgets.Fit(file, ImGui.GetContentRegionAvail().X));
+                ImGui.TreePop();
+            }
+        }
     }
 }

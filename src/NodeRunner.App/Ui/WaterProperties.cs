@@ -41,6 +41,17 @@ internal sealed class WaterProperties(AppState state)
                 state.SelectedWater = null;
             }
             Widgets.Hint(L("Clic sur la vue 3D pour en choisir une. Les contours jaunes sont celles déjà modifiées dans le projet."), wrap: true);
+            string add = state.WaterPickKind switch
+            {
+                WaterKind.Calm => L("Ajouter une zone de calme"),
+                WaterKind.Waves => L("Ajouter une zone de vagues"),
+                _ => L("Ajouter une surface"),
+            };
+            if (Widgets.Button(state.WaterDrawing ? $"{Icons.X}  {L("Arrêter d'ajouter")}" : $"{Icons.Plus}  {add}"))
+                state.WaterDrawing = !state.WaterDrawing;
+            if (state.WaterDrawing)
+                Widgets.Hint(L("Glisser dans la vue 3D pour dessiner le rectangle, posé à la hauteur de l'eau sous la souris (la mer sinon) : ")
+                    + L("la flèche bleue la règle ensuite. Échap pour arrêter."), wrap: true);
         }
 
         if (state.SelectedWater is { } item && state.WaterAreaOf(item) is { } area)
@@ -57,13 +68,17 @@ internal sealed class WaterProperties(AppState state)
         {
             if (Widgets.BeginProperties("##water_project"))
             {
-                var changed = state.WaterEdits.Changed.Keys.ToList();
-                Widgets.PropertyText(L("Surfaces modifiées"), Widgets.Count(changed.Count(c => c.Kind == WaterKind.Surface)));
-                Widgets.PropertyText(L("Zones de calme modifiées"), Widgets.Count(changed.Count(c => c.Kind == WaterKind.Calm)));
-                Widgets.PropertyText(L("Zones de vagues modifiées"), Widgets.Count(changed.Count(c => c.Kind == WaterKind.Waves)));
+                var edits = state.WaterEdits;
+                var changed = edits.Changed.Keys.Where(c => !WaterEdits.IsAdded(c)).ToList();
+                var added = edits.Changed.Keys.Where(WaterEdits.IsAdded).ToList();
+                string Counts(WaterKind kind) => L($"{changed.Count(c => c.Kind == kind)} modifiée(s), {added.Count(c => c.Kind == kind)} ajoutée(s), {edits.Deleted.Count(c => c.Kind == kind)} supprimée(s)");
+                Widgets.PropertyText(L("Surfaces"), Counts(WaterKind.Surface));
+                Widgets.PropertyText(L("Zones de calme"), Counts(WaterKind.Calm));
+                Widgets.PropertyText(L("Zones de vagues"), Counts(WaterKind.Waves));
                 Widgets.EndProperties();
             }
-            Widgets.Hint(L("Les changements de l'eau sont gardés dans le projet (eau.json) au Ctrl+S."), wrap: true);
+            Widgets.Hint(L("Les changements de l'eau sont gardés dans le projet (eau.json) au Ctrl+S. L'export FiveM ajoute à la ressource ")
+                + L("un water.xml complet (Los Santos et Cayo Perico) et le petit script qui le charge."), wrap: true);
         }
     }
 
@@ -79,8 +94,11 @@ internal sealed class WaterProperties(AppState state)
             return;
         if (Widgets.BeginProperties("##water_area"))
         {
-            Widgets.PropertyText(L("Fichier"), $"{Path.GetFileName(WaterMap.WaterFiles[item.File])}, n° {item.Index}",
-                item.File == 1 ? L("L'eau de Cayo Perico.") : L("L'eau de Los Santos et Blaine County."));
+            if (WaterEdits.IsAdded(item))
+                Widgets.PropertyText(L("Fichier"), L("ajoutée par le projet"));
+            else
+                Widgets.PropertyText(L("Fichier"), $"{Path.GetFileName(WaterMap.WaterFiles[item.File])}, n° {item.Index}",
+                    item.File == 1 ? L("L'eau de Cayo Perico.") : L("L'eau de Los Santos et Blaine County."));
 
             Widgets.Property(L("Ouest / Est (X)"), L("Bords en mètres. Le jeu n'accepte que des nombres pairs : ils avancent de 2 m en 2 m."));
             float width = Widgets.SplitWidth(2);
@@ -126,11 +144,14 @@ internal sealed class WaterProperties(AppState state)
             }
             Widgets.EndProperties();
         }
-        if (state.IsWaterChanged(item))
+        if (state.IsWaterChanged(item) && !WaterEdits.IsAdded(item))
         {
             if (Widgets.Button(L("Remettre comme dans le jeu")))
                 state.ResetWater(item);
+            ImGui.SameLine();
         }
+        if (Widgets.Button($"{Icons.Trash}  {L("Supprimer")}"))
+            state.DeleteSelectedWater();
     }
 
     private void DrawSurface(WaterRef item, WaterArea area)

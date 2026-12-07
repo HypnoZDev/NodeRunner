@@ -1575,8 +1575,20 @@ internal sealed class WaterAreaCodec : EditCodec<WaterAreaEdit>
         w.Write(edit.Item.File);
         w.Write((byte)edit.Item.Kind);
         w.Write(edit.Item.Index);
-        WriteArea(edit.Before, w);
-        WriteArea(edit.After, w);
+        WriteState(edit.Before, w);
+        WriteState(edit.After, w);
+    }
+
+    private static void WriteState(NodeRunner.Data.Water.WaterState state, EditWriter w)
+    {
+        w.Write(state.Deleted);
+        WriteArea(state.Area, w);
+    }
+
+    private static NodeRunner.Data.Water.WaterState ReadState(EditReader r)
+    {
+        bool deleted = r.ReadBool();
+        return new NodeRunner.Data.Water.WaterState(ReadArea(r), deleted);
     }
 
     private static void WriteArea(NodeRunner.Data.Water.WaterArea? area, EditWriter w)
@@ -1628,8 +1640,8 @@ internal sealed class WaterAreaCodec : EditCodec<WaterAreaEdit>
     public override IEdit Apply(EditReader r, string description)
     {
         var item = new NodeRunner.Data.Water.WaterRef(r.ReadInt(), (NodeRunner.Data.Water.WaterKind)r.ReadByte(), r.ReadInt());
-        var before = ReadArea(r);
-        var after = ReadArea(r);
+        var before = ReadState(r);
+        var after = ReadState(r);
         var edits = r.Context.Water ?? throw new InvalidOperationException("No water edits here.");
         var edit = new WaterAreaEdit(edits, item, before, after, description);
         edit.Redo();

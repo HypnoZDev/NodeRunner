@@ -17,6 +17,26 @@ public static class FiveMResource
 
     private const string AudioGameDataExtension = "151.rel";
 
+    // The resource's water (every surface and zone, the main map's and Cayo Perico's), loaded by a client script: FiveM
+    // has no data file type for it.
+    public const string WaterFileName = "water.xml";
+
+    public const string WaterScriptName = "noderunner_water.lua";
+
+    public static string WaterScript() =>
+        GeneratedMarker + "\n"
+        + "-- Replaces the game's water with this resource's water.xml, and puts it back when the resource stops.\n"
+        + "\n"
+        + "CreateThread(function()\n"
+        + "    LoadWaterFromPath(GetCurrentResourceName(), '" + WaterFileName + "')\n"
+        + "end)\n"
+        + "\n"
+        + "AddEventHandler('onResourceStop', function(resource)\n"
+        + "    if resource == GetCurrentResourceName() then\n"
+        + "        ResetWater()\n"
+        + "    end\n"
+        + "end)\n";
+
     // Audio settings of the interiors, in the resource ("audio/<resource>_game.dat151.rel").
     public static string AudioGameDataFile(string resourceName) => $"{AudioFolderName}/{resourceName}_game.dat{AudioGameDataExtension}";
 
@@ -49,7 +69,7 @@ public static class FiveMResource
     // newTypeFiles: .ytyp files of the resource that are not game files (interiors made by the user), declared to the game.
     // audioGameData: the resource's audio settings file (AudioGameDataFile), if any.
     public static string BuildManifest(string author, string version, IEnumerable<string> mapFiles, IEnumerable<string>? newTypeFiles = null,
-        string? audioGameData = null, IReadOnlyList<string>? extraLines = null)
+        string? audioGameData = null, IReadOnlyList<string>? extraLines = null, bool water = false)
     {
         var sb = new StringBuilder();
         sb.Append(GeneratedMarker).Append(' ').Append(version).Append(" (").Append(author).Append(")\n");
@@ -76,6 +96,12 @@ public static class FiveMResource
             sb.Append('\n');
             sb.Append("files {\n    '").Append(audioGameData).Append("',\n}\n");
             sb.Append("data_file 'AUDIO_GAMEDATA' '").Append(audioGameData[..^AudioGameDataExtension.Length]).Append("'\n");
+        }
+        if (water)
+        {
+            sb.Append('\n');
+            sb.Append("files {\n    '").Append(WaterFileName).Append("',\n}\n");
+            sb.Append("client_script '").Append(WaterScriptName).Append("'\n");
         }
         if (extraLines is { Count: > 0 })
         {

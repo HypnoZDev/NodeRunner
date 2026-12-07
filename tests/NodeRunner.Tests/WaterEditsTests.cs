@@ -151,7 +151,7 @@ public class WaterEditsTests
         var before = water.Original(Sea)!.Value;
         var after = before.Moved(new Vector3(4f, -2f, 1.5f));
         var mine = new WaterEdits();
-        var edit = new WaterAreaEdit(mine, Sea, null, after, "eau");
+        var edit = new WaterAreaEdit(mine, Sea, WaterState.Unchanged, new WaterState(after, false), "eau");
         edit.Redo();
 
         var codecs = EditCodecs.ForEditor();
@@ -164,5 +164,87 @@ public class WaterEditsTests
         Assert.Equal(after, shared);
         received.Undo();
         Assert.True(theirs.IsEmpty);
+    }
+
+    [Fact]
+    public void Added_and_deleted_items_are_shown_kept_and_shared()
+    {
+        var water = Load();
+        var edits = new WaterEdits();
+        var lake = new WaterArea(WaterKind.Surface, 100f, 140f, 200f, 260f) { Z = 50f, Alpha1 = 26, Alpha2 = 26, Alpha3 = 26, Alpha4 = 26 };
+        var added = WaterEdits.NewRef(WaterKind.Surface);
+        Assert.True(WaterEdits.IsAdded(added));
+
+        var add = new WaterAreaEdit(edits, added, WaterState.Unchanged, new WaterState(lake, false), "ajouter");
+        var delete = new WaterAreaEdit(edits, Sea, WaterState.Unchanged, new WaterState(null, true), "supprimer");
+        add.Redo();
+        delete.Redo();
+        water.Apply(edits);
+        Assert.Single(water.Quads);
+        Assert.Equal(50f, water.HeightAt(120f, 230f));
+        Assert.Null(water.Current(Sea, edits));
+        Assert.Equal(lake, water.Current(added, edits));
+        Assert.Contains(water.Areas(edits), a => a.Ref == added);
+
+        var back = WaterEdits.FromJson(edits.ToJson());
+        Assert.True(back.IsDeleted(Sea));
+        Assert.True(back.TryGet(added, out var kept));
+        Assert.Equal(lake, kept);
+
+        var codecs = EditCodecs.ForEditor();
+        var library = new MapLibrary();
+        var theirs = new WaterEdits();
+        var context = new EditContext { Library = library, Water = theirs };
+        codecs.Apply(codecs.Encode(add, library), context);
+        var deleted = codecs.Apply(codecs.Encode(delete, library), context);
+        Assert.True(theirs.IsDeleted(Sea));
+        Assert.True(theirs.TryGet(added, out _));
+        deleted.Undo();
+        Assert.False(theirs.IsDeleted(Sea));
+
+        delete.Undo();
+        add.Undo();
+        Assert.True(edits.IsEmpty);
+    }
+
+    [Fact]
+    public void The_exported_water_file_holds_every_item_with_the_changes()
+    {
+        var water = Load();
+        var edits = new WaterEdits();
+        edits.Set(Calm, new WaterState(null, true));
+        var lake = new WaterArea(WaterKind.Surface, 100f, 140f, 200f, 260f) { Z = 50.25f, Alpha1 = 26, Alpha2 = 26, Alpha3 = 26, Alpha4 = 26 };
+        edits.Set(WaterEdits.NewRef(WaterKind.Surface), lake);
+
+        var areas = WaterMap.ReadAreas(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(water.WriteXml(edits))));
+        Assert.Equal(3, areas[(int)WaterKind.Surface].Count);
+        Assert.Equal(water.Original(Hidden), areas[(int)WaterKind.Surface][1]);
+        Assert.Equal(lake, areas[(int)WaterKind.Surface][2]);
+        Assert.Empty(areas[(int)WaterKind.Calm]);
+        Assert.Equal(water.Original(new WaterRef(0, WaterKind.Waves, 0)), areas[(int)WaterKind.Waves][0]);
+
+        string manifest = FiveMResource.BuildManifest("a", "1", [], water: true);
+        Assert.Contains("'water.xml'", manifest);
+        Assert.Contains("client_script 'noderunner_water.lua'", manifest);
+        Assert.Contains("LoadWaterFromPath(GetCurrentResourceName(), 'water.xml')", FiveMResource.WaterScript());
+    }
+
+    [Fact]
+    public void The_check_finds_water_in_the_air_under_the_ground_or_over_another_surface()
+    {
+        var lake = new WaterArea(WaterKind.Surface, 0f, 20f, 0f, 20f) { Z = 50f };
+        var high = new WaterArea(WaterKind.Surface, 100f, 120f, 0f, 20f) { Z = 80f };
+        var buried = new WaterArea(WaterKind.Surface, 200f, 220f, 0f, 20f) { Z = 40f };
+        var over = new WaterArea(WaterKind.Surface, 10f, 30f, 10f, 30f) { Z = 52f };
+        var refs = Enumerable.Range(0, 4).Select(i => new WaterRef(0, WaterKind.Surface, i)).ToArray();
+        (WaterRef, WaterArea)[] all = [(refs[0], lake), (refs[1], high), (refs[2], buried), (refs[3], over)];
+        // Ground at 45 m everywhere, at 60 m around the buried one.
+        float? Ground(Vector3 p) => p.X >= 200f ? MathF.Min(60f, p.Z) : MathF.Min(45f, p.Z);
+
+        var issues = WaterCheck.Check(all, r => r != refs[0], Ground);
+        Assert.Contains(issues, i => i.Problem == WaterCheck.Problem.Floating && i.Item == refs[1]);
+        Assert.Contains(issues, i => i.Problem == WaterCheck.Problem.Buried && i.Item == refs[2]);
+        Assert.Contains(issues, i => i.Problem == WaterCheck.Problem.Overlap && i.Item == refs[3]);
+        Assert.DoesNotContain(issues, i => i.Item == refs[0]);
     }
 }

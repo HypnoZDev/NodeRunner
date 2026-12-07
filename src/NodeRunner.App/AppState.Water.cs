@@ -27,6 +27,7 @@ internal sealed partial class AppState
     {
         WaterEdits = new WaterEdits();
         SelectedWater = null;
+        WaterDrawing = false;
         if (Project is { } project && Path.Combine(project.Folder, WaterEdits.FileName) is var file && File.Exists(file))
         {
             try
@@ -67,20 +68,61 @@ internal sealed partial class AppState
             batch.WriteText(file, WaterEdits.ToJson());
     }
 
+    // The water file of the FiveM export: null when the project does not change the water.
+    public string? WaterXmlToExport => WaterEdits.IsEmpty || World.Water is not { Sources.Count: > 0 } water ? null : water.WriteXml(WaterEdits);
+
     // The item with the project's changes; null if it does not exist (any more).
     public WaterArea? WaterAreaOf(WaterRef item) => World.Water?.Current(item, WaterEdits);
 
     public bool IsWaterChanged(WaterRef item) => WaterEdits.TryGet(item, out _);
 
+    // The water tool is drawing a new item (a rectangle dragged in the view).
+    public bool WaterDrawing { get; set; }
+
+    // How the project would hold an item with these values: nothing stored when they are the game's.
+    private WaterState StoredWater(WaterRef item, WaterArea area) =>
+        !WaterEdits.IsAdded(item) && World.Water?.Original(item) == area ? WaterState.Unchanged : new WaterState(area, false);
+
+    private void AddWaterEdit(WaterRef item, WaterState before, WaterState after, string description)
+    {
+        if (!Features.Editing || before == after)
+            return;
+        var edit = new WaterAreaEdit(WaterEdits, item, before, after, description);
+        edit.Redo();
+        History.Add(edit);
+    }
+
     // Gives the item new values (already rounded to the game's even metres) as one undo step.
     public void ChangeWater(WaterRef item, WaterArea before, WaterArea after, string description)
     {
-        if (!Features.Editing || World.Water?.Original(item) is not { } original || before == after)
+        if (before == after || WaterAreaOf(item) is null)
             return;
-        WaterArea? Stored(WaterArea area) => area == original ? null : area;
-        var edit = new WaterAreaEdit(WaterEdits, item, Stored(before), Stored(after), description);
-        edit.Redo();
-        History.Add(edit);
+        AddWaterEdit(item, StoredWater(item, before), StoredWater(item, after), description);
+    }
+
+    // A new surface or zone, chosen once added.
+    public void AddWater(WaterArea area)
+    {
+        if (!CanEditWater)
+            return;
+        var item = WaterEdits.NewRef(area.Kind);
+        AddWaterEdit(item, WaterState.Unchanged, new WaterState(area.Snapped(), false), area.Kind switch
+        {
+            WaterKind.Calm => L("eau : ajouter une zone de calme"),
+            WaterKind.Waves => L("eau : ajouter une zone de vagues"),
+            _ => L("eau : ajouter une surface"),
+        });
+        SelectedWater = item;
+    }
+
+    public void DeleteSelectedWater()
+    {
+        if (SelectedWater is not { } item || WaterAreaOf(item) is null)
+            return;
+        var before = WaterEdits.StateOf(item);
+        var after = WaterEdits.IsAdded(item) ? WaterState.Unchanged : new WaterState(null, true);
+        AddWaterEdit(item, before, after, L("eau : supprimer"));
+        SelectedWater = null;
     }
 
     // Puts the item back as the game has it.
@@ -93,8 +135,8 @@ internal sealed partial class AppState
     // Live change while a field is dragged (no undo step: ChangeWater is called on release).
     public void PreviewWater(WaterRef item, WaterArea area)
     {
-        if (World.Water?.Original(item) is { } original)
-            WaterEdits.Set(item, area == original ? null : area);
+        if (WaterAreaOf(item) is not null)
+            WaterEdits.Set(item, StoredWater(item, area));
     }
 
     // The item under a ray from the camera: the surface hit first (its plane), or a zone at the height of the water there.
@@ -131,4 +173,27 @@ internal sealed partial class AppState
     // Zones have no height of their own: drawn and picked at the water's height at their centre (the sea's otherwise).
     public static float WaterZoneHeight(WaterMap water, WaterArea area) =>
         water.HeightAt(area.Center.X, area.Center.Y) ?? water.OceanHeight;
+
+    // The checks of the project's water before a FiveM export (WaterCheck), the ground taken from the collisions.
+    public List<WaterCheck.Issue> CheckWater()
+    {
+        if (WaterEdits.IsEmpty || World.Water is not { } water)
+            return [];
+        var all = water.Areas(WaterEdits).ToList();
+        Func<System.Numerics.Vector3, float?>? ground = World.Collisions is null ? null : GroundHeightAt;
+        return WaterCheck.Check(all, item => WaterEdits.IsAdded(item) || WaterEdits.TryGet(item, out _), ground);
+    }
+
+    // Chooses an item with the water tool and brings the camera above it.
+    public void ShowWater(WaterRef item)
+    {
+        if (World.Water is not { } water || WaterAreaOf(item) is not { } area)
+            return;
+        Tool = TransformTool.Water;
+        WaterPickKind = item.Kind;
+        SelectedWater = item;
+        float z = item.Kind == WaterKind.Surface ? area.Z : WaterZoneHeight(water, area);
+        float radius = System.Numerics.Vector2.Distance(area.Min, area.Max) / 2f;
+        FocusOn(new System.Numerics.Vector3(area.Center, z), MathF.Min(radius, 400f));
+    }
 }

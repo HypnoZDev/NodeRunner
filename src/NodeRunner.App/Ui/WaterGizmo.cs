@@ -30,6 +30,9 @@ internal sealed class WaterGizmo(AppState state)
     }
 
     private Drag? _drag;
+
+    // Rectangle being drawn (water tool adding): its first corner, on the plane at Height.
+    private (Vector3 Start, Vector3 End)? _drawing;
     private Part _hovered;
     private WaterRef? _hoveredItem;
 
@@ -41,7 +44,7 @@ internal sealed class WaterGizmo(AppState state)
 
     public bool IsHovered => _hovered != Part.None;
 
-    public bool IsDragging => _drag is not null;
+    public bool IsDragging => _drag is not null || _drawing is not null;
 
     public void Update(bool blocked)
     {
@@ -50,6 +53,8 @@ internal sealed class WaterGizmo(AppState state)
         if (state.Tool != TransformTool.Water || !state.CanEditWater || state.World.Water is not { } water)
         {
             _drag = null;
+            _drawing = null;
+            state.WaterDrawing = false;
             return;
         }
         if (state.SelectedWater is { } chosen && (chosen.Kind != state.WaterPickKind || state.WaterAreaOf(chosen) is null))
@@ -60,6 +65,13 @@ internal sealed class WaterGizmo(AppState state)
         var selected = state.SelectedWater is { } item && state.WaterAreaOf(item) is { } area ? (item, area) : ((WaterRef, WaterArea)?)null;
         var io = ImGui.GetIO();
         var mouse = io.MousePos;
+        if (state.WaterDrawing)
+        {
+            UpdateDrawing(water, blocked, mouse);
+            Draw(water, mouse);
+            return;
+        }
+        _drawing = null;
         if (_drag is { } drag)
         {
             if (ImGui.IsKeyPressed(ImGuiKey.Escape, false))
@@ -254,12 +266,65 @@ internal sealed class WaterGizmo(AppState state)
         state.ChangeWater(drag.Item, drag.Before, drag.After, description);
     }
 
+    // --- Adding: a rectangle dragged on the plane of the water under the mouse ---
+
+    private void UpdateDrawing(WaterMap water, bool blocked, Vector2 mouse)
+    {
+        var io = ImGui.GetIO();
+        if (ImGui.IsKeyPressed(ImGuiKey.Escape, false) && !io.WantCaptureKeyboard)
+        {
+            _drawing = null;
+            state.WaterDrawing = false;
+            return;
+        }
+        ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeAll);
+        if (_drawing is { } drawing)
+        {
+            if (GizmoMath.IntersectPlane(_rayOrigin, _rayDirection, drawing.Start, Vector3.UnitZ) is { } hit)
+                _drawing = drawing with { End = hit };
+            if (!ImGui.IsMouseDown(ImGuiMouseButton.Left))
+            {
+                _drawing = null;
+                if (DrawnArea(drawing.Start, drawing.End) is { } area)
+                    state.AddWater(area);
+            }
+            return;
+        }
+        if (blocked || io.WantCaptureMouse || !Inside(mouse) || !ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+            return;
+        // On the water surface under the mouse, otherwise at the sea's height.
+        float z = state.PickWater(_rayOrigin, _rayDirection, WaterKind.Surface) is { } under && state.WaterAreaOf(under) is { } surface
+            ? surface.Z
+            : water.OceanHeight;
+        if (GizmoMath.IntersectPlane(_rayOrigin, _rayDirection, new Vector3(0f, 0f, z), Vector3.UnitZ) is { } start)
+            _drawing = (start, start);
+    }
+
+    // The new item for a dragged rectangle; null when too small (a simple click).
+    private WaterArea? DrawnArea(Vector3 start, Vector3 end)
+    {
+        if (MathF.Abs(end.X - start.X) < 1f || MathF.Abs(end.Y - start.Y) < 1f)
+            return null;
+        var kind = state.WaterPickKind;
+        var area = new WaterArea(kind, MathF.Min(start.X, end.X), MathF.Max(start.X, end.X), MathF.Min(start.Y, end.Y), MathF.Max(start.Y, end.Y));
+        // Usual values of the game's files.
+        area = kind switch
+        {
+            WaterKind.Surface => area with { Z = MathF.Round(start.Z * 100f) / 100f, Alpha1 = 26, Alpha2 = 26, Alpha3 = 26, Alpha4 = 26 },
+            WaterKind.Calm => area with { Dampening = 0.05f },
+            _ => area with { Amplitude = 1.3f, Direction = Vector2.UnitX },
+        };
+        return area.Snapped();
+    }
+
     // --- Drawing ---
 
     private static readonly Vector4 SurfaceColor = new(0.3f, 0.75f, 1f, 0.75f);
     private static readonly Vector4 CalmColor = new(0.35f, 0.9f, 0.55f, 0.75f);
     private static readonly Vector4 WavesColor = new(1f, 0.6f, 0.25f, 0.75f);
     private static readonly Vector4 ChangedColor = new(1f, 0.85f, 0.3f, 0.9f);
+
+    private string _feedback = "";
 
     private void Draw(WaterMap water, Vector2 mouse)
     {
@@ -283,7 +348,13 @@ internal sealed class WaterGizmo(AppState state)
             Outline(draw, area, Height(water, area), ImGui.GetColorU32(color), hovered ? 2.5f : 1.2f);
         }
 
-        if (_drag is { } drag)
+        _feedback = "";
+        if (_drawing is { } drawing && DrawnArea(drawing.Start, drawing.End) is { } drawn)
+        {
+            Outline(draw, drawn, drawing.Start.Z, ImGui.GetColorU32(UiTheme.Accent), 2.5f);
+            _feedback = L($"Taille {drawn.MaxX - drawn.MinX:0} x {drawn.MaxY - drawn.MinY:0} m, hauteur {drawing.Start.Z:0.00} m");
+        }
+        else if (_drag is { } drag)
         {
             Outline(draw, drag.Before, Height(water, drag.Before), ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.35f)), 1.2f);
             float z = drag.After.Kind == WaterKind.Surface ? drag.After.Z : Height(water, drag.Before);
@@ -298,9 +369,9 @@ internal sealed class WaterGizmo(AppState state)
         }
         draw.PopClipRect();
 
-        if (_drag is { Feedback.Length: > 0 } dragging)
+        string text = _drawing is not null ? _feedback : _drag?.Feedback ?? "";
+        if (text.Length > 0)
         {
-            var text = dragging.Feedback;
             var at = mouse + new Vector2(16f, 12f);
             var pad = new Vector2(6f, 3f);
             var fore = ImGui.GetForegroundDrawList();
