@@ -400,6 +400,11 @@ internal sealed unsafe partial class MainForm
         if (audioZonesEnabled || audioEmittersEnabled)
             _audioZoneLayer.Draw(lines, viewProjection, camera.Position, new Vector2(scene.Width, scene.Height));
 
+        bool trainTracksEnabled = _state.IsLayerVisible(TrainTrackLayer.LayerName);
+        _trainTrackLayer.Update(_state.World, lines, trainTracksEnabled);
+        if (trainTracksEnabled)
+            _trainTrackLayer.Draw(lines, viewProjection, camera.Position, new Vector2(scene.Width, scene.Height));
+
         _scenarioLayer.Update(_state.World, lines);
         _scenarioLayer.Draw(lines, viewProjection, camera.Position, c => _state.IsLayerVisible(ScenarioLayer.LayerName(c)));
 
@@ -430,6 +435,8 @@ internal sealed unsafe partial class MainForm
             LodLightLayer.DrawSelected(lines, selectedLight, viewProjection, camera.Position);
         if (_state.SelectedAudio is { } selectedAudio)
             AudioZoneLayer.DrawSelected(lines, selectedAudio, viewProjection, camera.Position);
+        if (_state.SelectedTrainNode is { } selectedTrainNode)
+            TrainTrackLayer.DrawSelected(lines, selectedTrainNode, viewProjection, camera.Position);
         DrawDeletionPreview(lines, viewProjection);
         DrawCollisionPreview(lines, viewProjection);
         DrawMarker(lines, viewProjection);

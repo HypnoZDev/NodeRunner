@@ -444,6 +444,14 @@ internal sealed unsafe partial class MainForm
             _state.SelectedOccluder = occluder;
             return;
         }
+        // Train track points, while their layer is shown: small points, picked within a few pixels.
+        if (!control && _state.IsLayerVisible(TrainTrackLayer.LayerName)
+            && _trainTrackLayer.Pick(viewProjection, new Vector2(click.X - scene.X, click.Y - scene.Y), new Vector2(scene.Width, scene.Height)) is { } trainNode)
+        {
+            _state.Select(null);
+            _state.SelectedTrainNode = trainNode;
+            return;
+        }
         // Parking spots, while their layer is shown.
         if (!control && _state.IsLayerVisible(CarGeneratorLayer.LayerName)
             && _carGeneratorLayer.Pick(viewProjection, new Vector2(click.X - scene.X, click.Y - scene.Y), new Vector2(scene.Width, scene.Height)) is { } spot)

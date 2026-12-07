@@ -6,7 +6,7 @@ namespace NodeRunner.App.Ui;
 
 // Layers (tab of the side panel): one section per family with an eye for the whole group, one row per category
 // (click: show or hide), the related settings, and the list of the maps loaded by scripts.
-internal sealed class LayersPanel(AppState state, PathNodeLayer pathNodeLayer, ScenarioLayer scenarioLayer, EntityBoxLayer entityBoxLayer, RoomLayer roomLayer, OcclusionLayer occlusionLayer, OcclusionCuller occlusionCuller, CarGeneratorLayer carGeneratorLayer, TimecycleLayer timecycleLayer, LodLightLayer lodLightLayer, AudioZoneLayer audioZoneLayer, GrassLayer grassLayer)
+internal sealed class LayersPanel(AppState state, PathNodeLayer pathNodeLayer, ScenarioLayer scenarioLayer, EntityBoxLayer entityBoxLayer, RoomLayer roomLayer, OcclusionLayer occlusionLayer, OcclusionCuller occlusionCuller, CarGeneratorLayer carGeneratorLayer, TimecycleLayer timecycleLayer, LodLightLayer lodLightLayer, AudioZoneLayer audioZoneLayer, GrassLayer grassLayer, TrainTrackLayer trainTrackLayer)
 {
     private const int MaxScriptedMapsListed = 300;
 
@@ -25,7 +25,7 @@ internal sealed class LayersPanel(AppState state, PathNodeLayer pathNodeLayer, S
 
     private static IEnumerable<string> AllLayers => MapLayers.Concat(PathLayers).Concat(ScenarioLayers).Concat(NavMeshLayers)
         .Concat(CollisionLayers).Concat(EntityLayers).Concat(RoomLayers).Concat(OcclusionLayers).Append(CarGeneratorLayer.LayerName).Append(TimecycleLayer.LayerName).Append(LodLightLayer.LayerName)
-        .Append(AudioZoneLayer.ZonesLayerName).Append(AudioZoneLayer.EmittersLayerName);
+        .Append(AudioZoneLayer.ZonesLayerName).Append(AudioZoneLayer.EmittersLayerName).Append(TrainTrackLayer.LayerName);
 
     // Ready-made sets of layers: the map plus what one kind of work needs, everything else hidden.
     private static readonly (string Name, string Tooltip, Func<IEnumerable<string>> Layers)[] Presets =
@@ -39,6 +39,7 @@ internal sealed class LayersPanel(AppState state, PathNodeLayer pathNodeLayer, S
         ("Ambiance (timecycle)", "Carte + zones de timecycle (lumière, couleurs, brouillard).", () => MapLayers.Append(TimecycleLayer.LayerName)),
         ("Lumières de nuit", "Carte + lumières LOD (lampadaires, fenêtres vues de loin la nuit).", () => MapLayers.Append(LodLightLayer.LayerName)),
         ("Sons", "Carte + zones d'ambiance et sources sonores du jeu.", () => MapLayers.Append(AudioZoneLayer.ZonesLayerName).Append(AudioZoneLayer.EmittersLayerName)),
+        ("Trains", "Carte + voies ferrées du jeu (trains et métro).", () => MapLayers.Append(TrainTrackLayer.LayerName)),
     ];
 
     private void DrawPresets()
@@ -151,6 +152,13 @@ internal sealed class LayersPanel(AppState state, PathNodeLayer pathNodeLayer, S
             LayerRow(AudioZoneLayer.ZonesLayerName, AudioZoneLayer.ZoneColor, L("Zones d'ambiance"), Widgets.Count(audioZoneLayer.ZoneCount));
             LayerRow(AudioZoneLayer.EmittersLayerName, AudioZoneLayer.EmitterColor, L("Sources sonores"), Widgets.Count(audioZoneLayer.EmitterCount));
             Widgets.Hint(L($"Zones à moins de {AudioZoneLayer.ZoneRadius:0} m où le jeu joue une ambiance (oiseaux, bruit de la ville, eau...) et sources à moins de {AudioZoneLayer.EmitterRadius:0} m qui jouent un son ou une radio à un point fixe (bars, magasins, alarmes...). Le cadre pâle d'une zone montre où il faut être pour l'entendre. Cliquez dessus pour voir leurs détails."), wrap: true);
+        }
+
+        if (LayerSection(L("Voies ferrées"), "trains", [TrainTrackLayer.LayerName], defaultOpen: false))
+        {
+            LayerRow(TrainTrackLayer.LayerName, TrainTrackLayer.RailColor, L("Voies des trains et du métro"),
+                trainTrackLayer.TrackCount > 0 ? Widgets.Count(trainTrackLayer.TrackCount) : null);
+            Widgets.Hint(L("Les voies que suivent les trains et le métro (traintracks.xml), vues à travers le sol : orange à l'air libre, violet en tunnel, en vert les arrêts en gare. Les flèches montrent le sens de circulation. Cliquez sur un point pour voir ses détails."), wrap: true);
         }
 
         if (LayerSection(L("Occlusion"), "occlusion", OcclusionLayer.Parts.Select(OcclusionLayer.LayerName), defaultOpen: false))

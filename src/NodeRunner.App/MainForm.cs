@@ -61,6 +61,7 @@ internal sealed unsafe partial class MainForm : Form
     private readonly LodLightLayer _lodLightLayer = new();
     private readonly GrassLayer _grassLayer = new();
     private readonly AudioZoneLayer _audioZoneLayer = new();
+    private readonly TrainTrackLayer _trainTrackLayer = new();
     private readonly OcclusionCuller _occlusionCuller = new();
     private readonly ModelLayer _modelLayer = new();
     private readonly ClassicLighting _classicLighting = new();
@@ -73,7 +74,7 @@ internal sealed unsafe partial class MainForm : Form
     public MainForm(AppState state)
     {
         _state = state;
-        _ui = new MainUi(state, _cameraController, _pathNodeLayer, _scenarioLayer, _navMeshLayer, _collisionLayer, _entityBoxLayer, _roomLayer, _occlusionLayer, _occlusionCuller, _modelLayer, _carGeneratorLayer, _timecycleLayer, _lodLightLayer, _audioZoneLayer, _grassLayer);
+        _ui = new MainUi(state, _cameraController, _pathNodeLayer, _scenarioLayer, _navMeshLayer, _collisionLayer, _entityBoxLayer, _roomLayer, _occlusionLayer, _occlusionCuller, _modelLayer, _carGeneratorLayer, _timecycleLayer, _lodLightLayer, _audioZoneLayer, _grassLayer, _trainTrackLayer);
 
         Text = Program.Name; // Credit and version are in the menu bar and the About window.
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -253,6 +254,7 @@ internal sealed unsafe partial class MainForm : Form
         _timecycleLayer.Dispose();
         _lodLightLayer.Dispose();
         _audioZoneLayer.Dispose();
+        _trainTrackLayer.Dispose();
         DisposeCollisionPreview();
         _state.Viewer.Dispose();
         _state.WorkshopViewer.Dispose();

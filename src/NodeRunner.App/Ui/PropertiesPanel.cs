@@ -192,6 +192,8 @@ internal sealed partial class PropertiesPanel(AppState state, Action<uint> showM
             DrawLodLight(lodLight, light);
         else if (state.SelectedAudio is { } audio)
             DrawAudioPlacement(audio, state.World.Names ?? new HashNames());
+        else if (state.SelectedTrainNode is { Node: { } trainNode } trainSelection)
+            DrawTrainNode(trainSelection, trainNode);
         else if (state.SelectedRoom is { } room && state.World.Maps is { } roomLibrary
                  && roomLibrary.GetArchetype(room.Interior.ArchetypeHash) is { } roomInterior && room.Index < roomInterior.InteriorRooms.Count)
             DrawRoom(room, roomInterior, roomLibrary);

@@ -20,6 +20,7 @@ using NodeRunner.Data.Native.Textures;
 using NodeRunner.Data.Paths;
 using NodeRunner.Data.Scenarios;
 using NodeRunner.Data.Textures;
+using NodeRunner.Data.Trains;
 using NodeRunner.Data.Water;
 
 namespace NodeRunner.App.World;
@@ -138,6 +139,33 @@ internal sealed class WorldLoader : IDisposable
 
     private GameContent? _vehicleDataContent;
     private Task<VehicleData>? _vehicleData;
+
+    // Train tracks (traintracks.xml and the .dat of each track): read in the background the first time they are asked for.
+    public TrainTrackSet? TrainTracks
+    {
+        get
+        {
+            if (Content is not { } content)
+                return null;
+            if (_trainTracksContent != content)
+            {
+                _trainTracksContent = content;
+                _trainTracks = ReadWhenAsked(L("Voies ferrées"), () =>
+                {
+                    var set = TrainTrackSet.Load(content.ReadFile);
+                    foreach (var error in set.Errors)
+                        Diagnostics.ErrorLog.Add(L("Voies ferrées"), error);
+                    return set;
+                });
+            }
+            return _trainTracks is { IsCompletedSuccessfully: true } done ? done.Result : null;
+        }
+    }
+
+    public string? TrainTracksError => ErrorOf(_trainTracks);
+
+    private GameContent? _trainTracksContent;
+    private Task<TrainTrackSet>? _trainTracks;
 
     // Door tunings (doortuning.ymt): read in the background the first time a door is selected, null until then.
     public DoorTunings? DoorTunings

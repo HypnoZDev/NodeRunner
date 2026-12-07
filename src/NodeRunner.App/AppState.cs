@@ -346,6 +346,20 @@ internal sealed partial class AppState
     }
 
     private AudioSelection? _selectedAudio;
+
+    // A point of a train track selected in the 3D view (read-only). Forgotten when the tracks are read again.
+    public TrainNodeSelection? SelectedTrainNode
+    {
+        get => _selectedTrainNode is { } s && _selectedTrainSet is { } set && set == World.TrainTracks ? s : null;
+        set
+        {
+            _selectedTrainNode = value;
+            _selectedTrainSet = value is null ? null : World.TrainTracks;
+        }
+    }
+
+    private TrainNodeSelection? _selectedTrainNode;
+    private NodeRunner.Data.Trains.TrainTrackSet? _selectedTrainSet;
     private MapLibrary? _selectedAudioLibrary;
     private MapLibrary? _selectedLodLightLibrary;
     private MapLibrary? _selectedCarGeneratorLibrary;
@@ -363,6 +377,7 @@ internal sealed partial class AppState
         SelectedTimecycle = null;
         SelectedLodLight = null;
         SelectedAudio = null;
+        SelectedTrainNode = null;
         SelectedRoom = null;
         SelectedPortal = null;
         if (entity is not null)
@@ -1478,7 +1493,7 @@ internal sealed partial class AppState
         || layer.StartsWith(CollisionLayer.LayerPrefix, StringComparison.Ordinal) || layer.StartsWith(RoomLayer.LayerPrefix, StringComparison.Ordinal)
         || layer.StartsWith(OcclusionLayer.LayerPrefix, StringComparison.Ordinal) || layer == CarGeneratorLayer.LayerName
         || layer == TimecycleLayer.LayerName || layer == LodLightLayer.LayerName
-        || layer == AudioZoneLayer.ZonesLayerName || layer == AudioZoneLayer.EmittersLayerName;
+        || layer == AudioZoneLayer.ZonesLayerName || layer == AudioZoneLayer.EmittersLayerName || layer == TrainTrackLayer.LayerName;
 
     public void SetLayerVisible(string layer, bool visible)
     {

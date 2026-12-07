@@ -33,6 +33,7 @@ internal sealed class ViewportOverlay(AppState state, CameraController cameraCon
         (L("Zones de timecycle"), Icons.Sunset, [TimecycleLayer.LayerName]),
         (L("Lumières LOD"), Icons.Moon, [LodLightLayer.LayerName]),
         (L("Zones audio"), Icons.AudioLines, [AudioZoneLayer.ZonesLayerName, AudioZoneLayer.EmittersLayerName]),
+        (L("Voies ferrées"), Icons.TrainFront, [TrainTrackLayer.LayerName]),
     ];
 
     private static readonly (Vector3 Direction, string Label, Vector4 Color)[] Axes =

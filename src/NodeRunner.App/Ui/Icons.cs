@@ -8,6 +8,7 @@ internal static class Icons
 {
     public const string Activity = "\ue038";
     public const string AudioLines = "\ue55a";
+    public const string TrainFront = "\ue506";
     public const string Square = "\ue167";
     public const string Volume = "\ue1ab";
     public const string VolumeOff = "\ue1ac";
