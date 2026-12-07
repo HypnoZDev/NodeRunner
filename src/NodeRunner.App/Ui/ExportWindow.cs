@@ -1,6 +1,7 @@
 using System.Numerics;
 using ImGuiNET;
 using NodeRunner.App.World;
+using NodeRunner.Data.Audio;
 using NodeRunner.Data.Collisions;
 using NodeRunner.Data.Hashing;
 using NodeRunner.Data.Maps;
@@ -185,6 +186,12 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
                 ImGui.AlignTextToFramePadding();
                 ImGui.TextUnformatted(L($"water.xml ({state.WaterEdits.Count} changement(s))"));
             }
+            if (!state.AudioEdits.IsEmpty)
+            {
+                Widgets.Property(L("Zones audio"), L("Zones d'ambiance et sources sonores modifiées, ajoutées ou supprimées"));
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextUnformatted(L($"{FiveMResource.AudioFolderName}/..._game.dat151.rel ({state.AudioEdits.Count} changement(s))"));
+            }
             if (!_solo && state.TrainTracksToExport is { } exportedTracks)
             {
                 Widgets.Property(L("Voies ferrées"), L("Voies modifiées, ajoutées comme nouvelles voies avec le script qui y fait rouler les trains"));
@@ -202,12 +209,13 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
             DrawWaterCheck();
         if (!_solo)
             DrawTrainExport();
+        DrawAudioCheck();
 
         if (_solo && _support is SoloPackInstaller.Support.NoModsLoader or SoloPackInstaller.Support.NoAsiLoader)
             DrawModsAssistant();
 
         ImGui.Dummy(new Vector2(0, 4));
-        bool hasChanges = maps.Count > 0 || pathAreas.Count > 0 || scenarioRegions.Count > 0 || state.InteriorFilesToExport.Count > 0 || state.CollisionEdits.Files.Count > 0 || !state.NavMeshEdits.IsEmpty || !state.GrassEdits.IsEmpty || (!_solo && !state.WaterEdits.IsEmpty) || (!_solo && !state.TrainEdits.IsEmpty) || !state.OccluderEdits.IsEmpty || state.ProjectFileCount > 0;
+        bool hasChanges = maps.Count > 0 || pathAreas.Count > 0 || scenarioRegions.Count > 0 || state.InteriorFilesToExport.Count > 0 || state.CollisionEdits.Files.Count > 0 || !state.NavMeshEdits.IsEmpty || !state.GrassEdits.IsEmpty || (!_solo && !state.WaterEdits.IsEmpty) || (!_solo && !state.TrainEdits.IsEmpty) || !state.OccluderEdits.IsEmpty || !state.AudioEdits.IsEmpty || state.ProjectFileCount > 0;
         bool checkReady = maps.Count == 0 || CheckIsCurrent;
         if (_solo)
         {
@@ -1080,6 +1088,56 @@ internal sealed class ExportWindow(AppState state, Action chooseFolder, Action c
                     ImGui.TextColored(UiTheme.TextMuted, Widgets.Fit(folder, ImGui.GetContentRegionAvail().X));
                 ImGui.TreePop();
             }
+        }
+    }
+
+    // --- Audio zones: written into the resource's game data file ---
+
+    private List<AudioZoneExport.Issue> _audioIssues = [];
+    private int _audioCheckedFor = -1;
+    private AudioEdits? _audioCheckedEdits;
+
+    private void DrawAudioCheck()
+    {
+        var edits = state.AudioEdits;
+        if (edits.IsEmpty)
+            return;
+        if (_audioCheckedFor != edits.Revision || _audioCheckedEdits != edits)
+        {
+            _audioCheckedFor = edits.Revision;
+            _audioCheckedEdits = edits;
+            _audioIssues = AudioZoneExport.Check(edits);
+        }
+        ImGui.Dummy(new Vector2(0, 4));
+        ImGui.PushFont(UiTheme.SemiboldFont);
+        ImGui.TextUnformatted(L("Zones audio"));
+        ImGui.PopFont();
+        Widgets.Hint(L("Les zones et sources ajoutées vont dans le fichier audio de la ressource, avec les listes du jeu qui les annoncent. ")
+            + L("Une zone ou une source du jeu modifiée est remplacée par celle de la ressource ; une supprimée est remplacée par une copie muette."), wrap: true);
+        int replaced = edits.Zones.Keys.Count(h => state.World.AudioGameData?.Zone(h) is not null)
+            + edits.Emitters.Keys.Count(h => state.World.AudioGameData?.Emitter(h) is not null) + edits.Deleted.Count;
+        if (replaced > 0)
+            ImGui.TextColored(UiTheme.TextMuted, L($"{Icons.Info}  {replaced} élément(s) du jeu remplacé(s) : si une autre ressource du serveur change les mêmes, la dernière démarrée gagne."));
+        if (_audioIssues.Count == 0)
+            ImGui.TextColored(UiTheme.Success, L($"{Icons.Check}  Aucun problème trouvé"));
+        var names = state.World.Names;
+        foreach (var (issue, i) in _audioIssues.Select((issue, i) => (issue, i)))
+        {
+            string name = names?.Describe(issue.Item.Name) ?? $"0x{issue.Item.Name:X8}";
+            string text = issue.Problem switch
+            {
+                AudioZoneExport.Problem.NoSound => L($"Zone sans aucun son : {name}"),
+                AudioZoneExport.Problem.BadRange => L($"Source entendue nulle part (distance max pas plus grande que la min) : {name}"),
+                AudioZoneExport.Problem.Tiny => L($"Zone de moins d'un mètre : le joueur n'y sera presque jamais : {name}"),
+                _ => L($"Hors de la carte : {name}"),
+            };
+            ImGui.PushStyleColor(ImGuiCol.Text, UiTheme.Warning);
+            bool clicked = ImGui.Selectable($"{Icons.TriangleAlert}  {Widgets.Fit(text, ImGui.GetContentRegionAvail().X - 30 * UiTheme.Scale)}##audio{i}");
+            ImGui.PopStyleColor();
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort))
+                ImGui.SetTooltip(text + "\n" + L("Clic : la choisir et y aller"));
+            if (clicked)
+                state.ShowAudio(issue.Item);
         }
     }
 }

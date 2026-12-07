@@ -84,6 +84,10 @@ public sealed class AudioGameData
     // Name of an audio item, from the .nametable files the DLC packs ship beside their game data.
     public string? Name(uint hash) => _names.GetValueOrDefault(hash);
 
+    // Game data holding only these zones and emitters.
+    public static AudioGameData Of(IReadOnlyList<AmbientZone> zones, IReadOnlyList<StaticEmitter> emitters) =>
+        new([], [], [], [], zones, emitters, []);
+
     public static AudioGameData Load(GameContent content, IAudioGameDataReader reader)
     {
         var interiors = new Dictionary<uint, InteriorAudioSettings>();

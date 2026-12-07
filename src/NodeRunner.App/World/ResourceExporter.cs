@@ -1,3 +1,4 @@
+using NodeRunner.Data.Audio;
 using NodeRunner.Data.Collisions;
 using NodeRunner.Data.Maps;
 using NodeRunner.Data.NavMeshes;
@@ -54,7 +55,7 @@ internal static class ResourceExporter
         IReadOnlyList<CollisionFileCut> collisionCuts, IReadOnlyList<OccluderFileCut> occlusionCuts, CollisionEdits collisionEdits,
         string occluderFileName, IReadOnlyList<string> interiorFiles, string? projectStream, out List<string> copied, out List<string> fromLibrary,
         NavMeshEdits? navMeshEdits = null, NavMeshSource? navMeshSource = null, GrassEdits? grassEdits = null, string? grassFileName = null,
-        string? waterXml = null, IReadOnlyList<Data.Trains.TrainTrack>? trainTracks = null)
+        string? waterXml = null, IReadOnlyList<Data.Trains.TrainTrack>? trainTracks = null, AudioEdits? audioEdits = null)
     {
         copied = [];
         fromLibrary = [];
@@ -91,7 +92,8 @@ internal static class ResourceExporter
             {
                 report = Write(world, maps, pathAreas, staging, collisionCuts, occlusionCuts, collisionEdits, occluderFileName,
                     interiorFiles, projectStream, copied, out fromLibrary, navMeshEdits, navMeshSource, grassEdits, grassFileName, waterXml,
-                    trainTracks is { Count: > 0 } ? TrainTrackResource.Files(Path.GetFileName(Path.TrimEndingDirectorySeparator(resourceFolder)), trainTracks) : null);
+                    trainTracks is { Count: > 0 } ? TrainTrackResource.Files(Path.GetFileName(Path.TrimEndingDirectorySeparator(resourceFolder)), trainTracks) : null,
+                    audioEdits);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -426,7 +428,7 @@ internal static class ResourceExporter
         IReadOnlyList<CollisionFileCut> collisionCuts, IReadOnlyList<OccluderFileCut> occlusionCuts, CollisionEdits collisionEdits,
         string occluderFileName, IReadOnlyList<string> interiorFiles, string? projectStream, List<string> copied, out List<string> fromLibrary,
         NavMeshEdits? navMeshEdits, NavMeshSource? navMeshSource, GrassEdits? grassEdits, string? grassFileName, string? waterXml,
-        List<(string Path, string Text)>? trainFiles)
+        List<(string Path, string Text)>? trainFiles, AudioEdits? audioEdits)
     {
         fromLibrary = [];
         string stream = Path.Combine(resourceFolder, FiveMResource.StreamFolderName);
@@ -499,7 +501,7 @@ internal static class ResourceExporter
         files = report.Saved.Concat(copied).Concat(fromLibrary).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var newTypes = NewTypeFiles(world, files);
         ManifestFileSaver.Save(world, files, newTypes, stream, report);
-        string? audioGameData = AudioGameDataFileSaver.Save(world, files, interiorFiles, resourceFolder, report);
+        string? audioGameData = AudioGameDataFileSaver.Save(world, files, interiorFiles, resourceFolder, report, audioEdits);
         files = report.Saved.Concat(copied).Concat(fromLibrary).ToList();
         var extraLines = CopyResourceExtras(projectStream, resourceFolder, report, copied);
         try

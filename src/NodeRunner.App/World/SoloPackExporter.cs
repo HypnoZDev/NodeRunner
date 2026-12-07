@@ -12,14 +12,15 @@ internal static class SoloPackExporter
 {
     public static MapFileSaver.Report Export(WorldLoader world, IReadOnlyList<MapData> maps, IReadOnlyList<int> pathAreas, string packName,
         string dlcRpf, IReadOnlyList<CollisionFileCut> collisionCuts, IReadOnlyList<OccluderFileCut> occlusionCuts, CollisionEdits collisionEdits,
-        string occluderFileName, IReadOnlyList<string> interiorFiles, string? projectStream, out List<string> copied, out List<string> fromLibrary)
+        string occluderFileName, IReadOnlyList<string> interiorFiles, string? projectStream, out List<string> copied, out List<string> fromLibrary,
+        Data.Audio.AudioEdits? audioEdits = null)
     {
         string temp = Path.Combine(Path.GetTempPath(), "NodeRunner", "pack-" + Guid.NewGuid().ToString("N"));
         string resource = Path.Combine(temp, packName);
         try
         {
             var report = ResourceExporter.Export(world, maps, pathAreas, resource, collisionCuts, occlusionCuts, collisionEdits,
-                occluderFileName, interiorFiles, projectStream, out copied, out fromLibrary);
+                occluderFileName, interiorFiles, projectStream, out copied, out fromLibrary, audioEdits: audioEdits);
             if (report.Errors.Count > 0)
                 return report;
             string stream = Path.Combine(resource, FiveMResource.StreamFolderName);

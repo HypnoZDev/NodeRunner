@@ -141,4 +141,58 @@ public class AudioEditsTests
         Assert.True(edits.IsEmpty);
         Assert.Equal([game.NameHash, other.NameHash], edits.Apply([game, other]).Select(z => z.NameHash));
     }
+
+    [Fact]
+    public void Export_lists_only_added_items_and_silences_deleted_game_ones()
+    {
+        var game = Box(Vector3.Zero, new Vector3(4, 4, 4));
+        var gone = Box(Vector3.One, new Vector3(2, 2, 2)) with { NameHash = 0x4321 };
+        var emitter = Emitter();
+        var data = AudioGameData.Of([game, gone], [emitter]);
+        var edits = new AudioEdits();
+        var changed = AudioZoneEditing.Moved(game, new Vector3(5, 0, 0));
+        var added = Box(new Vector3(50, 0, 0), new Vector3(20, 20, 10)) with { NameHash = 0x9999, File = "" };
+        var addedEmitter = emitter with { NameHash = 0x7777, File = "" };
+        edits.Set(new AudioItemRef(AudioItemKind.Zone, game.NameHash), new AudioState(changed, null, false));
+        edits.Set(new AudioItemRef(AudioItemKind.Zone, added.NameHash), new AudioState(added, null, false));
+        edits.Set(new AudioItemRef(AudioItemKind.Zone, gone.NameHash), new AudioState(null, null, true));
+        edits.Set(new AudioItemRef(AudioItemKind.Emitter, addedEmitter.NameHash), new AudioState(null, addedEmitter, false));
+
+        var export = AudioZoneExport.Build(edits, data);
+
+        Assert.Equal([game.NameHash, added.NameHash, gone.NameHash], export.Zones.Select(z => z.NameHash));
+        var silent = export.Zones.Single(z => z.NameHash == gone.NameHash);
+        Assert.Empty(silent.Rules);
+        Assert.Equal(Vector3.Zero, silent.Activation.Size);
+        var zoneList = export.Lists.Single(l => l.Type == AudioItemList.ZoneListType);
+        Assert.Equal(AudioItemList.WorldZones, zoneList.NameHash);
+        Assert.Equal([added.NameHash], zoneList.Items);
+        var emitterList = export.Lists.Single(l => l.Type == AudioItemList.EmitterListType);
+        Assert.Equal(0x6DA826C9u, emitterList.NameHash); // Ambient_Emitter_List_01, as in the game's files.
+        Assert.Equal([addedEmitter.NameHash], emitterList.Items);
+
+        // The file holds them as written.
+        var bytes = NodeRunner.Data.Native.Audio.GameDataWriter.Write(new GameDataContent([], [])
+            { AmbientZones = export.Zones, StaticEmitters = export.Emitters, Lists = export.Lists });
+        var read = new NodeRunner.Data.Native.Audio.GameDataReader().Read(bytes, "test.dat151.rel");
+        Assert.Equal(3, read.AmbientZones.Count);
+        Assert.Equal(changed.Positioning.Centre, read.AmbientZones.Single(z => z.NameHash == game.NameHash).Positioning.Centre);
+        Assert.Equal(2, read.Lists.Count);
+    }
+
+    [Fact]
+    public void Checks_find_silent_zones_and_sources_heard_nowhere()
+    {
+        var edits = new AudioEdits();
+        var silent = Box(Vector3.Zero, new Vector3(4, 4, 4)) with { Rules = [], DirectionalAmbiences = [], WindSounds = 0 };
+        var deaf = Emitter() with { MinDistance = 10f, MaxDistance = 5f };
+        edits.Set(new AudioItemRef(AudioItemKind.Zone, silent.NameHash), new AudioState(silent, null, false));
+        edits.Set(new AudioItemRef(AudioItemKind.Emitter, deaf.NameHash), new AudioState(null, deaf, false));
+
+        var issues = AudioZoneExport.Check(edits);
+
+        Assert.Contains(issues, i => i.Problem == AudioZoneExport.Problem.NoSound && i.Item.Name == silent.NameHash);
+        Assert.Contains(issues, i => i.Problem == AudioZoneExport.Problem.BadRange && i.Item.Name == deaf.NameHash);
+        Assert.Equal(2, issues.Count);
+    }
 }

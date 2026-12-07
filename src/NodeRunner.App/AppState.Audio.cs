@@ -290,4 +290,20 @@ internal sealed partial class AppState
         History.Add(edit);
         SelectedAudio = null;
     }
+
+    // Chooses a zone or a source and brings the camera to it (the layer shown).
+    public void ShowAudio(AudioItemRef item)
+    {
+        var (zones, emitters) = ShownAudio;
+        AudioSelection? found = item.Kind == AudioItemKind.Zone
+            ? zones.FirstOrDefault(z => z.NameHash == item.Name) is { } zone ? new AudioSelection(zone, null) : null
+            : emitters.FirstOrDefault(e => e.NameHash == item.Name) is { } emitter ? new AudioSelection(null, emitter) : null;
+        if (found is null)
+            return;
+        SetLayerVisible(item.Kind == AudioItemKind.Zone ? AudioZoneLayer.ZonesLayerName : AudioZoneLayer.EmittersLayerName, true);
+        Select(null);
+        SelectedAudio = found;
+        var (centre, size) = AudioZoneLayer.Extent(found);
+        FocusOn(centre, MathF.Min(MathF.Max(size, 5f), 400f));
+    }
 }

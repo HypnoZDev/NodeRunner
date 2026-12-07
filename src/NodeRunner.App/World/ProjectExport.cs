@@ -39,10 +39,10 @@ internal static class ProjectExport
         var occlusion = SelectedOcclusionCuts(request.Check, request.UntickedOccluders);
         var report = request.Solo
             ? SoloPackExporter.Export(state.World, maps, pathAreas, request.Name, request.Target, cuts, occlusion, state.CollisionEdits,
-                state.OccluderFileName, state.InteriorFilesToExport, state.SaveFolder, out var copied, out var fromLibrary)
+                state.OccluderFileName, state.InteriorFilesToExport, state.SaveFolder, out var copied, out var fromLibrary, state.AudioEdits)
             : ResourceExporter.Export(state.World, maps, pathAreas, request.Target, cuts, occlusion, state.CollisionEdits,
                 state.OccluderFileName, state.InteriorFilesToExport, state.SaveFolder, out copied, out fromLibrary, state.NavMeshEdits, state.NavMeshSource,
-                state.GrassEdits, state.GrassFileName, state.WaterXmlToExport, state.TrainTracksToExport);
+                state.GrassEdits, state.GrassFileName, state.WaterXmlToExport, state.TrainTracksToExport, state.AudioEdits);
 
         var occluderNames = state.OccluderEdits.StreamFileNames.Concat(occlusion.Select(c => c.FileName)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         int collisionFiles = report.Saved.Count(f => f.EndsWith(".ybn", StringComparison.OrdinalIgnoreCase));
@@ -65,6 +65,8 @@ internal static class ProjectExport
             extra.Add(L($"{pathFiles} pathnodes .ynd"));
         if (audioFiles > 0)
             extra.Add(L($"{audioFiles} fichier(s) audio d'intérieur"));
+        if (!state.AudioEdits.IsEmpty)
+            extra.Add(L($"{state.AudioEdits.Count} zone(s) audio"));
         if (!request.Solo && state.WaterXmlToExport is not null)
             extra.Add(L("l'eau (water.xml)"));
         if (!request.Solo && state.TrainTracksToExport is { } trainTracks)
