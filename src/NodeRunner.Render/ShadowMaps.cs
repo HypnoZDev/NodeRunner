@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
@@ -21,6 +22,10 @@ public sealed class ShadowMaps : IDisposable
     // How much larger than its slice an image is drawn.
     private const float Margin = 1.15f;
 
+    // After models were streamed in or out, an image waits this long since it was last drawn (seconds): the shadow of a
+    // building just loaded shows a moment later, instead of the images being drawn again for every model.
+    private static readonly double[] StreamedDelays = [0.15, 0.4, 0.8];
+
     private readonly ID3D11DeviceContext _context;
     private readonly ID3D11Texture2D _texture;
     private readonly ID3D11DepthStencilView[] _depthViews = new ID3D11DepthStencilView[CascadeCount];
@@ -38,6 +43,8 @@ public sealed class ShadowMaps : IDisposable
     // Drawn before something casting a shadow changed.
     private readonly bool[] _stale = [true, true, true];
     private readonly bool[] _draw = new bool[CascadeCount];
+    private readonly bool[] _streamed = new bool[CascadeCount];
+    private readonly long[] _drawnAt = new long[CascadeCount];
     private Vector3 _sun;
     private int _frame;
 
@@ -94,8 +101,10 @@ public sealed class ShadowMaps : IDisposable
     // Places the slices for this camera (aspect ratio of the 3D view), the sun in sunDirection (towards the sun) and
     // shadows up to distance metres, and chooses the images to draw again. castersChanged: something casting a shadow
     // was moved, added, removed or loaded since the last frame. nearMoving: something moves near the camera (the
-    // character of the play mode), the two nearest images are drawn every frame.
-    public void Update(Camera camera, float aspectRatio, Vector3 sunDirection, float distance, bool castersChanged = true, bool nearMoving = false)
+    // character of the play mode), the two nearest images are drawn every frame. castersStreamed: models were loaded or
+    // released by the streaming (see StreamedDelays).
+    public void Update(Camera camera, float aspectRatio, Vector3 sunDirection, float distance, bool castersChanged = true, bool nearMoving = false,
+        bool castersStreamed = false)
     {
         var forward = Vector3.Normalize(camera.Forward);
         var right = camera.Right;
@@ -109,6 +118,8 @@ public sealed class ShadowMaps : IDisposable
             Invalidate();
         if (nearMoving)
             _stale[0] = _stale[1] = true;
+        if (castersStreamed)
+            Array.Fill(_streamed, true);
         _sun = sun;
         _frame++;
         var lightUp = MathF.Abs(sun.Z) > 0.99f ? Vector3.UnitY : Vector3.UnitZ;
@@ -124,23 +135,36 @@ public sealed class ShadowMaps : IDisposable
             float far = MathF.Max(distance * SplitShares[i], near + 1f);
             Splits[i] = far;
 
-            // Smallest sphere around the slice: centred on the view axis, at the same distance from its near and far
-            // corners (or at its far end when the slice is wide and short).
+            // Nearest image: smallest sphere around the slice, centred on the view axis, at the same distance from its
+            // near and far corners (or at its far end when the slice is wide and short). Far images: a sphere around
+            // the camera, a little larger but still valid when the camera turns.
             float k = 1f + tanX * tanX + tanY * tanY;
-            var centreOffset = forward * MathF.Min(far, k * (far + near) * 0.5f);
-            float needed = MathF.Max(
-                Vector3.Distance(centreOffset, forward * far + right * (far * tanX) + up * (far * tanY)),
-                Vector3.Distance(centreOffset, forward * near + right * (near * tanX) + up * (near * tanY))) + 1f;
+            Vector3 centreOffset;
+            float needed;
+            if (i == 0)
+            {
+                centreOffset = forward * MathF.Min(far, k * (far + near) * 0.5f);
+                needed = MathF.Max(
+                    Vector3.Distance(centreOffset, forward * far + right * (far * tanX) + up * (far * tanY)),
+                    Vector3.Distance(centreOffset, forward * near + right * (near * tanX) + up * (near * tanY))) + 1f;
+            }
+            else
+            {
+                centreOffset = Vector3.Zero;
+                needed = far * MathF.Sqrt(k) + 1f;
+            }
             var neededCentre = camera.Position + centreOffset;
 
             // Still covering the slice, and not much larger than needed (the shadow distance may have been lowered).
             bool covers = _radii[i] > 0f && Vector3.Distance(neededCentre, _centres[i]) + needed <= _radii[i]
                 && _radii[i] <= needed * Margin * 1.3f;
-            bool draw = !covers || _stale[i] && (i == 0 || farBudget-- > 0);
+            bool due = _stale[i] || _streamed[i] && Stopwatch.GetElapsedTime(_drawnAt[i]).TotalSeconds >= StreamedDelays[i];
+            bool draw = !covers || due && (i == 0 || farBudget-- > 0);
             _draw[i] = draw;
             if (!draw)
                 continue;
-            _stale[i] = false;
+            _stale[i] = _streamed[i] = false;
+            _drawnAt[i] = Stopwatch.GetTimestamp();
 
             float radius = MathF.Ceiling(needed * Margin); // Whole metres: the same size from frame to frame.
             float texel = 2f * radius / Size;

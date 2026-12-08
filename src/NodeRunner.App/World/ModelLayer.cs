@@ -118,7 +118,7 @@ internal sealed class ModelLayer : IDisposable
     private readonly List<DrawnEntity> _drawn = new();
     private readonly HashSet<MapEntity> _fallbacksDrawn = new();
     private readonly HashSet<MapEntity> _rayFallbacks = new();
-    private (RayTracedReflections? Rays, Vector3 Camera, double Time, (int, int, int, IReadOnlySet<MapEntity>?, int) Stamp) _rayList =
+    private (RayTracedReflections? Rays, Vector3 Camera, double Time, (int, int, int, int, IReadOnlySet<MapEntity>?, int) Stamp) _rayList =
         (null, default, double.NegativeInfinity, default);
     private readonly HashSet<MapEntity> _selectedSet = new();
 
@@ -272,7 +272,7 @@ internal sealed class ModelLayer : IDisposable
             if (finished.IsCompletedSuccessfully)
             {
                 _visible = finished.Result;
-                _castersVersion++;
+                _streamedVersion++;
                 DropUnwantedRequests();
             }
             else
@@ -345,22 +345,26 @@ internal sealed class ModelLayer : IDisposable
     // Objects not drawn (those a cutscene playing replaces with its own).
     public IReadOnlySet<MapEntity>? Hidden { get; set; }
 
-    // Bumped when what casts a shadow changes: list of objects, models loaded or released (see CastersChanged).
+    // Bumped when what casts a shadow changes: objects moved or the map cleared (_castersVersion), the streaming's
+    // models loaded or released and the list of objects around (_streamedVersion). See CastersChanged.
     private int _castersVersion;
-    private (int Casters, int Structure, int Doors, IReadOnlySet<MapEntity>? Hidden, int HiddenCount) _castersSeen = (-1, -1, -1, null, 0);
+    private int _streamedVersion;
+    private (int Casters, int Streamed, int Structure, int Doors, IReadOnlySet<MapEntity>? Hidden, int HiddenCount) _castersSeen =
+        (-1, -1, -1, -1, null, 0);
 
-    // True when an object casting a shadow was moved, added, removed, loaded, hidden or opened (door) since the last
-    // call: the sun's shadow images must be drawn again.
-    public bool CastersChanged()
+    // What changed among the objects casting a shadow since the last call: Edited (moved, added, removed, hidden, door
+    // opened: shown at once) or Streamed (models loaded or released while moving around: may wait a little).
+    public (bool Edited, bool Streamed) CastersChanged()
     {
         var now = ChangeStamp();
-        if (now == _castersSeen)
-            return false;
+        var seen = _castersSeen;
         _castersSeen = now;
-        return true;
+        bool edited = now.Casters != seen.Casters || now.Structure != seen.Structure || now.Doors != seen.Doors
+            || !ReferenceEquals(now.Hidden, seen.Hidden) || now.HiddenCount != seen.HiddenCount;
+        return (edited, now.Streamed != seen.Streamed);
     }
 
-    private (int, int, int, IReadOnlySet<MapEntity>?, int) ChangeStamp()
+    private (int Casters, int Streamed, int Structure, int Doors, IReadOnlySet<MapEntity>? Hidden, int HiddenCount) ChangeStamp()
     {
         for (int i = 0; i < _visible.Count; i++)
         {
@@ -370,7 +374,7 @@ internal sealed class ModelLayer : IDisposable
                 _castersVersion++;
             }
         }
-        return (_castersVersion, _library?.StructureVersion ?? 0, Doors?.Version ?? 0, Hidden, Hidden?.Count ?? 0);
+        return (_castersVersion, _streamedVersion, _library?.StructureVersion ?? 0, Doors?.Version ?? 0, Hidden, Hidden?.Count ?? 0);
     }
 
     public void Draw(ModelRenderer renderer, Matrix4x4 viewProjection, IReadOnlyList<MapEntity> selected, Vector3 camera, float maxDistance,
@@ -885,7 +889,7 @@ internal sealed class ModelLayer : IDisposable
             slot.Model = model;
             slot.Loaded = true;
             slot.LastUsed = _clock.Elapsed.TotalSeconds;
-            _castersVersion++;
+            _streamedVersion++;
         }
     }
 
@@ -931,7 +935,7 @@ internal sealed class ModelLayer : IDisposable
         if (!slot.Loaded)
             return false;
         slot.Loaded = false;
-        _castersVersion++;
+        _streamedVersion++;
         if (slot.Model is { } model)
         {
             _gpuBytes -= model.ByteSize;
