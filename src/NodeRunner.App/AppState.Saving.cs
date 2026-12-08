@@ -88,6 +88,9 @@ internal sealed partial class AppState
     // The ped of the ped viewer tab.
     public ModelViewer PedViewer { get; } = new();
 
+    // The plaque of Create > Prop from an image, seen from the front (its face looks towards -Y).
+    public ModelViewer ImagePropViewer { get; } = new() { Home = (-0.45f, -0.12f) };
+
     // The game cutscene played on the map (cutscene viewer).
     public CutscenePlayer Cutscenes { get; } = new();
     public RecordingPlayer Recordings { get; } = new();

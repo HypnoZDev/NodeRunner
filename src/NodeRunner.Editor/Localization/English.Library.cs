@@ -145,6 +145,10 @@ public static partial class English
         // Prop from an image.
         ("{0}  Prop depuis une image...", "{0}  Prop from an image..."),
         ("Prop depuis une image", "Prop from an image"),
+        ("Choisis une image pour voir le prop.", "Choose an image to see the prop."),
+        ("Clic gauche : tourner · molette : zoom · double-clic : vue de face", "Left click: turn · wheel: zoom · double-click: front view"),
+        ("{0}  Ajouter à la bibliothèque", "{0}  Add to the library"),
+        ("{0} triangles · {1} x {2} m", "{0} triangles · {1} x {2} m"),
         ("Lecture de l'image...", "Reading the image..."),
         ("Texture...", "Texture..."),
         ("Relief et forme...", "Relief and shape..."),

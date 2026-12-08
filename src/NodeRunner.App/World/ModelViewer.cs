@@ -137,10 +137,12 @@ internal sealed class ModelViewer : IDisposable
 
     private bool _keepView;
 
+    // Where ResetView looks from (yaw 0 looks along +Y).
+    public (float Yaw, float Pitch) Home { get; set; } = (DefaultYaw, DefaultPitch);
+
     public void ResetView()
     {
-        Yaw = DefaultYaw;
-        Pitch = DefaultPitch;
+        (Yaw, Pitch) = Home;
         Pan = Vector3.Zero;
         Distance = FitDistance();
     }

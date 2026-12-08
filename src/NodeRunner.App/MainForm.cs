@@ -259,6 +259,7 @@ internal sealed unsafe partial class MainForm : Form
         _state.Viewer.Dispose();
         _state.WorkshopViewer.Dispose();
         _state.PedViewer.Dispose();
+        _state.ImagePropViewer.Dispose();
         _state.Cutscenes.Dispose();
         _state.Recordings.Dispose();
         _state.PathTest.Dispose();
@@ -516,6 +517,7 @@ internal sealed unsafe partial class MainForm : Form
         _state.WorkshopViewer.Surroundings = WorkshopSurroundings();
         _state.WorkshopViewer.Render(_modelRenderer!, imguiRenderer, graphics, _lineRenderer);
         _state.PedViewer.Render(_modelRenderer!, imguiRenderer, graphics, _lineRenderer);
+        _state.ImagePropViewer.Render(_modelRenderer!, imguiRenderer, graphics, _lineRenderer);
         _state.Thumbnails.Render(_modelRenderer!, imguiRenderer, graphics, _state.World);
         _ui.ArchiveTextures.Upload(imguiRenderer, graphics);
         _timings?.Mark(Diagnostics.FrameTimings.Phase.Viewers);
