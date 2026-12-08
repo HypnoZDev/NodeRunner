@@ -59,7 +59,8 @@ Create an MLO, duplicate an interior elsewhere on the map, manage rooms, portals
 - Mouse placement on ground, roofs, tables or walls; mouse-wheel rotation and collision-aware placement.
 - Assisted object removal with a preview of affected LODs, collisions and occlusion.
 - Technical layers for YMAPs, collisions, navmesh, roads, scenarios and interiors.
-- Model, vehicle, character, animation and cutscene viewers; search, favourites and locate instances on the map.
+- Model, vehicle, character (animal fur included), animation and cutscene viewers; search, favourites and locate instances on the map.
+- The game's grass shown around the camera, with a brush to paint or erase it.
 - RPF archive explorer: search, read and extract files from your own game installation.
 
 </details>
@@ -82,9 +83,12 @@ Create an MLO, duplicate an interior elsewhere on the map, manage rooms, portals
 - YND road editing: nodes, links, lanes, speed and traffic.
 - Create and edit scenario points, schedules, probabilities, chains and clusters.
 - Editable car generators, timecycle zones and LOD lights.
+- Water: editable surfaces, calm and wave areas, add / remove, `water.xml` exported for FiveM.
+- Train and metro tracks: move, add or remove points, FiveM export with a script that runs the trains on them.
 - YNV navmesh editing: polygon options, moving, adding / removing and rebuilding an area from collisions, with links to neighbouring tiles rebuilt.
 - Life simulation at scenario points; playback of YVR vehicle recordings.
-- AWC sound viewer with playback, waveforms and WAV export; audio-zone visualisation.
+- AWC sound viewer with playback, waveforms and WAV export.
+- Audio zones and sound emitters: move, rotate, resize, add / remove, FiveM and single-player pack export.
 
 </details>
 
@@ -106,7 +110,7 @@ Create an MLO, duplicate an interior elsewhere on the map, manage rooms, portals
 <summary><strong>📦 Export, validation and collaboration</strong></summary>
 
 - FiveM resources: generated `fxmanifest.lua`, `stream` folder, recalculated extents and automatic LODs for eligible objects.
-- Pre-export checks for resource conflicts (pick object by object in the 3D view), LOD links, roads, scenarios, navmesh and interiors.
+- Pre-export checks for resource conflicts (pick object by object in the 3D view), LOD links (repairable, pick an object's LOD), roads, scenarios, navmesh, water, audio zones and interiors.
 - Post-export checks for missing files, duplicates, dependencies and oversized assets.
 - Validate an existing FiveM resource independently of the current project.
 - Single-player `dlc.rpf` export, multiple projects, copy positions as Lua/JSON/C#.

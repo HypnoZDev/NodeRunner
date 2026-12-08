@@ -59,7 +59,8 @@ Créez un MLO, dupliquez un intérieur ailleurs sur la carte, gérez ses salles,
 - Placement à la souris sur le sol, un toit, une table ou un mur ; rotation à la molette et alignement sur les collisions.
 - Suppression assistée des objets avec aperçu des LOD, collisions et occlusions concernés.
 - Calques YMAP, collisions, navmesh, routes, scénarios, intérieurs et autres éléments techniques.
-- Visionneuse de modèles, véhicules, personnages, animations et cinématiques ; recherche, favoris et accès aux instances sur la carte.
+- Visionneuse de modèles, véhicules, personnages (fourrure des animaux comprise), animations et cinématiques ; recherche, favoris et accès aux instances sur la carte.
+- Herbe du jeu affichée autour de la caméra, pinceau pour en peindre ou en effacer.
 - Explorateur d'archives RPF : recherche, lecture et extraction des fichiers de votre installation.
 
 </details>
@@ -82,9 +83,12 @@ Créez un MLO, dupliquez un intérieur ailleurs sur la carte, gérez ses salles,
 - Édition des routes YND : nœuds, liens, voies, vitesse et trafic.
 - Création et modification des points de scénario, horaires, probabilités, chaînes et ensembles.
 - Car generators, zones de timecycle et lumières LOD modifiables.
+- Eau : surfaces, zones de calme et de vagues modifiables, ajout / suppression, `water.xml` exporté pour FiveM.
+- Voies ferrées des trains et du métro : points déplacés, ajoutés ou supprimés, export FiveM avec un script qui y fait rouler les trains.
 - Édition du navmesh YNV : options des polygones, déplacement, ajout / suppression et zone refaite d'après les collisions, liens avec les tuiles voisines refaits.
 - Simulation de vie sur les points de scénario ; lecture des enregistrements de véhicules YVR.
-- Visionneuse AWC avec écoute, forme d'onde et export WAV ; visualisation des zones audio.
+- Visionneuse AWC avec écoute, forme d'onde et export WAV.
+- Zones audio et sources sonores : déplacement, rotation, taille, ajout / suppression, export FiveM et pack solo.
 
 </details>
 
@@ -106,7 +110,7 @@ Créez un MLO, dupliquez un intérieur ailleurs sur la carte, gérez ses salles,
 <summary><strong>📦 Export, validation et collaboration</strong></summary>
 
 - Ressource FiveM : génération du `fxmanifest.lua`, dossier `stream`, recalcul des extents et LOD automatiques pour les objets éligibles.
-- Vérifications pré-export : conflits entre ressources (choix objet par objet dans la vue 3D), liens LOD, routes, scénarios, navmesh et intérieurs.
+- Vérifications pré-export : conflits entre ressources (choix objet par objet dans la vue 3D), liens LOD (réparables, LOD d'un objet au choix), routes, scénarios, navmesh, eau, zones audio et intérieurs.
 - Vérifications post-export : fichiers manquants, doublons, dépendances et ressources trop volumineuses.
 - Vérification d'une ressource FiveM existante, indépendamment du projet ouvert.
 - Export solo en `dlc.rpf`, projets multiples, copie des positions en Lua/JSON/C#.
