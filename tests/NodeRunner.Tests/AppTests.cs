@@ -502,3 +502,41 @@ public class FrameTimingsTests
             Assert.Contains(part, summary);
     }
 }
+
+public class ModelMemoryBudgetTests
+{
+    private const long Gb = 1L << 30;
+
+    [Fact]
+    public void APcWithPlentyOfMemoryKeepsSeventyPercentOfTheCard()
+    {
+        var pc = new NodeRunner.App.World.ModelMemoryBudget.PcMemory(CommitLimit: 40 * Gb, CommitFree: 30 * Gb, PhysicalTotal: 32 * Gb, PhysicalFree: 24 * Gb);
+        Assert.Equal(7 * Gb, NodeRunner.App.World.ModelMemoryBudget.Compute(10 * Gb, 0, 2 * Gb, pc, sharedMemory: false));
+    }
+
+    [Fact]
+    public void ASmallPcKeepsRoomForWindowsAndTheOtherPrograms()
+    {
+        // 8 GB of memory and pagefile 4 GB: 12 GB of commit, 5 GB still free while the models take 1 GB.
+        var pc = new NodeRunner.App.World.ModelMemoryBudget.PcMemory(12 * Gb, 5 * Gb, 8 * Gb, 2 * Gb);
+        long budget = NodeRunner.App.World.ModelMemoryBudget.Compute(8 * Gb, 0, 1 * Gb, pc, sharedMemory: false);
+        Assert.Equal(1 * Gb + 5 * Gb - 2 * Gb, budget);
+    }
+
+    [Fact]
+    public void ASharedGraphicsChipFollowsThePhysicalMemoryLeft()
+    {
+        var pc = new NodeRunner.App.World.ModelMemoryBudget.PcMemory(16 * Gb, 8 * Gb, 8 * Gb, 2 * Gb);
+        long budget = NodeRunner.App.World.ModelMemoryBudget.Compute(4 * Gb, 0, 1 * Gb, pc, sharedMemory: true);
+        // Reserve: a fifth of the 8 GB.
+        Assert.Equal(1 * Gb + 2 * Gb - 8 * Gb / 5, budget);
+    }
+
+    [Fact]
+    public void NeverBelowTheMinimumAndTheChosenSizeWins()
+    {
+        var full = new NodeRunner.App.World.ModelMemoryBudget.PcMemory(12 * Gb, 0, 8 * Gb, 0);
+        Assert.Equal(NodeRunner.App.World.ModelMemoryBudget.Minimum, NodeRunner.App.World.ModelMemoryBudget.Compute(8 * Gb, 0, 0, full, true));
+        Assert.Equal(3 * Gb, NodeRunner.App.World.ModelMemoryBudget.Compute(8 * Gb, 3 * Gb, 0, full, true));
+    }
+}

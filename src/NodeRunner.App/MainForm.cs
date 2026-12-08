@@ -202,16 +202,12 @@ internal sealed unsafe partial class MainForm : Form
         _pickBuffer = new PickBuffer(_graphics.Device, _graphics.Context);
         _placeBuffer = new PickBuffer(_graphics.Device, _graphics.Context);
         var graphics = _graphics;
-        // Most of the video memory for the models, the rest for the window, shadows and other layers.
-        // A fixed size chosen in the settings never goes above 90 % of what Windows grants (no crash on a small card).
-        _modelLayer.MemoryBudget = () =>
-        {
-            long budget = graphics.VideoMemoryBudget();
-            long chosen = (long)_state.Settings.ModelMemoryMb << 20;
-            if (chosen > 0)
-                return budget > 0 ? Math.Min(chosen, budget * 9 / 10) : chosen;
-            return budget > 0 ? budget * 7 / 10 : long.MaxValue;
-        };
+        // Most of the video memory for the models, the rest for the window, shadows and other layers, less while the PC's
+        // memory runs short (see ModelMemoryBudget). A fixed size chosen in the settings never goes above 90 % of what
+        // Windows grants (no crash on a small card).
+        bool sharedMemory = graphics.DedicatedVideoMemory() < 512L << 20;
+        _modelLayer.MemoryBudget = () => ModelMemoryBudget.Compute(graphics.VideoMemoryBudget(), (long)_state.Settings.ModelMemoryMb << 20,
+            _modelLayer.GpuBytes, ModelMemoryBudget.Read(), sharedMemory);
         _state.ModelMemoryInfo = () => (_modelLayer.GpuBytes, _modelLayer.MemoryLimit);
         _state.AdapterName = _graphics.IsSoftware ? L($"{_graphics.AdapterName} (rendu logiciel, lent)") : _graphics.AdapterName;
         if (_timings is not null)

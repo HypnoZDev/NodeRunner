@@ -193,8 +193,9 @@ internal sealed class FrameTimings : IDisposable
         if (time >= _nextTimeline)
         {
             _nextTimeline = time + 10;
+            var pc = World.ModelMemoryBudget.Read();
             _memoryTimeline.Add(string.Create(CultureInfo.InvariantCulture,
-                $"{time,7:0} s  managed {_managed,6:0} MB  GC committed {_committed,6:0} MB  private {_private,6:0} MB  video used {_videoUsed,6:0} MB  models on GPU {sample.ModelGpuBytes >> 20,5} MB  models {sample.LoadedModels,6}  pending {sample.PendingModels,4}"));
+                $"{time,7:0} s  managed {_managed,6:0} MB  GC committed {_committed,6:0} MB  private {_private,6:0} MB  working set {Environment.WorkingSet >> 20,5} MB  video used {_videoUsed,6:0} MB  models on GPU {sample.ModelGpuBytes >> 20,5} MB  models {sample.LoadedModels,6}  pending {sample.PendingModels,4}  PC commit free {(pc?.CommitFree ?? 0) >> 20,6} / {(pc?.CommitLimit ?? 0) >> 20} MB  RAM free {(pc?.PhysicalFree ?? 0) >> 20,6} / {(pc?.PhysicalTotal ?? 0) >> 20} MB"));
         }
         _previousStart = _frameStart;
         _frames++;
