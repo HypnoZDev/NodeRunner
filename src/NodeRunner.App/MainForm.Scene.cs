@@ -137,6 +137,7 @@ internal sealed unsafe partial class MainForm
         _modelRenderer.CameraPosition = camera.Position;
         _modelRenderer.Time = (float)(_clock.Elapsed.TotalSeconds % 3600.0);
         _modelRenderer.Anisotropy = settings.Anisotropy;
+        _timings?.MarkPart(Diagnostics.FrameTimings.Part.Setup);
 
         bool modelsEnabled = _state.IsLayerVisible(ModelLayer.LayerName);
         _modelLayer.SurfaceDetail = settings.SurfaceDetail && !_graphics!.IsSoftware;
@@ -169,6 +170,7 @@ internal sealed unsafe partial class MainForm
         }
         else
             _modelLayer.Hidden = _state.IsClassic ? _state.Classic.HiddenRooms(_state.Gta4Selection, camera.Position) : _state.Cutscenes.Hidden;
+        _timings?.MarkPart(Diagnostics.FrameTimings.Part.MapUpdate);
 
         // Sun shadows: the objects seen from the sun first, into their own images.
         bool shadows = modelsEnabled && settings.Shadows;
@@ -188,6 +190,7 @@ internal sealed unsafe partial class MainForm
             _graphics.SetViewport(scene.X, scene.Y, scene.Width, scene.Height);
         }
         _modelRenderer.Shadows = shadows ? _shadowMaps : null;
+        _timings?.MarkPart(Diagnostics.FrameTimings.Part.Shadows);
         if (image is not null)
         {
             _skyRenderer!.Prepare(lighting);
@@ -207,6 +210,7 @@ internal sealed unsafe partial class MainForm
         _occlusionCuller.Update(_state.World, camera.Position, occlusionPreview);
         if (occlusionPreview)
             _occlusionCuller.Prepare(viewProjection, camera.Position, (float)scene.Width / scene.Height);
+        _timings?.MarkPart(Diagnostics.FrameTimings.Part.SkyAndCulling);
         // The character of the play mode before the water: what is under the surface is seen through it.
         // The solid models also give their normals for the ambient occlusion, applied before the water and glass.
         bool occlusion = image is not null && imageOptions.AmbientOcclusion > 0;
@@ -236,15 +240,18 @@ internal sealed unsafe partial class MainForm
                 if (nightLights > 0f)
                     _nightLights!.LightSurfaces(image!, camera, sceneViewProjection, nightLights);
             }
+            _timings?.MarkPart(Diagnostics.FrameTimings.Part.Lighting);
             // One ray tracing for the water and the wet ground.
             bool waterShown = _state.IsLayerVisible(WaterLayer.LayerName);
             var traced = image is not null && _rayTracing is not null && modelsEnabled && (waterShown || wetReflections)
                 ? TraceReflections(sceneViewProjection, lighting, image, waterShown, wetReflections) : null;
+            _timings?.MarkPart(Diagnostics.FrameTimings.Part.RayTracing);
             if (wetReflections)
                 image!.AddWetReflections(camera, (float)scene.Width / scene.Height, traced);
             else if (occlusion || nightLights > 0f)
                 image!.Bind(normals: false);
             DrawWater(sceneViewProjection, lighting, scene, image, traced);
+            _timings?.MarkPart(Diagnostics.FrameTimings.Part.Water);
         }
         // The grass with the solid models (it gives its normals too), before the water.
         bool grass = _state.Other is null && _state.IsLayerVisible(GrassLayer.LayerName);
@@ -252,12 +259,15 @@ internal sealed unsafe partial class MainForm
             _modelLayer.Draw(_modelRenderer, sceneViewProjection, SelectedForDrawing, camera.Position, fogDistance > 0f ? fogDistance : float.PositiveInfinity,
                 () =>
                 {
+                    _timings?.MarkPart(Diagnostics.FrameTimings.Part.Solid);
                     if (grass)
                         _grassLayer.Draw(_modelRenderer, _modelLayer, sceneViewProjection, camera.Position);
+                    _timings?.MarkPart(Diagnostics.FrameTimings.Part.Grass);
                     PlayerAndWater();
                 }, occlusionPreview ? _occlusionCuller : null);
         else
             PlayerAndWater();
+        _timings?.MarkPart(Diagnostics.FrameTimings.Part.Translucent);
 
         // The car of the selected parking spot.
         var previewSpot = _state.IsLayerVisible(CarGeneratorLayer.LayerName) ? _state.SelectedCarGenerator : null;
@@ -294,6 +304,7 @@ internal sealed unsafe partial class MainForm
             DrawPlacementGhost(sceneViewProjection);
             DrawMergeGhosts(sceneViewProjection);
         }
+        _timings?.MarkPart(Diagnostics.FrameTimings.Part.Extras);
 
         if (nightLights > 0f)
         {
@@ -314,6 +325,7 @@ internal sealed unsafe partial class MainForm
             var rays = (lighting.PhysicalSky ? lighting.SunTint : Vector3.One) * lighting.SunColor * (1f - lighting.NightLights);
             image.AddSunRays(camera, sceneViewProjection, Vector3.Normalize(lighting.Sun), rays, Math.Clamp(settings.SunRayStrength, 0f, 1f));
         }
+        _timings?.MarkPart(Diagnostics.FrameTimings.Part.Effects);
 
         // The finished image into the window's 3D view, with its depth: the editor's lines below are hidden behind
         // the models as before.
@@ -324,6 +336,7 @@ internal sealed unsafe partial class MainForm
             _graphics.SetViewport(scene.X, scene.Y, scene.Width, scene.Height);
             image.Show();
         }
+        _timings?.MarkPart(Diagnostics.FrameTimings.Part.Finish);
 
         _state.Recordings.DrawLines(lines, viewProjection, camera.Position);
         _state.PathTest.DrawLines(lines, viewProjection, camera.Position);
@@ -415,6 +428,7 @@ internal sealed unsafe partial class MainForm
             lines.Flush(viewProjection, camera.Position, fadeDistance);
         }
 
+        _timings?.MarkPart(Diagnostics.FrameTimings.Part.Layers);
         // Play mode: the map as in the game, without the editor's marks.
         if (_state.Play.IsActive)
             return;
@@ -440,6 +454,7 @@ internal sealed unsafe partial class MainForm
         DrawDeletionPreview(lines, viewProjection);
         DrawCollisionPreview(lines, viewProjection);
         DrawMarker(lines, viewProjection);
+        _timings?.MarkPart(Diagnostics.FrameTimings.Part.Marks);
     }
 
     // Brightness of the map's lamps (0: not drawn): HDR image only, at night, GTA V's, GTA IV's or Red Dead Redemption's

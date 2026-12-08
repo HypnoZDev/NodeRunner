@@ -482,18 +482,23 @@ public class FrameTimingsTests
         Environment.SetEnvironmentVariable("NODERUNNER_FRAME_STATS", null);
         Assert.Null(NodeRunner.App.Diagnostics.FrameTimings.FromEnvironment());
 
-        for (int i = 0; i < 20; i++)
+        for (int i = 0; i < 40; i++)
         {
-            timings.Begin();
+            timings.Begin(null);
             foreach (var phase in Enum.GetValues<NodeRunner.App.Diagnostics.FrameTimings.Phase>())
+            {
+                if (phase == NodeRunner.App.Diagnostics.FrameTimings.Phase.World)
+                    timings.MarkPart(NodeRunner.App.Diagnostics.FrameTimings.Part.Shadows);
                 timings.Mark(phase);
-            timings.End();
+            }
+            timings.End(new NodeRunner.App.Diagnostics.FrameTimings.Sample(new System.Numerics.Vector3(i, 0, 0), false, 10, 1000, 5, 0, 1 << 20));
         }
 
         string summary = timings.Summary();
-        Assert.Equal(20, timings.Frames);
-        Assert.StartsWith("frames 20", summary);
-        foreach (var part in new[] { "Input", "Interface", "World", "Present", "cpu total", "interval", "alloc Ko", "collections" })
+        Assert.Equal(40, timings.Frames);
+        Assert.Contains("frames 40", summary);
+        foreach (var part in new[] { "Input", "Interface", "World", "Shadows", "(rest)", "Present", "cpu total", "interval", "alloc KB",
+                     "camera moving", "garbage collector", "slowest frames", "memory every 10 s" })
             Assert.Contains(part, summary);
     }
 }

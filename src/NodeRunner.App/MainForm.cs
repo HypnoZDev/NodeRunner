@@ -214,6 +214,8 @@ internal sealed unsafe partial class MainForm : Form
         };
         _state.ModelMemoryInfo = () => (_modelLayer.GpuBytes, _modelLayer.MemoryLimit);
         _state.AdapterName = _graphics.IsSoftware ? L($"{_graphics.AdapterName} (rendu logiciel, lent)") : _graphics.AdapterName;
+        if (_timings is not null)
+            _timings.Context = TimingsContext;
         if (_graphics.IsSoftware)
             Diagnostics.ErrorLog.Add(L("Carte graphique"), L("Aucune carte graphique compatible DirectX 11 : affichage en rendu logiciel (lent). ")
                 + L("Installe ou mets à jour le pilote de ta carte graphique."));
@@ -229,6 +231,7 @@ internal sealed unsafe partial class MainForm : Form
     {
         Application.Idle -= OnApplicationIdle;
         _timings?.Write();
+        _timings?.Dispose();
         PlatformWindows.Shutdown();
         // The free camera is kept, not the one following the character.
         _state.Play.Stop(_state.Camera);
@@ -462,11 +465,27 @@ internal sealed unsafe partial class MainForm : Form
     }
 
     private readonly Diagnostics.FrameTimings? _timings = Diagnostics.FrameTimings.FromEnvironment();
+    private Rectangle _lastScene;
+
+    // What the frame measurements were taken on.
+    private IEnumerable<string> TimingsContext()
+    {
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        var graphics = _graphics;
+        var settings = _state.Settings;
+        yield return string.Create(c, $"graphics card: {graphics?.AdapterName} (software {graphics?.IsSoftware}), own memory {(graphics?.DedicatedVideoMemory() ?? 0) >> 20} MB, budget now {(graphics?.VideoMemoryBudget() ?? 0) >> 20} MB, model limit {_modelLayer.MemoryLimit >> 20} MB");
+        yield return string.Create(c, $"PC: {Environment.ProcessorCount} logical processors, memory {GC.GetGCMemoryInfo().TotalAvailableMemoryBytes >> 20} MB, {Environment.OSVersion}, .NET {Environment.Version}");
+        yield return string.Create(c, $"window {graphics?.Width}x{graphics?.Height}, 3D view {_lastScene.Width}x{_lastScene.Height}, interface scale {UiTheme.Scale:0.00}, map covered by a tab {_state.MapCovered}");
+        yield return string.Create(c, $"game {_state.ActiveGame}, map {settings.MapVersion}, project {_state.Project?.Name ?? "none"} (+{_state.ExtraProjects.Count} more), maps {_state.World.Maps?.Maps.Count}, objects {_state.World.Maps?.EntityCount}, edits {_state.History.Count}, map load {_state.World.LoadDuration.TotalSeconds:0.0} s");
+        yield return string.Create(c, $"models: loaded {_modelLayer.LoadedModelCount}, textures {_modelLayer.LoadedTextureCount}, on GPU {_modelLayer.GpuBytes >> 20} MB");
+        yield return string.Create(c, $"settings: HDR {settings.HdrRendering}, scale {settings.RenderScale}, TAA {settings.Antialiasing}, SSAO {settings.AmbientOcclusion}, bloom {settings.Bloom}, shadows {settings.Shadows} {settings.ShadowResolution} px {settings.ShadowDistance} m, view distance x{settings.ViewDistanceMultiplier}, clouds {settings.CloudQuality}, sun rays {settings.SunRays}, night lights {settings.NightLights}, physical sky {settings.PhysicalSky}, surface detail {settings.SurfaceDetail}, ray tracing {settings.RayTracedReflections}, water waves {settings.WaterWaves}, anisotropy {settings.Anisotropy}");
+        yield return string.Create(c, $"settings: vsync {settings.VSync}, fog {settings.Fog} {settings.FogDistance} m, sky {settings.ShowSky}, frosted glass {settings.FrostedGlass}, transparency {settings.Transparency}, detachable windows {settings.DetachableWindows}, occlusion preview {settings.OcclusionPreview}, scenario life {settings.ScenarioLife}, model memory {settings.ModelMemoryMb} MB, hour {_state.TimeOfDay:0.0}");
+    }
 
     private void DrawFrame()
     {
-        _timings?.Begin();
         var graphics = _graphics!;
+        _timings?.Begin(graphics);
         var imguiRenderer = _imguiRenderer!;
         double now = _clock.Elapsed.TotalSeconds;
         float deltaTime = (float)Math.Max(now - _lastFrameTime, 1e-5);
@@ -507,8 +526,10 @@ internal sealed unsafe partial class MainForm : Form
         DrawCollisionDrawing();
         DrawNavDrawing();
         DrawGrassBrush();
+        _timings?.MarkPart(Diagnostics.FrameTimings.Part.UiBuild);
         ImGui.Render();
         _input.UpdateCursor();
+        _timings?.MarkPart(Diagnostics.FrameTimings.Part.UiRender);
         _timings?.Mark(Diagnostics.FrameTimings.Phase.Interface);
 
         // The viewer's image first (it binds its own target), for the interface drawn below.
@@ -548,22 +569,31 @@ internal sealed unsafe partial class MainForm : Form
             imguiRenderer.SetTexture(OverlayStyle.BackdropTexture, _backdropBlur.View);
             _backdropReady = _backdropBlur.View is not null;
         }
+        _timings?.MarkPart(Diagnostics.FrameTimings.Part.Blur);
         _backdropArea = scene;
         float opacity = 1f - Math.Clamp(_state.Settings.Transparency, 0f, MaxTransparency);
         _windowAlpha?.MakeOpaque(scene.X, scene.Y, scene.Width, scene.Height);
         imguiRenderer.Render(ImGui.GetDrawData());
         if (_windowAlpha is not null && opacity < 1f)
             _windowAlpha.Fade(graphics.Width, graphics.Height, scene.X, scene.Y, scene.Width, scene.Height, opacity);
+        _timings?.MarkPart(Diagnostics.FrameTimings.Part.UiDraw);
         ShowBackdrop(_windowAlpha is not null && opacity < 1f);
         _timings?.Mark(Diagnostics.FrameTimings.Phase.Overlay);
         graphics.Present(_state.Settings.VSync);
+        _timings?.MarkPart(Diagnostics.FrameTimings.Part.Swap);
         PlatformWindows.RenderWindows();
+        _timings?.MarkPart(Diagnostics.FrameTimings.Part.ExtraWindows);
         _timings?.Mark(Diagnostics.FrameTimings.Phase.Present);
 
         HandleUiRequests();
         UpdateTitle();
         _timings?.Mark(Diagnostics.FrameTimings.Phase.Requests);
-        _timings?.End();
+        if (_timings is { } timings)
+        {
+            _lastScene = scene;
+            timings.End(new Diagnostics.FrameTimings.Sample(_state.Camera.Position, _state.World.IsBusy, _modelLayer.DrawnObjectCount,
+                _modelLayer.DrawnTriangleCount, _modelLayer.LoadedModelCount, _modelLayer.PendingModelCount, _modelLayer.GpuBytes));
+        }
     }
 
     private void UpdateTitle()
