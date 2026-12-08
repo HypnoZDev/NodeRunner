@@ -118,8 +118,9 @@ internal sealed class ModelLayer : IDisposable
     private readonly List<DrawnEntity> _drawn = new();
     private readonly HashSet<MapEntity> _fallbacksDrawn = new();
     private readonly HashSet<MapEntity> _rayFallbacks = new();
-    private (RayTracedReflections? Rays, Vector3 Camera, double Time, (int, int, int, int, IReadOnlySet<MapEntity>?, int) Stamp) _rayList =
-        (null, default, double.NegativeInfinity, default);
+    private (RayTracedReflections? Rays, Vector3 Camera, double Time,
+        (int Casters, int Streamed, int Structure, int Doors, IReadOnlySet<MapEntity>? Hidden, int HiddenCount) Stamp, int Ready) _rayList =
+        (null, default, double.NegativeInfinity, default, -1);
     private readonly HashSet<MapEntity> _selectedSet = new();
 
     // A model read and put on the GPU by a background thread (null if the file has none), with the texture of each
@@ -518,10 +519,14 @@ internal sealed class ModelLayer : IDisposable
     {
         double now = _clock.Elapsed.TotalSeconds;
         var stamp = ChangeStamp();
-        if (ReferenceEquals(rays, _rayList.Rays) && stamp == _rayList.Stamp && Vector3.Distance(camera, _rayList.Camera) < 10f
-            && now - _rayList.Time < 0.5)
+        var last = _rayList;
+        bool edited = stamp.Casters != last.Stamp.Casters || stamp.Structure != last.Stamp.Structure || stamp.Doors != last.Stamp.Doors
+            || !ReferenceEquals(stamp.Hidden, last.Stamp.Hidden) || stamp.HiddenCount != last.Stamp.HiddenCount;
+        // Models streamed in or out, or made ready for the ray tracing: listed again at most twice a second.
+        bool streamed = stamp.Streamed != last.Stamp.Streamed || rays.ReadyModelCount != last.Ready;
+        if (ReferenceEquals(rays, last.Rays) && Vector3.Distance(camera, last.Camera) < 10f && !edited && (!streamed || now - last.Time < 0.5))
             return;
-        _rayList = (rays, camera, now, stamp);
+        _rayList = (rays, camera, now, stamp, rays.ReadyModelCount);
         rays.BeginObjects();
         var fallbacksDrawn = _rayFallbacks;
         fallbacksDrawn.Clear();

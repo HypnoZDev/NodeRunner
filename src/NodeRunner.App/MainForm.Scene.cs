@@ -697,11 +697,13 @@ internal sealed unsafe partial class MainForm
         try
         {
             _modelLayer.AddRayInstances(rays, _state.Camera.Position, MirroredRadius);
+            _timings?.MarkPart(Diagnostics.FrameTimings.Part.RayList);
             // One ray for four pixels: the reflection is softened by the waves and the rain anyway.
             int width = (image.Width + 1) / 2, height = (image.Height + 1) / 2;
             var (starts, directions) = rays.Targets(width, height);
             if (wetGround)
                 image.WriteWetRayStarts(_state.Camera, (float)image.Width / image.Height, starts, directions, width, height);
+            _timings?.MarkPart(Diagnostics.FrameTimings.Part.RayStarts);
             if (water)
             {
                 UpdateWaterSurfaces();
@@ -712,7 +714,10 @@ internal sealed unsafe partial class MainForm
                 _modelLayer.DrawWater(_waterRenderer);
                 _waterRenderer.End();
             }
-            return rays.Trace(lighting, _state.Camera.Position, LongestReflectedRay, _state.Settings.Shadows);
+            _timings?.MarkPart(Diagnostics.FrameTimings.Part.RayWater);
+            var traced = rays.Trace(lighting, _state.Camera.Position, LongestReflectedRay, _state.Settings.Shadows);
+            _timings?.MarkPart(Diagnostics.FrameTimings.Part.RayTrace);
+            return traced;
         }
         catch (Exception e)
         {

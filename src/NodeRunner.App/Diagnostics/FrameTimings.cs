@@ -19,7 +19,7 @@ internal sealed class FrameTimings : IDisposable
     public enum Part
     {
         UiBuild, UiRender,
-        Setup, MapUpdate, Shadows, SkyAndCulling, Solid, Grass, Lighting, RayTracing, Water, Translucent, Extras, Effects,
+        Setup, MapUpdate, Shadows, SkyAndCulling, Solid, Grass, Lighting, RayList, RayStarts, RayWater, RayTrace, RayTracing, Water, Translucent, Extras, Effects,
         Finish, Layers, Marks,
         Blur, UiDraw,
         Swap, ExtraWindows,

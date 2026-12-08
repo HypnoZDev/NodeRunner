@@ -31,8 +31,8 @@ public sealed unsafe class RayTracedReflections : IDisposable
     private const long StructureArenaSize = 64L << 20;
     private const int TableSlots = 1 << 18;
     private const int GeometryEntrySize = 32;
-    private const int MaxModelsPerFrame = 64;
-    private const long MaxTrianglesPerFrame = 200_000;
+    private const int MaxModelsPerFrame = 32;
+    private const long MaxTrianglesPerFrame = 100_000;
 
     private const string ShaderSource = @"
 #define RS ""RootConstants(num32BitConstants=32, b0), SRV(t0), SRV(t1), DescriptorTable(SRV(t2, numDescriptors=2), UAV(u0)), DescriptorTable(SRV(t0, space=1, numDescriptors=64, flags=DESCRIPTORS_VOLATILE))""
