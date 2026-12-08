@@ -26,12 +26,12 @@ internal sealed class FrameTimings : IDisposable
     }
 
     public readonly record struct Sample(Vector3 Camera, bool Loading, int DrawnObjects, long DrawnTriangles, int LoadedModels,
-        int PendingModels, long ModelGpuBytes);
+        int PendingModels, long ModelGpuBytes, int Holes = 0, float HoleSize = 0f);
 
     private enum Value
     {
         Time, Interval, CpuTotal, GpuTotal, AllocKb, GcPauseMs, Gen0, Gen1, Gen2, MovedM, Loading, Drawn, TrianglesK, Models,
-        Pending, ModelGpuMb, ManagedMb, CommittedMb, PrivateMb, VideoUsedMb,
+        Pending, ModelGpuMb, ManagedMb, CommittedMb, PrivateMb, VideoUsedMb, Holes, HoleSize,
     }
 
     private static readonly int PhaseCount = Enum.GetValues<Phase>().Length;
@@ -184,6 +184,8 @@ internal sealed class FrameTimings : IDisposable
         Set(Value.Models, sample.LoadedModels);
         Set(Value.Pending, sample.PendingModels);
         Set(Value.ModelGpuMb, sample.ModelGpuBytes / 1048576f);
+        Set(Value.Holes, sample.Holes);
+        Set(Value.HoleSize, sample.HoleSize);
         if (_frames % 30 == 0)
             SampleMemory(_frames % 120 == 0);
         Set(Value.ManagedMb, _managed);
@@ -359,6 +361,8 @@ internal sealed class FrameTimings : IDisposable
             text.AppendLine($"{"drawn objects",-18} {Stats(set.Select(r => V(r, Value.Drawn)))}");
             text.AppendLine($"{"triangles (k)",-18} {Stats(set.Select(r => V(r, Value.TrianglesK)))}");
             text.AppendLine($"{"pending models",-18} {Stats(set.Select(r => V(r, Value.Pending)))}");
+            text.AppendLine($"{"holes (objects)",-18} {Stats(set.Select(r => V(r, Value.Holes)))}");
+            text.AppendLine($"{"hole size",-18} {Stats(set.Select(r => V(r, Value.HoleSize)))}; frames with holes {(set.Length > 0 ? set.Count(r => V(r, Value.Holes) > 0) * 100.0 / set.Length : 0):0.0} %");
             int Over(float ms) => set.Count(r => V(r, Value.Interval) > ms);
             Add($"frames over 16.7 ms: {Over(16.7f)}, over 33 ms: {Over(33.3f)}, over 50 ms: {Over(50f)}, over 100 ms: {Over(100f)}, over 500 ms: {Over(500f)}");
             text.AppendLine();

@@ -51,7 +51,9 @@ internal sealed class ModelLayer : IDisposable
     private MapLibrary? _library;
     private ModelCatalog? _catalog;
     private List<VisibleEntity> _visible = new();
-    private Task<List<VisibleEntity>>? _building;
+    // Positions in _visible, biggest on screen first: the order models are asked for.
+    private int[] _requestOrder = [];
+    private Task<(List<VisibleEntity> Visible, int[] RequestOrder)>? _building;
     private Vector2 _builtCenter = new(float.NaN);
     private float _builtMultiplier;
     private int _builtStructure = -1; // MapLibrary.StructureVersion: objects deleted or brought back since.
@@ -63,8 +65,8 @@ internal sealed class ModelLayer : IDisposable
 
     public ModelLayer()
     {
-        // A few reading threads, leaving cores for drawing and the other layers.
-        int threads = Math.Clamp(Environment.ProcessorCount / 3, 2, 4);
+        // A few reading threads, leaving cores for drawing and the other layers; half of them on a big processor.
+        int threads = Environment.ProcessorCount >= 12 ? Math.Min(Environment.ProcessorCount / 2, 8) : Math.Clamp(Environment.ProcessorCount / 3, 2, 4);
         _readers = new Task[threads];
         for (int i = 0; i < threads; i++)
             _readers[i] = Task.Run(ReadModelsInBackground);
@@ -146,6 +148,10 @@ internal sealed class ModelLayer : IDisposable
     public int NearbyObjectCount => _visible.Count;
     public int DrawnObjectCount { get; private set; }
     public long DrawnTriangleCount { get; private set; }
+    // Objects in view drawn with nothing at all at the last frame (neither their model nor their parent's yet), and
+    // the sum of their apparent size (radius / distance): the holes seen while models load.
+    public int HoleCount { get; private set; }
+    public float HoleSize { get; private set; }
     public int LoadedModelCount => _loadedCount;
     public int LoadedTextureCount => _textures.Count;
     public int PendingModelCount => _pendingCount;
@@ -272,7 +278,7 @@ internal sealed class ModelLayer : IDisposable
             _building = null;
             if (finished.IsCompletedSuccessfully)
             {
-                _visible = finished.Result;
+                (_visible, _requestOrder) = finished.Result;
                 _streamedVersion++;
                 DropUnwantedRequests();
             }
@@ -385,6 +391,8 @@ internal sealed class ModelLayer : IDisposable
         _lastFrustum = frustum;
         double now = _clock.Elapsed.TotalSeconds;
         long triangles = 0;
+        int holes = 0;
+        float holeSize = 0f;
         var fallbacksDrawn = _fallbacksDrawn;
         fallbacksDrawn.Clear();
         _drawn.Clear();
@@ -406,13 +414,26 @@ internal sealed class ModelLayer : IDisposable
             if (!slot.Loaded)
             {
                 // Not loaded yet: show the lower-detail parent instead (once), to avoid holes.
-                if (entity.Fallback is not { } fallback || fallback.Entity.IsDeleted || !fallbacksDrawn.Add(fallback.Entity))
+                ModelSlot? fallbackSlot = null;
+                if (entity.Fallback is { } fallback && !fallback.Entity.IsDeleted)
+                {
+                    fallbackSlot = SlotOf(fallback, now);
+                    fallbackSlot.LastUsed = now;
+                }
+                if (fallbackSlot is not { Loaded: true })
+                {
+                    if (frustum.Intersects(entity.SphereCenter, entity.SphereRadius)
+                        && Vector3.Distance(camera, entity.SphereCenter) - entity.SphereRadius <= maxDistance)
+                    {
+                        holes++;
+                        holeSize += entity.SphereRadius / MathF.Max(1f, Vector3.Distance(camera, entity.SphereCenter));
+                    }
                     continue;
-                slot = SlotOf(fallback, now);
-                slot.LastUsed = now;
-                if (!slot.Loaded)
+                }
+                if (!fallbacksDrawn.Add(entity.Fallback!.Entity))
                     continue;
-                entity = fallback;
+                slot = fallbackSlot;
+                entity = entity.Fallback;
             }
 
             var model = slot.Model;
@@ -449,6 +470,8 @@ internal sealed class ModelLayer : IDisposable
 
         DrawnObjectCount = _drawn.Count;
         DrawnTriangleCount = triangles;
+        HoleCount = holes;
+        HoleSize = holeSize;
     }
 
     // The objects already loaded within radius of center, but except (the model workshop draws them around its model).
@@ -703,7 +726,9 @@ internal sealed class ModelLayer : IDisposable
         return Math.Abs(world.W) < 1e-12f ? null : new Vector3(world.X, world.Y, world.Z) / world.W;
     }
 
-    private static List<VisibleEntity> FindVisible(MapLibrary library, ModelCatalog catalog, Vector3 camera, float multiplier, int hour)
+    // Nearest first (drawn in this order, the GPU skips what is hidden), with the order to ask for their models.
+    private static (List<VisibleEntity> Visible, int[] RequestOrder) FindVisible(MapLibrary library, ModelCatalog catalog, Vector3 camera,
+        float multiplier, int hour)
     {
         var parents = new Dictionary<MapEntity, VisibleEntity?>();
         var result = new List<(VisibleEntity Entity, float Distance)>();
@@ -719,7 +744,12 @@ internal sealed class ModelLayer : IDisposable
             }
             result.Add((visible, Vector3.Distance(camera, visible.SphereCenter)));
         }
-        return result.OrderBy(r => r.Distance).Select(r => r.Entity).ToList();
+        var sorted = result.OrderBy(r => r.Distance).ToList();
+        // Biggest on screen first: a district model far away fills more of the view than a small prop near by, and
+        // a fast flight then leaves far fewer holes.
+        var order = Enumerable.Range(0, sorted.Count)
+            .OrderBy(i => sorted[i].Distance / MathF.Max(sorted[i].Entity.SphereRadius, 0.5f)).ToArray();
+        return (sorted.Select(r => r.Entity).ToList(), order);
     }
 
     private static VisibleEntity? Describe(MapLibrary library, ModelCatalog catalog, MapEntity entity)
@@ -737,13 +767,14 @@ internal sealed class ModelLayer : IDisposable
         return new VisibleEntity(entity, revision, transform, location, sphereCenter, sphereRadius);
     }
 
-    // Nearest first, those in view before those behind the camera.
+    // Biggest on screen first, those in view before those behind the camera.
     private void RequestModels()
     {
         if (_lastFrustum is { } frustum)
         {
-            foreach (var entity in _visible)
+            foreach (int i in _requestOrder)
             {
+                var entity = _visible[i];
                 if (_pendingCount >= MaxPendingReads)
                     return;
                 if (entity.Slot is { Released: false, Loaded: true })
@@ -752,11 +783,11 @@ internal sealed class ModelLayer : IDisposable
                     Request(entity);
             }
         }
-        foreach (var entity in _visible)
+        foreach (int i in _requestOrder)
         {
             if (_pendingCount >= MaxPendingReads)
                 return;
-            Request(entity);
+            Request(_visible[i]);
         }
     }
 
@@ -1065,6 +1096,7 @@ internal sealed class ModelLayer : IDisposable
         while (_results.TryDequeue(out var result))
             result.Dispose();
         _visible = new List<VisibleEntity>();
+        _requestOrder = [];
         _building = null; // Still running on the previous map: its result is dropped.
         _builtCenter = new Vector2(float.NaN);
         Errors.Clear();

@@ -588,7 +588,8 @@ internal sealed unsafe partial class MainForm : Form
         {
             _lastScene = scene;
             timings.End(new Diagnostics.FrameTimings.Sample(_state.Camera.Position, _state.World.IsBusy, _modelLayer.DrawnObjectCount,
-                _modelLayer.DrawnTriangleCount, _modelLayer.LoadedModelCount, _modelLayer.PendingModelCount, _modelLayer.GpuBytes));
+                _modelLayer.DrawnTriangleCount, _modelLayer.LoadedModelCount, _modelLayer.PendingModelCount, _modelLayer.GpuBytes,
+                _modelLayer.HoleCount, _modelLayer.HoleSize));
         }
     }
 
