@@ -133,17 +133,55 @@ public class ImagePropTests
 
         var mesh = ImageProp.Build(Raised, height);
         float t = Raised.Thickness;
-        Assert.Equal(-t - Raised.Relief, mesh.Vertices[0].Position.Y, 0.001f);
-        Assert.Equal(-t, mesh.Vertices.Where(v => v.Position.Y < -t / 2).MaxBy(v => v.Position.Z).Position.Y, 0.001f);
+        var front = mesh.Vertices.Where(v => v.Position.Y < -t / 2).ToList();
+        // The gold disc (a quarter of the plaque across) raised, the navy around it not.
+        Assert.All(front.Where(v => new Vector2(v.Position.X, v.Position.Z).Length() < 0.1f * Raised.Width),
+            v => Assert.Equal(-t - Raised.Relief, v.Position.Y, 0.001f));
+        Assert.Equal(-t, front.MaxBy(v => v.Position.Z).Position.Y, 0.001f);
         var (min, max) = ImageProp.Box(Raised);
         Assert.All(mesh.Vertices, v => Assert.Equal(v.Position, Vector3.Clamp(v.Position, min, max)));
+    }
+
+    [Fact]
+    public void Relief_has_few_triangles_where_it_is_flat()
+    {
+        // A straight step: the flat halves are a few big triangles, the step a thin band.
+        var mesh = ImageProp.Build(Raised, uv => uv.X > 0.5f ? 1 : 0);
+        Assert.InRange(mesh.Indices.Count / 3, 100, 2_000);
+        AssertClosed(mesh);
+    }
+
+    [Fact]
+    public void Busy_relief_stays_one_closed_model()
+    {
+        // Stripes and rings all over the face: as detailed as an image gets.
+        var mesh = ImageProp.Build(Raised, uv => MathF.Sin(uv.X * 90f) * MathF.Sin(uv.Y * 70f) > 0.2f ? 1 : 0);
+        Assert.InRange(mesh.Vertices.Count, 1_000, ushort.MaxValue);
+        AssertClosed(mesh);
+    }
+
+    // Every edge is shared by two triangles going opposite ways (by position): no hole, no crack between the front, its
+    // edge and the back.
+    private static void AssertClosed(ImageProp.Mesh mesh)
+    {
+        static Vector3 Rounded(Vector3 v) => new(MathF.Round(v.X * 1e5f), MathF.Round(v.Y * 1e5f), MathF.Round(v.Z * 1e5f));
+        var edges = new Dictionary<(Vector3, Vector3), int>();
+        for (int i = 0; i < mesh.Indices.Count; i += 3)
+        {
+            for (int k = 0; k < 3; k++)
+            {
+                var edge = (Rounded(mesh.Vertices[mesh.Indices[i + k]].Position), Rounded(mesh.Vertices[mesh.Indices[i + (k + 1) % 3]].Position));
+                edges[edge] = edges.GetValueOrDefault(edge) + 1;
+            }
+        }
+        Assert.All(edges, e => Assert.True(e.Value == 1 && edges.GetValueOrDefault((e.Key.Item2, e.Key.Item1)) == 1, $"open edge {e.Key}"));
     }
 
     [Fact]
     public void Relief_faces_outwards_and_fits_one_model()
     {
         var mesh = ImageProp.Build(Raised, uv => uv.X > 0.5f ? 1 : 0);
-        Assert.InRange(mesh.Vertices.Count, 10_000, ushort.MaxValue);
+        Assert.InRange(mesh.Vertices.Count, 4, ushort.MaxValue);
         float t = Raised.Thickness;
         for (int i = 0; i < mesh.Indices.Count; i += 3)
         {
@@ -156,7 +194,7 @@ public class ImagePropTests
             else
                 Assert.True(Vector3.Dot(normal, (a + b + c) with { Y = 0 }) > 0, $"edge triangle {i / 3} turned inwards");
         }
-        // Every point of the front is used: no hole between the rings.
+        // Every point of the front is used.
         var used = mesh.Indices.ToHashSet();
         Assert.Equal(mesh.Vertices.Count, used.Count);
     }

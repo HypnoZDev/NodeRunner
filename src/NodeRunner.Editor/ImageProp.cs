@@ -8,7 +8,7 @@ namespace NodeRunner.Editor;
 // image on its front (and back), its edge coloured by the image's rim. In the prop's space: the back face on y = 0 (the
 // pivot at its centre, to hang it on a wall), the front towards -y, z up. Written in the XML forms of Sollumz (YdrXml,
 // YtypXml), the texture embedded in the model.
-public static class ImageProp
+public static partial class ImageProp
 {
     // Width: the diameter of a round plaque. Aspect: height / width of a rectangle. Relief: how far the raised parts
     // stand out of the face (m), 0 for a flat face; RaiseDark: the image's darker parts raised instead of its brighter
@@ -28,11 +28,6 @@ public static class ImageProp
 
     private const int Sides = 64;
     private const int CollisionSides = 16;
-
-    // A face in relief is a grid of points about as far apart each way, some 20 000 of them (one model with 16-bit
-    // indices): 80 rings on a disc, or a grid of up to ReliefPoints on a rectangle.
-    private const int ReliefRings = 80;
-    private const int ReliefPoints = 24_000;
 
     public readonly record struct Vertex(Vector3 Position, Vector3 Normal, Vector2 TexCoord);
 
@@ -80,13 +75,15 @@ public static class ImageProp
 
         // Front, seen from -y: x to the right, z up, as the image.
         var front = new Vector3(0, -1, 0);
-        int Front(Vector2 p)
+        Vertex FrontVertex(Vector2 p)
         {
             var uv = Uv(p, FaceRadius, false);
             float y = -t - (relief ? o.Relief * Math.Clamp(height!(uv), 0f, 1f) : 0f);
-            return mesh.Add(new(new(p.X * halfWidth, y, p.Y * halfHeight), front, uv));
+            return new(new(p.X * halfWidth, y, p.Y * halfHeight), front, uv);
         }
-        var outline = o.Round ? RoundFace(mesh, Front, relief) : RectangleFace(mesh, Front, relief, Height(o) / o.Width);
+        int Front(Vector2 p) => mesh.Add(FrontVertex(p));
+        var outline = relief ? ReliefFace(mesh, FrontVertex, p => height!(Uv(p, FaceRadius, false)), o.Round, Height(o) / o.Width, o.Relief)
+            : o.Round ? RoundFace(mesh, Front) : RectangleFace(mesh, Front);
         if (relief)
             SmoothNormals(mesh, mesh.Vertices.Count, front);
         Vector2 Point(int i) => new(mesh.Vertices[i].Position.X / halfWidth, mesh.Vertices[i].Position.Z / halfHeight);
@@ -122,60 +119,25 @@ public static class ImageProp
         return mesh;
     }
 
-    // A disc of rings from the centre out; returns its outer ring.
-    private static List<int> RoundFace(Mesh mesh, Func<Vector2, int> point, bool relief)
+    // A flat disc: its centre and its rim; returns the rim.
+    private static List<int> RoundFace(Mesh mesh, Func<Vector2, int> point)
     {
-        int rings = relief ? ReliefRings : 1;
-        int Count(int k) => k == 0 ? 1 : rings == 1 ? Sides : Math.Max(8, (int)MathF.Round(MathF.Tau * k));
-        var starts = new int[rings + 1];
-        for (int k = 0; k <= rings; k++)
-        {
-            starts[k] = mesh.Vertices.Count;
-            float part = (float)k / rings;
-            for (int i = 0, n = Count(k); i < n; i++)
-                point(part * new Vector2(MathF.Cos(MathF.Tau * i / n), MathF.Sin(MathF.Tau * i / n)));
-        }
+        int centre = point(Vector2.Zero);
+        var rim = Enumerable.Range(0, Sides).Select(i => point(new(MathF.Cos(MathF.Tau * i / Sides), MathF.Sin(MathF.Tau * i / Sides)))).ToList();
         var front = new Vector3(0, -1, 0);
-        for (int k = 0; k < rings; k++)
-            Stitch(mesh, starts[k], Count(k), starts[k + 1], Count(k + 1), front);
-        return [.. Enumerable.Range(starts[rings], Count(rings))];
+        for (int i = 0; i < Sides; i++)
+            mesh.Triangle(centre, rim[i], rim[(i + 1) % Sides], front);
+        return rim;
     }
 
-    // A grid of nearly square cells (aspect: height / width); returns its border, going round.
-    private static List<int> RectangleFace(Mesh mesh, Func<Vector2, int> point, bool relief, float aspect)
+    // A flat rectangle; returns its corners, going round.
+    private static List<int> RectangleFace(Mesh mesh, Func<Vector2, int> point)
     {
-        int across = 1, up = 1;
-        if (relief)
-        {
-            across = Math.Max(1, (int)MathF.Round(MathF.Sqrt(ReliefPoints / aspect)));
-            up = Math.Max(1, (int)MathF.Round(across * aspect));
-        }
-        int start = mesh.Vertices.Count;
-        for (int j = 0; j <= up; j++)
-        {
-            for (int i = 0; i <= across; i++)
-                point(new(-1 + 2f * i / across, -1 + 2f * j / up));
-        }
-        int At(int i, int j) => start + j * (across + 1) + i;
+        List<int> corners = [point(new(-1, -1)), point(new(1, -1)), point(new(1, 1)), point(new(-1, 1))];
         var front = new Vector3(0, -1, 0);
-        for (int j = 0; j < up; j++)
-        {
-            for (int i = 0; i < across; i++)
-            {
-                mesh.Triangle(At(i, j), At(i + 1, j), At(i + 1, j + 1), front);
-                mesh.Triangle(At(i, j), At(i + 1, j + 1), At(i, j + 1), front);
-            }
-        }
-        var border = new List<int>();
-        for (int i = 0; i < across; i++)
-            border.Add(At(i, 0));
-        for (int j = 0; j < up; j++)
-            border.Add(At(across, j));
-        for (int i = across; i > 0; i--)
-            border.Add(At(i, up));
-        for (int j = up; j > 0; j--)
-            border.Add(At(0, j));
-        return border;
+        mesh.Triangle(corners[0], corners[1], corners[2], front);
+        mesh.Triangle(corners[0], corners[2], corners[3], front);
+        return corners;
     }
 
     // The model as a list of triangles (three vertices each).
@@ -183,27 +145,6 @@ public static class ImageProp
     {
         var mesh = Build(o, height);
         return [.. mesh.Indices.Select(i => mesh.Vertices[i])];
-    }
-
-    // Joins two rings of points (count a and b, evenly spaced from angle 0) with triangles, walking round both at once.
-    private static void Stitch(Mesh mesh, int a, int countA, int b, int countB, Vector3 facing)
-    {
-        int A(int i) => a + i % countA;
-        int B(int j) => b + j % countB;
-        for (int i = 0, j = 0; i < countA || j < countB;)
-        {
-            float nextA = (float)(i + 1) / countA, nextB = (float)(j + 1) / countB;
-            if (j >= countB || (i < countA && nextA < nextB))
-            {
-                mesh.Triangle(A(i), A(i + 1), B(j), facing);
-                i++;
-            }
-            else
-            {
-                mesh.Triangle(A(i), B(j + 1), B(j), facing);
-                j++;
-            }
-        }
     }
 
     // Normals of the front's points (the first count of the mesh) from the triangles around them.

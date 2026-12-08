@@ -122,7 +122,7 @@ internal sealed class ImagePropWindow(AppState state)
         }
         if (_job is { } job)
         {
-            _shown += (job.Done - _shown) * Math.Min(1f, ImGui.GetIO().DeltaTime * 10f);
+            _shown += (job.Shown(now) - _shown) * Math.Min(1f, ImGui.GetIO().DeltaTime * 10f);
             if (job.IsFinished)
             {
                 _job = null;
@@ -181,11 +181,6 @@ internal sealed class ImagePropWindow(AppState state)
         _open = false;
         Close();
     }
-
-    private static string StepText(float done) => done < 0.12f ? L("Lecture de l'image...")
-        : done < 0.4f ? L("Texture...")
-        : done < 0.6f ? L("Relief et forme...")
-        : L("Assemblage du modèle...");
 
     private void DrawContent()
     {
@@ -313,7 +308,7 @@ internal sealed class ImagePropWindow(AppState state)
         {
             var cursor = ImGui.GetCursorScreenPos();
             ImGui.SetCursorScreenPos(new Vector2(min.X + 16, max.Y - 28 - 16));
-            OverlayStyle.ProgressBar(_shown, L($"{StepText(_shown)}  {_shown * 100f:0} %"), size.X - 32);
+            OverlayStyle.ProgressBar(_shown, L($"{_job.StepText}  {_shown * 100f:0} %"), size.X - 32);
             ImGui.SetCursorScreenPos(cursor);
         }
     }

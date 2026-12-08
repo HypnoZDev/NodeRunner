@@ -51,7 +51,7 @@ internal static class ImagePropMaker
         }
         Step(0f);
         var (rgba, width, height) = TextureImport.Load(image);
-        Step(0.12f);
+        Step(0.08f);
         // A disc shows a square image: a longer image keeps its middle.
         if (options.Round && width != height)
         {
@@ -64,7 +64,7 @@ internal static class ImagePropMaker
         if (w != width || h != height)
             rgba = TextureImport.Resize(rgba, width, height, w, h);
         Flatten(rgba, w, h, options.Round);
-        Step(0.2f);
+        Step(0.12f);
 
         // Compressed levels stop at 4 pixels (one block), as in the game's files.
         int levels = 1;
@@ -82,12 +82,12 @@ internal static class ImagePropMaker
             Data = TextureCodec.Encode(rgba, w, h, TextureFormat.Bc1, levels),
         };
         byte[] dds = DdsFile.Write(texture);
-        Step(0.4f);
+        Step(0.22f);
 
         var relief = options.Relief > 0 ? Relief(rgba, w, h, options.RaiseDark, options.Round) : null;
-        Step(0.45f);
+        Step(0.25f);
         string xml = ImageProp.DrawableXml(options, name, material, relief);
-        Step(0.6f);
+        Step(0.85f);
         var model = YdrXml.Convert(new XmlExport(name + ".ydr.xml", xml,
             file => file.EndsWith(".dds", StringComparison.OrdinalIgnoreCase) ? dds : null));
         Step(1f);
@@ -127,11 +127,11 @@ internal static class ImagePropMaker
     }
 
     // How raised each point of the image is (0 to 1): its brightness split into its two main tones on the face
-    // (Otsu's threshold), the brighter one raised (or the darker) with a short slope between them, then softened over a
-    // point. Read on at most 256 x 256 points.
+    // (Otsu's threshold), the brighter one raised (or the darker) with a short slope between them, then softened over
+    // two points. Read on at most 512 x 512 points, the finest detail of the face (ImageProp.ReliefFace).
     internal static Func<Vector2, float> Relief(byte[] rgba, int width, int height, bool raiseDark, bool round)
     {
-        int nx = Math.Min(width, 256), ny = Math.Min(height, 256);
+        int nx = Math.Min(width, 512), ny = Math.Min(height, 512);
         int sx = width / nx, sy = height / ny;
         var light = new float[nx * ny];
         for (int y = 0; y < ny; y++)
@@ -170,7 +170,7 @@ internal static class ImagePropMaker
             s = s * s * (3 - 2 * s);
             map[i] = raiseDark ? 1 - s : s;
         }
-        map = Soften(map, nx, ny);
+        map = Soften(Soften(map, nx, ny), nx, ny);
 
         return uv =>
         {
