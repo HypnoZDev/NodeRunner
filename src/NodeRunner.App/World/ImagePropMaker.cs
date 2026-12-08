@@ -1,4 +1,5 @@
 using System.Numerics;
+using NodeRunner.Data.Collisions;
 using NodeRunner.Data.FileSystem;
 using NodeRunner.Data.Hashing;
 using NodeRunner.Data.Native.Maps;
@@ -38,10 +39,19 @@ internal static class ImagePropMaker
         return cornersClear && rim / 64 > 180 ? (true, 1) : (false, aspect);
     }
 
-    // Writes the files into folder (created).
-    public static void Write(string image, ImageProp.Options options, string folder, int material, MetaSchema schema)
+    // The model's file (.ydr), made in memory. progress: from 0 to 1 as the work goes on; cancel stops it between
+    // steps.
+    public static byte[] Model(string image, ImageProp.Options options, int material, Action<float>? progress = null,
+        CancellationToken cancel = default)
     {
+        void Step(float done)
+        {
+            cancel.ThrowIfCancellationRequested();
+            progress?.Invoke(done);
+        }
+        Step(0f);
         var (rgba, width, height) = TextureImport.Load(image);
+        Step(0.12f);
         // A disc shows a square image: a longer image keeps its middle.
         if (options.Round && width != height)
         {
@@ -54,6 +64,7 @@ internal static class ImagePropMaker
         if (w != width || h != height)
             rgba = TextureImport.Resize(rgba, width, height, w, h);
         Flatten(rgba, w, h, options.Round);
+        Step(0.2f);
 
         // Compressed levels stop at 4 pixels (one block), as in the game's files.
         int levels = 1;
@@ -71,14 +82,32 @@ internal static class ImagePropMaker
             Data = TextureCodec.Encode(rgba, w, h, TextureFormat.Bc1, levels),
         };
         byte[] dds = DdsFile.Write(texture);
+        Step(0.4f);
 
         var relief = options.Relief > 0 ? Relief(rgba, w, h, options.RaiseDark, options.Round) : null;
-        byte[] model = YdrXml.Convert(new XmlExport(name + ".ydr.xml", ImageProp.DrawableXml(options, name, material, relief),
+        Step(0.45f);
+        string xml = ImageProp.DrawableXml(options, name, material, relief);
+        Step(0.6f);
+        var model = YdrXml.Convert(new XmlExport(name + ".ydr.xml", xml,
             file => file.EndsWith(".dds", StringComparison.OrdinalIgnoreCase) ? dds : null));
-        byte[] types = YtypXml.Convert(new XmlExport(name + ".ytyp.xml", ImageProp.TypesXml(options), _ => null), schema);
+        Step(1f);
+        return model;
+    }
+
+    // Writes the model made by Model and its object type into folder (created).
+    public static void Write(byte[] model, ImageProp.Options options, string folder, MetaSchema schema)
+    {
+        byte[] types = YtypXml.Convert(new XmlExport(options.Name + ".ytyp.xml", ImageProp.TypesXml(options), _ => null), schema);
         Directory.CreateDirectory(folder);
-        SafeFile.WriteAllBytes(Path.Combine(folder, name + ".ydr"), model);
-        SafeFile.WriteAllBytes(Path.Combine(folder, name + ".ytyp"), types);
+        SafeFile.WriteAllBytes(Path.Combine(folder, options.Name + ".ydr"), model);
+        SafeFile.WriteAllBytes(Path.Combine(folder, options.Name + ".ytyp"), types);
+    }
+
+    // Index of a collision material in materials.dat, concrete when it is missing.
+    public static int Material(CollisionMaterials? materials, string name)
+    {
+        int found = Enumerable.Range(0, 256).FirstOrDefault(i => materials?.Name((byte)i) == name, -1);
+        return found >= 0 ? found : Enumerable.Range(0, 256).FirstOrDefault(i => materials?.Name((byte)i) == "CONCRETE", 1);
     }
 
     private static byte[] Crop(byte[] rgba, int width, int left, int top, int side)

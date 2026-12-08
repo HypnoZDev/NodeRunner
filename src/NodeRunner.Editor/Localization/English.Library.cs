@@ -145,6 +145,12 @@ public static partial class English
         // Prop from an image.
         ("{0}  Prop depuis une image...", "{0}  Prop from an image..."),
         ("Prop depuis une image", "Prop from an image"),
+        ("Lecture de l'image...", "Reading the image..."),
+        ("Texture...", "Texture..."),
+        ("Relief et forme...", "Relief and shape..."),
+        ("Assemblage du modèle...", "Building the model..."),
+        ("Création impossible.", "Could not be made."),
+        ("{0}  Le prop n'a pas pu être créé : {1}", "{0}  The prop could not be made: {1}"),
         ("Fait un médaillon en 3D à partir d'une image (insigne, logo), avec sa collision, et l'ajoute à la bibliothèque de props.",
             "Makes a 3D medallion from an image (badge, logo), with its collision, and adds it to the prop library."),
         ("et sa collision. Il est ajouté à la bibliothèque de props : à placer ensuite comme les autres, puis à exporter pour FiveM. ",

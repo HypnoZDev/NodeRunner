@@ -89,6 +89,46 @@ internal static class OverlayStyle
             ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.16f)), 1f);
     }
 
+    // Progress bar in glass, as wide as width: a see-through track, the part done in the accent colour with a light
+    // sweeping over it, the label on top.
+    public static void ProgressBar(float done, string label, float width, float height = 28f)
+    {
+        var min = Widgets.Snap(ImGui.GetCursorScreenPos());
+        var max = min + new Vector2(MathF.Floor(width), height);
+        ImGui.Dummy(max - min);
+        var drawList = ImGui.GetWindowDrawList();
+        float rounding = height * 0.5f;
+        GlassFill(drawList, min, max, rounding, strong: true);
+
+        float fill = min.X + (max.X - min.X) * Math.Clamp(done, 0f, 1f);
+        if (fill - min.X >= 2f)
+        {
+            var accent = UiTheme.Accent;
+            drawList.PushClipRect(min, new Vector2(fill, max.Y), true);
+            drawList.AddRectFilled(min, max, ImGui.GetColorU32(accent with { W = 0.55f }), rounding);
+            // Lighter at the top, like the rest of the glass.
+            drawList.AddRectFilledMultiColor(new Vector2(min.X + rounding * 0.5f, min.Y + 2f), new Vector2(max.X - rounding * 0.5f, min.Y + height * 0.5f),
+                ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.16f)), ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.16f)),
+                ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0f)), ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0f)));
+            // The sweeping light, inside the rounded ends.
+            float span = fill - min.X, band = Math.Min(span, 90f);
+            float x = min.X - band + (float)(ImGui.GetTime() * 0.7 % 1.0) * (span + band);
+            uint clear = ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0f)), light = ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.22f));
+            drawList.PushClipRect(new Vector2(min.X + rounding * 0.5f, min.Y + 2f), new Vector2(Math.Max(min.X + rounding * 0.5f, fill - rounding * 0.5f), max.Y - 2f), true);
+            drawList.AddRectFilledMultiColor(new Vector2(x, min.Y), new Vector2(x + band * 0.5f, max.Y), clear, light, light, clear);
+            drawList.AddRectFilledMultiColor(new Vector2(x + band * 0.5f, min.Y), new Vector2(x + band, max.Y), light, clear, clear, light);
+            drawList.PopClipRect();
+            drawList.PopClipRect();
+        }
+        Sheen(drawList, min, max, rounding);
+        drawList.AddRect(min, max, ImGui.GetColorU32(Edge), rounding, ImDrawFlags.None, 1f);
+
+        var size = ImGui.CalcTextSize(label);
+        var at = Snap(new Vector2(min.X + (max.X - min.X - size.X) * 0.5f, min.Y + (height - size.Y) * 0.5f));
+        drawList.AddText(at + new Vector2(0, 1), ImGui.GetColorU32(new Vector4(0f, 0f, 0f, 0.45f)), label);
+        drawList.AddText(at, ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.95f)), label);
+    }
+
     public static void WindowBackground(float rounding, bool strong = false)
     {
         var min = ImGui.GetWindowPos();

@@ -474,8 +474,8 @@ internal sealed partial class AppState
     // Prop library action asked from a panel, carried out by the main window (dialogs).
     public LibraryAction LibraryRequest { get; set; }
 
-    // A plaque to make from an image and add to the prop library (Create > Prop from an image), by the main window.
-    public (string Image, ImageProp.Options Options)? ImagePropRequest { get; set; }
+    // A plaque made from an image (its .ydr) to add to the prop library (Create > Prop from an image), by the main window.
+    public (ImageProp.Options Options, byte[] Model)? ImagePropRequest { get; set; }
 
     // A free name for a prop made by NodeRunner: no object type of the game or of a project has it, except the library
     // pack of that name (made again).

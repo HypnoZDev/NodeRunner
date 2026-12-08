@@ -293,10 +293,10 @@ internal sealed unsafe partial class MainForm
             HandleLibraryRequest(library);
         }
 
-        if (_state.ImagePropRequest is var (image, options))
+        if (_state.ImagePropRequest is var (options, model))
         {
             _state.ImagePropRequest = null;
-            CreateImageProp(image, options);
+            CreateImageProp(options, model);
         }
 
         if (_droppedPaths is { } dropped)

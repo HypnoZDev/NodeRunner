@@ -22,6 +22,9 @@ internal sealed class ImagePropWindow(AppState state)
     private bool _raiseDark;
     private bool _round = true;
     private float _aspect = 1f;
+    private ImagePropJob? _job;
+    private float _shown;
+    private string? _error;
 
     public void Open()
     {
@@ -42,6 +45,7 @@ internal sealed class ImagePropWindow(AppState state)
             if (dialog.ShowDialog(owner) != DialogResult.OK)
                 return;
             _image = dialog.FileName;
+            _error = null;
             _name = ImageProp.SuggestName(dialog.FileName);
             try
             {
@@ -68,10 +72,38 @@ internal sealed class ImagePropWindow(AppState state)
         if (visible)
             DrawContent();
         ImGui.End();
+        if (!_open)
+            Close();
     }
+
+    // The model being made: its progress, then handed to the main window once ready.
+    private void FollowJob()
+    {
+        if (_job is not { } job)
+            return;
+        _shown += (job.Done - _shown) * Math.Min(1f, ImGui.GetIO().DeltaTime * 10f);
+        if (!job.IsFinished)
+            return;
+        _job = null;
+        if (job.Model is { } model)
+        {
+            state.ImagePropRequest = (job.Options, model);
+            _open = false;
+        }
+        else
+            _error = job.Error;
+    }
+
+    private static string StepText(float done) => done < 0.12f ? L("Lecture de l'image...")
+        : done < 0.4f ? L("Texture...")
+        : done < 0.6f ? L("Relief et forme...")
+        : L("Assemblage du modèle...");
 
     private void DrawContent()
     {
+        FollowJob();
+        bool working = _job is not null;
+        ImGui.BeginDisabled(working);
         Widgets.Hint(L("Une plaque avec l'image sur sa face (un insigne, un logo), son bord de la couleur du tour de l'image, ")
             + L("et sa collision. Il est ajouté à la bibliothèque de props : à placer ensuite comme les autres, puis à exporter pour FiveM. ")
             + L("La forme suit l'image : ronde si ses coins sont transparents (un insigne rond), sinon un rectangle à ses proportions."), wrap: true);
@@ -135,17 +167,40 @@ internal sealed class ImagePropWindow(AppState state)
             Widgets.EndProperties();
         }
 
+        ImGui.EndDisabled();
+
         ImGui.Dummy(new Vector2(0, 4));
-        bool ready = free && _image is not null;
+        if (_job is not null)
+        {
+            OverlayStyle.ProgressBar(_shown, L($"{StepText(_shown)}  {_shown * 100f:0} %"), ImGui.GetContentRegionAvail().X);
+            ImGui.Dummy(new Vector2(0, 2));
+        }
+        else if (_error is not null)
+        {
+            ImGui.PushTextWrapPos(0f);
+            ImGui.TextColored(UiTheme.Error, L($"{Icons.TriangleAlert}  Le prop n'a pas pu être créé : {_error}"));
+            ImGui.PopTextWrapPos();
+        }
+        bool ready = free && _image is not null && _job is null;
         ImGui.BeginDisabled(!ready);
         if (Widgets.PrimaryButton(L($"{Icons.Check}  Créer"), 120f) && ready)
         {
-            state.ImagePropRequest = (_image!, new ImageProp.Options(name, _diameter, _thicknessCm / 100f, _backImage, _reliefCm / 100f, _raiseDark, _round, _aspect));
-            _open = false;
+            _error = null;
+            _shown = 0f;
+            _job = new ImagePropJob(_image!, new ImageProp.Options(name, _diameter, _thicknessCm / 100f, _backImage, _reliefCm / 100f, _raiseDark, _round, _aspect),
+                ImagePropMaker.Material(state.World.Collisions?.Materials, "METAL_SOLID_MEDIUM"));
         }
         ImGui.EndDisabled();
         ImGui.SameLine();
         if (Widgets.Button(L("Annuler"), width: 90f))
-            _open = false;
+            Close();
+    }
+
+    // Closed with the cross or Cancel: the model being made is dropped.
+    private void Close()
+    {
+        _job?.Cancel();
+        _job = null;
+        _open = false;
     }
 }
