@@ -14,7 +14,9 @@ internal static class ModelMemoryBudget
     public readonly record struct PcMemory(long CommitLimit, long CommitFree, long PhysicalTotal, long PhysicalFree);
 
     // Room left to Windows and the other programs in the commit charge, and in the memory of a shared graphics chip.
-    public static long CommitReserve(PcMemory memory) => Math.Max(2L << 30, memory.CommitLimit * 15 / 100);
+    // Mostly fixed: on a big PC the other programs often reserve far more than they use, a share of the limit would
+    // keep the models small with plenty of free memory.
+    public static long CommitReserve(PcMemory memory) => Math.Max(2L << 30, memory.CommitLimit * 6 / 100);
 
     public static long PhysicalReserve(PcMemory memory) => Math.Max(1536L << 20, memory.PhysicalTotal / 5);
 

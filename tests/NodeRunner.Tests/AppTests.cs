@@ -524,6 +524,17 @@ public class ModelMemoryBudgetTests
     }
 
     [Fact]
+    public void ABigPcWhoseProgramsReserveMuchStillKeepsManyModels()
+    {
+        // 32 GB of memory, 34 GB of commit of which the other programs reserve about 25: 6 GB still free with 2.75 GB
+        // of models, 18 GB of memory unused.
+        var pc = new NodeRunner.App.World.ModelMemoryBudget.PcMemory(34 * Gb, 6 * Gb, 32 * Gb, 18 * Gb);
+        long budget = NodeRunner.App.World.ModelMemoryBudget.Compute(11 * Gb, 0, 11 * Gb / 4, pc, sharedMemory: false);
+        Assert.Equal(11 * Gb / 4 + 6 * Gb - 34 * Gb * 6 / 100, budget);
+        Assert.True(budget > 6 * Gb);
+    }
+
+    [Fact]
     public void ASharedGraphicsChipFollowsThePhysicalMemoryLeft()
     {
         var pc = new NodeRunner.App.World.ModelMemoryBudget.PcMemory(16 * Gb, 8 * Gb, 8 * Gb, 2 * Gb);
