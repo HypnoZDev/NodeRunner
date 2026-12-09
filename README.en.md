@@ -10,7 +10,6 @@
   <img src="https://img.shields.io/badge/FiveM-Mapping-F40552" alt="FiveM mapping">
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4" alt="Windows 10 and 11">
   <img src="https://img.shields.io/badge/Price-Free-2EA44F" alt="Free">
-  <img src="https://img.shields.io/badge/Status-Beta-E3B341" alt="Beta">
 </p>
 <p align="center"><a href="README.md">Français</a> · <strong>English</strong> · <a href="https://github.com/HypnoZDev/NodeRunner/releases">Release history</a></p>
 
